@@ -1,0 +1,5 @@
+node_modules
+.local/
+*.log
+Mary_House_Rota_Preview.html
+__pycache__/

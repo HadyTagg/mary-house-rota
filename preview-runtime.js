@@ -1,0 +1,394 @@
+// Standalone simulation. This entire file and its data are fictional.
+const storeKey = "mary-house-sim-test-1-19",
+  authKey = "mary-house-view-test-1-19";
+const fresh = () => ({
+  rota: structuredClone(fixture),
+  accounts: [{
+      username: "rowan.ellis",
+      name: "Rowan Ellis",
+      access: "Manager",
+      active: true,
+      revision: 1,
+      pass: "Rowan-Demo-26",
+    }],
+});
+let backing = fresh(),
+  loginState = null,
+  address = "/";
+try {
+  backing = JSON.parse(localStorage.getItem(storeKey)) || backing;
+  loginState = JSON.parse(sessionStorage.getItem(authKey));
+} catch {}
+async function demoVerifier(password, salt) {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(password),
+    "PBKDF2",
+    false,
+    ["deriveBits"],
+  );
+  const bits = await crypto.subtle.deriveBits(
+    {
+      name: "PBKDF2",
+      hash: "SHA-256",
+      iterations: 180000,
+      salt: new TextEncoder().encode(salt),
+    },
+    key,
+    256,
+  );
+  return Array.from(new Uint8Array(bits), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
+}
+async function setDemoPassword(a, p) {
+  const salt = crypto.randomUUID(),
+    hash = await demoVerifier(p, salt);
+  a.pass = { salt, hash };
+}
+async function demoMatches(a, p) {
+  return typeof a.pass === "string"
+    ? a.pass === p
+    : a.pass?.hash === (await demoVerifier(p, a.pass.salt));
+}
+const save = () => {
+  try {
+    localStorage.setItem(storeKey, JSON.stringify(backing));
+  } catch {
+    throw Object.assign(Error("The browser could not save the rota. This change has not been recorded."),{status:507});
+  }
+};
+const remember = (s) => {
+  loginState = s;
+  try {
+    if (s) sessionStorage.setItem(authKey, JSON.stringify(s));
+    else sessionStorage.removeItem(authKey);
+  } catch {}
+};
+const identity = () =>
+  backing.accounts.find(
+    (a) =>
+      a.username === loginState?.username &&
+      a.revision === loginState.revision &&
+      a.active,
+  );
+const reject = (message, status = 422) => {
+  throw Object.assign(Error(message), { status });
+};
+function draw(path,restoring=false) {
+  if (!restoring && history.state?.signedReport) history.replaceState(null,"");
+  address = path;
+  const account = identity();
+  if (!account || account.temporary) address = "/";
+  if (
+    account?.access === "Staff" &&
+    address !== "/" &&
+    !address.startsWith("/planner")
+  )
+    address = "/planner";
+  const frame = document.createElement("iframe");
+  frame.title = "Mary House fictional test workspace";
+  frame.srcdoc = (
+    ["/manager","/settings"].includes(address.split("?")[0]) ? pages.manager : pages.portal
+  ).replace("__MARY_ROUTE__", () => JSON.stringify(address));
+  document.querySelector("#screen").replaceChildren(frame);
+}
+const simulator = (window.MarySimulator = {
+  path: () => address.split("?")[0],
+  search: () => address.split("?")[1] || "",
+  navigate: draw,
+  fetch(raw, init = {}) {
+    const run = () => previewRequest(raw,init);
+    return navigator.locks ? navigator.locks.request(storeKey,run) : run();
+  },
+});
+function demoEvent(a,event){
+  const list=(backing.audit??=[]);
+  const spans=auditSpans(event);
+  if (spans.length && event.action!=="unlock" && (!event.outcome || event.outcome==="completed")) {
+    const unlock=list.findLast(e=>e.type==="payroll unlock" && auditSpans(e).some(([lo,hi])=>spans.some(([a,b])=>a<=hi && b>=lo)));
+    if (unlock) event.lastUnlock=unlock.id;
+  }
+  const person=backing.rota.people.find(p=>p.id===a?.person);
+  list.push({id:String(list.length+1),stamp:new Date().toISOString(),operation:crypto.randomUUID(),source:"browser demo",outcome:"completed",
+    actor:a?{id:a.auditId??(a.auditId=crypto.randomUUID()),username:a.username,name:person?.name||a.name,role:a.access}:null,...event});
+}
+function demoSearch(x,a){
+  const all=backing.audit||[],anchor=Number(x.anchor||all.length);
+  const contains=(v,q)=>JSON.stringify(v??"").toLowerCase().includes(q.toLowerCase());
+  const day=t=>Math.floor((Date.parse(t)-Date.UTC(2026,10,30))/86400000);
+  const parts=new Map(), outcomes=auditContext(all);
+  const projected=all.map(e=>{
+    const spans=auditSpans(e,parts.get(e.record),parts,outcomes);
+    if(e.type==="shift" && e.changes?.parts) parts.set(e.record,e.changes.parts.after);
+    return {...e,spans,...(e.type==="contract" && spans.length ? {last:spans.at(-1)[1]} : {})};
+  });
+  const hits=projected.filter(e=>+e.id<=anchor&&(!x.before||+e.id<+x.before)&&(!x.id||e.id===String(x.id))&&(!x.operation||e.operation===x.operation)&&
+    (!x.actor||contains(e.actor,x.actor))&&(!x.person||contains([e.people,e.names],x.person))&&(!x.q||contains(e,x.q))&&
+    (!x.action||e.action===x.action)&&(!x.outcome||e.outcome===x.outcome)&&(!x.since||Date.parse(e.stamp)>=Date.parse(x.since))&&
+    (!x.until||Date.parse(e.stamp)<=Date.parse(x.until))&&((!x.first&&!x.last)||auditSpans(e).some(([lo,hi])=>(!x.first||hi>=day(x.first))&&(!x.last||lo<=day(x.last))))).reverse();
+  const rows=x.export?hits:hits.slice(0,25);
+  demoEvent(a,{action:x.export?"Export audit CSV":x.id?"View audit event":"Search audit",count:rows.length});
+  return {rows,anchor,more:!x.export&&hits.length>25,coverage:backing.audit[0].stamp};
+}
+async function previewRequest(raw, init) {
+    try {
+      try {
+        const stored = localStorage.getItem(storeKey);
+        backing = stored ? JSON.parse(stored) : fresh();
+      } catch {
+        throw Error("The saved preview could not be read. Open it in the browser where the rota was saved.");
+      }
+      const u = new URL(raw, "https://preview.invalid"),
+        r = u.pathname.slice(5),
+        x = init.body ? JSON.parse(init.body) : {},
+        a = identity();
+      if(!backing.audit){demoEvent(null,{action:"Audit coverage began"});save();}
+      let result = { ok: true };
+      const d = backing.rota;
+      if (!d.people.length && !d.shifts.length && d.minima.length) {
+        d.minima=[]; save();
+      }
+      if (d.ledger.reliefTeams) { migrateShiftKinds(d.ledger,d.shifts); save(); }
+      if (r === "login") {
+        const acct = backing.accounts.find(
+          (v) =>
+            v.username === String(x.username).toLowerCase().trim() &&
+            v.active &&
+            v.pass &&
+            (!v.deadline || v.deadline > Date.now()),
+        );
+        if (!acct || !(await demoMatches(acct, x.password)))
+          reject("Username or password incorrect.", 401);
+        demoEvent(acct,{action:"Sign in"});save();
+        remember({ username: acct.username, revision: acct.revision });
+      } else if (r === "logout") {
+        demoEvent(a,{action:"Sign out"});save();
+        remember(null);
+      } else {
+        if (!a || (a.deadline && a.deadline < Date.now()))
+          reject("Sign in to continue.", 401);
+        if (r === "me")
+          result = {
+            username: a.username,
+            access: a.access,
+            label: a.name,
+            temporary: !!a.temporary,
+          };
+        else if (r === "password") {
+          if (
+            !a.temporary ||
+            typeof x.password !== "string" ||
+            x.password.length < 12 ||
+            x.password.length > 128 ||
+            (await demoMatches(a, x.password))
+          )
+            reject("Choose a different password of 12–128 characters.");
+          await setDemoPassword(a, x.password);
+          demoEvent(a,{action:"Change password",type:"account",record:a.auditId??(a.auditId=crypto.randomUUID()),
+            people:[a.person].filter(Boolean),names:[d.people.find(p=>p.id===a.person)?.name ?? a.name]});
+          a.temporary = false;
+          delete a.deadline;
+          a.revision++;
+          remember({ username: a.username, revision: a.revision });
+          save();
+        } else {
+          if (a.temporary) reject("Set your own password.", 403);
+          if (r === "planner-version"){const w=publishedWeek(d,Number(u.searchParams.get("week")));result={week:w.week,published:w.published,version:w.version};}
+          else if (r === "planner") {
+            const first=7*Number(u.searchParams.get("week"));demoEvent(a,{action:"View published planner",first,last:first+6});save();
+            result = publishedWeek(d, Number(u.searchParams.get("week")));
+          } else {
+            if (a.access !== "Manager") reject("Manager access required.", 403);
+            const aligned=alignShiftCredits(d.ledger,d.shifts).length;
+            const recovered=d.ledger.actuals.some(r=>r.wholeShiftAbsent && !r.duties && !r.beforeDeparture?.intervals) &&
+              recoverPayrollDuties(d.ledger,[...backing.audit].reverse());
+            if (recovered) d.ledger.rev++;
+            if (alignLeaveAttendance(d.ledger,d.shifts) || aligned || recovered) save();
+            if(r==="audit"){result=demoSearch(x,a);save();}
+            else if(r==="view"){if (!x.operation || !backing.audit.some(e=>e.operation===x.operation && e.actor?.id===a.auditId && e.action==="View "+x.view && e.outcome==="completed")) demoEvent(a,{...(x.operation?{operation:x.operation}:{}),action:"View "+x.view,first:x.first,last:x.last,people:[x.person].filter(Boolean),record:typeof x.record==="string" ? x.record.slice(0,100) : undefined});save();}
+            else if (r === "rota") result = { ...d, actor: a.username };
+            else if (r==="decision-status") result={receipt:backing.receipts?.[a.username+"/"+x.operation]?.result ?? null};
+            else if (r === "decision") {
+              const key=a.username+"/"+x.operation;
+              const signature=x.operation && Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(x))))).join(",");
+              const receipt=x.operation && backing.receipts?.[key];
+              if (receipt) {
+                if (receipt.signature!==signature) reject("This save reference belongs to a different change.");
+                return {ok:true,status:200,json:async()=>structuredClone(receipt.result)};
+              }
+              const next = structuredClone(d);
+              applyDecision(next, x, a.username, new Date().toISOString());
+              if (x.type === "unlock") alignShiftCredits(next.ledger,next.shifts);
+              if (x.type === "archiveStaff" && x.archived) {
+                const linked = backing.accounts.find(v => v.person === x.person && v.active);
+                if (linked?.username === a.username) reject("Another manager must archive your profile.");
+                if (linked) { linked.active = false; linked.revision++; }
+              }
+              const op=x.operation || crypto.randomUUID();
+              const changes=auditChanges(auditSnapshot(d),auditSnapshot(next),x.type,op,x.type==="unlock"?x.reason:undefined);
+              if(changes.length!==1 || x.type==="copyWeek")demoEvent(a,{action:x.type,operation:op,count:changes.length});
+              for(const change of changes)demoEvent(a,change);
+              result=decisionReceipt(next,x);
+              if (x.operation) (backing.receipts??={})[key]={signature,result};
+              backing.rota = next;
+              save();
+            } else if (r === "shift") {
+              Object.assign(x, { status: "Confirmed", reason: x.reason ?? "", credit: shiftCredit(x.parts) });
+              const done = existingOperation(d.ledger, x, a.username);
+              if (done)
+                return { ok: true, status: 200, json: async () => done };
+              const prior = d.shifts.find((s) => s.id === x.id);
+              if (x.id && (!prior || prior.rev !== x.rev))
+                reject("This shift or its attendance changed in another session. Reopen the shift to review its staffing impact.", 409);
+              validate(d, x);
+              checkPickup(d,x,x.pickup);
+              checkStaffingReview(d,prior,x,x.reviewedStaffing,x.intendedRole);
+              const s = {
+                person:x.person, day:x.day, kind:x.kind, parts:x.parts, credit:x.credit, status:x.status, reason:x.reason,
+                id: x.id || crypto.randomUUID(),
+                rev: (prior?.rev || 0) + 1,
+              };
+              const before=auditSnapshot(d);
+              saveMetadata(d, s, prior, x, a.username);
+              d.shifts = d.shifts.filter((v) => v.id !== s.id).concat(s);
+              d.ledger.rev++;
+              for(const event of auditChanges(before,auditSnapshot(d),prior?"Edit shift":"Add shift",x.operation||crypto.randomUUID()))demoEvent(a,event);
+              save();result = s;
+            } else if (r === "accounts" && !init.body) {
+              result = {
+                accounts: backing.accounts.map((v) => ({
+                  username: v.username,
+                  person: v.person,
+                  name: d.people.find((p) => p.id === v.person)?.name || v.name,
+                  access: v.access,
+                  active: v.active,
+                  pending: !v.pass,
+                  temporary: !!v.temporary,
+                })),
+                people: d.people
+                  .filter(
+                    (p) => !isArchived(d,p.id) && !backing.accounts.some((v) => v.person === p.id),
+                  )
+                  .map(({ id, name }) => ({ id, name })),
+              };
+            } else if (r === "accounts") {
+              const username = String(x.username || "")
+                .toLowerCase()
+                .trim();
+              let target = backing.accounts.find(
+                (v) => v.username === username,
+              );
+              if (
+                !/^[a-z0-9._-]{2,64}$/.test(username) ||
+                !["Staff", "Manager"].includes(x.access ?? "Staff")
+              )
+                reject("Check the username and access level.");
+              if ((x.action === "create" || (x.action === "access" && x.active)) &&
+                isArchived(d, x.action === "create" ? x.person : target?.person))
+                reject("Restore this staff profile before enabling an account.");
+              if (x.action === "create") {
+                const p = d.people.find((p) => p.id === x.person);
+                if (
+                  !p ||
+                  target ||
+                  backing.accounts.some((v) => v.person === x.person)
+                )
+                  reject("Choose an unused profile and username.");
+                target = {
+                  username,
+                  person: p.id,
+                  name: p.name,
+                  access: x.access || "Staff",
+                  active: true,
+                  revision: 0,
+                };
+                backing.accounts.push(target);
+              }
+              if (!target) reject("Unknown account.");
+              if (x.action === "access") {
+                if (
+                  target.active &&
+                  target.access === "Manager" &&
+                  (!x.active || x.access === "Staff") &&
+                  !backing.accounts.some(
+                    (v) =>
+                      v !== target &&
+                      v.active &&
+                      v.access === "Manager" &&
+                      v.pass,
+                  )
+                )
+                  reject("Keep at least one active manager.");
+                target.active = x.active;
+                target.access = x.access;
+              } else if (["create", "reset"].includes(x.action)) {
+                const temp = crypto.randomUUID();
+                await setDemoPassword(target, temp);
+                target.temporary = true;
+                target.deadline = Date.now() + 86400000;
+                result = { username, temporaryPassword: temp };
+              } else reject("Unknown account action.");
+              demoEvent(a,{action:"Account "+x.action,type:"account",record:target.auditId??(target.auditId=crypto.randomUUID()),target:username,names:[d.people.find(p=>p.id===target.person)?.name ?? target.name],people:[target.person].filter(Boolean)});
+              target.revision++;
+              save();
+            } else reject("Unknown request.", 404);
+          }
+        }
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => structuredClone(result),
+      };
+    } catch (e) {
+      try{
+        backing=JSON.parse(localStorage.getItem(storeKey));
+        if(backing){const r=new URL(raw,"https://preview.invalid").pathname.slice(5);
+          const x=init.body?JSON.parse(init.body):{};
+          const scope=r==="decision" && x.type==="booking" ? bookingRejection(backing.rota,x) : {};
+          const person=x.person;
+          const trainingScope=r==="decision" && ["attendance","session","deleteTraining"].includes(x.type) ? rejectedTrainingScope(backing.rota,x) : {};
+          const shiftScope=rejectedShiftScope(backing.rota,r,x);
+          demoEvent(r==="login"?null:identity(),{action:r==="decision"?x.type:r==="shift"?(x.id?"Edit shift":"Add shift"):r,
+            ...(typeof x.operation==="string" && /^[\w-]{1,100}$/.test(x.operation) ? {operation:x.operation} : {}),attemptedUsername:r==="login"?x.username:undefined,
+            outcome:r==="login" || e.status>=500 ? "failed" : "blocked",first:x.day,last:x.day,explanation:e.conflictScope?(e.conflictExplanation ?? "Overlapping duties"):/lock/i.test(e.message)?"Payroll locked":e.code==="STALE" || e.status===409?"Stale revision":undefined,people:[person].filter(Boolean),names:backing.rota.people.filter(p=>p.id===person).map(p=>p.name),...scope,...trainingScope,...shiftScope,...rejectedConflictScope(e.conflictScope,shiftScope.spans ? shiftScope : scope)});save();}
+      }catch{}
+      return {
+        ok: false,
+        status: e.status || (e.code === "STALE" ? 409 : 422),
+        json: async () => ({ error: e.message }),
+      };
+    }
+}
+window.addEventListener("message", async (e) => {
+  const frame = document.querySelector("#screen iframe");
+  if (e.source !== frame?.contentWindow) return;
+  const m = e.data;
+  if (
+    m?.type === "mh-go" &&
+    /^\/(manager|planner|settings|accounts|audit)?(\?week=-?\d+)?$/.test(m.path)
+  ) {
+    draw(m.path);
+    return;
+  }
+  if (
+    m?.type !== "mh-request" ||
+    typeof m.url !== "string" ||
+    !m.url.startsWith("/api/")
+  )
+    return;
+  let reply;
+  try {
+    const result=await simulator.fetch(m.url,m.init);
+    reply={status:result.status,ok:result.ok,value:await result.json()};
+  } catch {
+    reply={status:0,ok:false,value:{error:"The preview response was interrupted."}};
+  }
+  if (frame===document.querySelector("#screen iframe"))
+    e.source.postMessage({type:"mh-result",id:m.id,...reply},"*");
+});
+window.addEventListener("pageshow", (e) => {
+  if (e.persisted) draw("/");
+});
+draw(history.state?.signedReport ? "/manager" : "/",true);

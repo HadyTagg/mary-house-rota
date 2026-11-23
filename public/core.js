@@ -1,0 +1,2221 @@
+import {
+  roleList, isArchived, visibleInWeek,
+  contractAt,
+  agreementConflicts,
+  segments, absenceCredit, absenceOutcome, sicknessTiming,
+  bookingFor, recordedWorkAfterLeave, attendanceBeforeSickness,
+  workforceDecision,
+} from "./workforce.js";
+export const epoch = "2026-11-30";
+export const roles = [
+  "Registered nurse",
+  "Senior support",
+  "Support worker",
+  "Chef",
+  "Housekeeper",
+  "Laundry assistant",
+  "Maintenance supervisor",
+  "Activity coordinator",
+  "Therapy lead",
+];
+export const groups = [
+  "Registered nurses",
+  "Senior support workers",
+  "Support workers",
+  "Chefs",
+  "Housekeepers",
+  "Laundry assistants",
+  "Maintenance supervisors",
+  "Activity coordinators",
+  "Therapy leads",
+];
+export const templates = {
+  Early: [450, 870, 420],
+  Late: [840, 1260, 420],
+  "Long day": [450, 1260, 810],
+  Night: [1230, 480, 690],
+  Custom: [540, 1020, 480],
+  Split: [450, 750, 300],
+};
+export const validDay = (day) => Number.isInteger(day) && Number.isFinite(dateAt(day).getTime());
+export const validWeek = (week) => Number.isInteger(week) && validDay(week * 7 + 6) && validDay(week * 7);
+export const quarter = minutes => Math.round(minutes / 15) * 15;
+export const durationOf = (parts) => parts.reduce((n, [s,e]) => n + (e-s+1440)%1440, 0);
+export function shiftCredit(parts) {
+  if (!Array.isArray(parts) || !parts.length || parts.some(pair => !Array.isArray(pair) ||
+      pair.length !== 2 || pair.some(t => !Number.isInteger(t) || t < 0 || t >= 1440) || pair[0] === pair[1]))
+    throw Error("Enter a valid start and finish for each interval.");
+  const elapsed = durationOf(parts);
+  if (elapsed > 1440) throw Error("Shift intervals exceed 24 hours.");
+  return quarter(elapsed);
+}
+export function shiftTemplates(data, day) {
+  const saved = (data.ledger.shiftTimes || []).filter((r) => r.day <= day).sort((a,b) => b.day-a.day)[0];
+  const values = { ...templates };
+  for (const [kind, pair] of Object.entries(saved?.times || {}))
+    values[kind] = [...pair, quarter(durationOf([pair]))];
+  return values;
+}
+export function lockedPeriod(ledger, first, last = first) {
+  const intersects = p => first < p.weeks*7 && last >= (p.start ?? 0)*7;
+  return ledger.reservedLocks?.find(intersects) ||
+    payrollPeriods(ledger).findLast(p => intersects(p) && !reopenedPeriod(ledger,p.weeks));
+}
+export function payrollLocked(ledger, day) {
+  return !!lockedPeriod(ledger,day);
+}
+export function requireOpenPeriod(period) {
+  if (period?.missingReport) throw Error("Payroll is locked. Restore the missing signed handover before editing these dates.");
+  if (period) throw Error("Payroll is locked for "+dateLabel((period.start ?? 0)*7)+" – "+
+    dateLabel(period.weeks*7-1)+". Unlock this signed period in Payroll handover first.");
+}
+export function requireOpenDates(ledger, first, last = first) {
+  requireOpenPeriod(lockedPeriod(ledger,first,last));
+}
+function lockedIntervals(ledger, intervals) {
+  for (const [start,end] of intervals) {
+    const period = lockedPeriod(ledger,Math.floor(start/1440),Math.ceil(end/1440)-1);
+    if (period) return period;
+  }
+}
+export function shiftLockedPeriod(data, shift, original) {
+  if (!shift) return;
+  const record = original ?? data.ledger.actuals.find(a=>a.id===shift.id);
+  return lockedIntervals(data.ledger,ranges(shift).concat(record?.intervals || [],absenceDuties(shift,record) ?? wholeSplitAbsence(shift,record) ?? []));
+}
+// An effective-dated entry applies up to the next replacement for the same setting.
+export function requireOpenEffective(ledger, day, laterDays) {
+  const next = laterDays.reduce((end,d)=>d>day ? Math.min(d,end) : end,Infinity);
+  requireOpenDates(ledger,day,next-1);
+}
+export const minutes = (t) =>
+  /^\d{2}:\d{2}$/.test(t)
+    ? Number(t.slice(0, 2)) * 60 + Number(t.slice(3))
+    : NaN;
+export const clock = (n) =>
+  String(Math.floor((((n % 1440) + 1440) % 1440) / 60)).padStart(2, "0") +
+  ":" +
+  String(((n % 60) + 60) % 60).padStart(2, "0");
+export const dateAt = (d) =>
+  new Date(Date.parse(epoch + "T00:00:00Z") + d * 86400000);
+export const dateLabel = (d, opts) =>
+  dateAt(d).toLocaleDateString("en-GB", { timeZone: "UTC", ...opts });
+export const hours = (n) => Number((n / 60).toFixed(2));
+export function ranges(shift) {
+  const firstStart=shift.parts[0]?.[0];
+  return shift.parts.map(([start,end],index) => {
+    // Within a 24-hour assignment the two clock pairs identify a unique valid ordering.
+    const nextDay=index===1 && (shift.parts[0][1]<firstStart || start<firstStart);
+    const base=(shift.day+Number(nextDay))*1440;
+    return [base+start,base+end+(end<start ? 1440 : 0)];
+  });
+}
+function validateSplitOrder(intervals,secondDayOffset) {
+  if (secondDayOffset != null && (intervals.length!==2 || ![0,1].includes(secondDayOffset) ||
+      Math.floor(intervals[1][0]/1440)-Math.floor(intervals[0][0]/1440)!==secondDayOffset))
+    throw Error("Check the second interval's start date. Both intervals must fit within 24 hours.");
+  if (intervals.length === 2 && (intervals[1][0] < intervals[0][1] ||
+      intervals[1][1] - intervals[0][0] > 1440))
+    throw Error("The second interval must follow the first within the same 24-hour assignment.");
+}
+// A Split duty belongs to the civil date on which it begins, even if it finishes the next day.
+export function dutyTime([start,end]) {
+  const nextDay=end>(Math.floor(start/1440)+1)*1440;
+  return clock(start)+"–"+clock(end)+(nextDay ? " next day" : "");
+}
+export function splitDutyDays(shift,record,includeOvernight=true) {
+  if (shift.kind!=="Split") return null;
+  const work=coverRanges(shift,record);
+  if (!work.length || (!includeOvernight && work.some(([start,end])=>Math.floor(start/1440)!==Math.floor((end-1)/1440)))) return null;
+  const days=[...new Set(work.map(([start])=>Math.floor(start/1440)))];
+  if (days.length>1) return days;
+  const planned=ranges(shift);
+  // After a bounded absence only one of the two original duties may remain.
+  return record?.absence && planned.length===2 && (includeOvernight ? Math.floor(planned[0][0]/1440)!==Math.floor(planned[1][0]/1440) :
+    planned[0][1]<=Math.floor(planned[1][0]/1440)*1440) ? days : null;
+}
+export const overlaps = (a, b) => a[0] < b[1] && b[0] < a[1];
+export function departureRanges(shift, finish) {
+  const intervals = ranges(shift);
+  let cutoff = shift.day * 1440 + finish;
+  if (cutoff < intervals[0][0]) cutoff += 1440;
+  if (
+    !Number.isInteger(finish) ||
+    finish < 0 ||
+    finish >= 1440 ||
+    cutoff >= intervals.at(-1)[1] ||
+    cutoff < intervals[0][0]
+  )
+    throw Error(
+      "Choose a departure time within the shift before its scheduled finish.",
+    );
+  return {
+    cutoff,
+    worked: intervals
+      .filter(([s]) => s < cutoff)
+      .map(([s, e]) => [s, Math.min(e, cutoff)]),
+    absent: intervals
+      .filter(([, e]) => e > cutoff)
+      .map(([s, e]) => [Math.max(s, cutoff), e]),
+  };
+}
+export function coverRanges(shift, record) {
+  if (timingUnresolved(shift, record)) return [];
+  if (record?.assumed && !record.absence) return record.intervals ?? ranges(shift);
+  if (record && !record.minutes && !record.pending && !record.roundedWorkInterval) return [];
+  if (record?.reconciledLeave && record.absence && record.intervals) return record.intervals;
+  if (record?.absence?.span)
+    return segments(shift, record.absence.span)
+      .filter((p) => !p.absent)
+      .map((p) => [p.s, p.e]);
+  if (record?.absence)
+    return ranges(shift)
+      .filter(([s]) => s < record.absence.cutoff)
+      .map(([s, e]) => [s, Math.min(e, record.absence.cutoff)]);
+  if (
+    record &&
+    (record.wholeShiftAbsent ||
+      leaveTypes.includes(record.category) ||
+      (!record.minutes && !record.roundedWorkInterval))
+  )
+    return [];
+  return record?.intervals ?? ranges(shift);
+}
+function reservedLeaveRanges(shift,record) {
+  const category=record?.absence?.category ?? record?.category;
+  if (!leaveTypes.includes(category) || category==="Annual leave") return [];
+  const duties=absenceDuties(shift,record);
+  if (duties) return duties;
+  const span=record.absence?.span ?? (record.absence?.cutoff!=null ? [record.absence.cutoff,ranges(shift).at(-1)[1]] : null);
+  return span ? segments(shift,span).filter(p=>p.absent).map(p=>[p.s,p.e]) : ranges(shift);
+}
+function conflictingShift(data,shift,intervals,effective=false,reserved=[]) {
+  return data.shifts.find(other=>{
+    if (shift.id===other.id || shift.person!==other.person || other.status!=="Confirmed") return false;
+    const record=data.ledger.actuals.find(a=>a.id===other.id);
+    if (!effective) return occupiedRanges(other,record).some(r=>intervals.some(i=>overlaps(r,i)));
+    const work=coverRanges(other,record);
+    return work.some(r=>intervals.some(i=>overlaps(r,i)) || reserved.some(i=>overlaps(r,i))) ||
+      reservedLeaveRanges(other,record).some(r=>intervals.some(i=>overlaps(r,i)));
+  });
+}
+function shiftConflictMessage(data,a,b) {
+  const describe=s=>{
+    const r=data.ledger.actuals.find(a=>a.id===s.id);
+    const label=r?.absence?.category ?? r?.category;
+    return s.kind+" "+dateLabel(s.day)+" "+s.parts.map(p=>p.map(clock).join("–")).join(", ")+
+      (leaveTypes.includes(label) ? " · "+label : "")+" ("+s.id+")";
+  };
+  return "Overlapping work for "+data.people.find(p=>p.id===a.person).name+": "+describe(a)+" and "+describe(b)+". Review these assignments.";
+}
+function workConflict(data,shift,other,prefix="") {
+  return Object.assign(Error(prefix+shiftConflictMessage(data,shift,other)),{conflictScope:{
+    record:shift.id,people:[shift.person],names:[data.people.find(p=>p.id===shift.person).name],
+    scope:{shifts:[shift.id,other.id]}
+  }});
+}
+// Validate only newly restored time so a manager can reduce an older conflict.
+export function checkRestoredWork(data,shift,proposed,previous) {
+  let added=coverRanges(shift,proposed);
+  for (const [lo,hi] of coverRanges(shift,previous))
+    added=added.flatMap(([start,end])=>[[start,Math.min(end,lo)],[Math.max(start,hi),end]].filter(([s,e])=>s<e));
+  if (!added.length) return;
+  checkTimeOff(data,shift,added,confirmedDuties(data,shift,proposed)[0][0]);
+  const clash=conflictingShift(data,shift,added,true);
+  if (clash) throw workConflict(data,shift,clash,"Restoring work would overlap another booking. ");
+  const session=learningActivities(data).find(a=>{
+    const slot=learningInterval(a);
+    return slot && a.people.includes(shift.person) && !["auto","on"].includes(a.context) && added.some(r=>overlaps(r,slot));
+  });
+  if (session) throw Error("Restoring work on "+shift.id+" overlaps separate training: "+session.title+" ("+session.id+").");
+}
+function priorAttendance(data,shift,record) {
+  if (record?.booking) {
+    const booking=data.ledger.bookings?.find(b=>b.id===record.booking);
+    record=booking?.rows.find(row=>row.key===shift.id || row.shift===shift.id)?.original;
+  }
+  return record && Object.hasOwn(record,"beforeDeparture") ? record.beforeDeparture : record;
+}
+// A return from absence belongs to the same duty as its pre-absence attendance.
+export function confirmedDuties(data,shift,record) {
+  const original=priorAttendance(data,shift,record);
+  if (original?.intervals?.length && !original.absence && !timingUnresolved(shift,original)) return original.intervals;
+  if ((record?.wholeShiftAbsent || record?.absence) && !coverRanges(shift,record).length) {
+    const duties=absenceDuties(shift,record);
+    if (duties?.length) return duties;
+  }
+  return ranges(shift);
+}
+export function roleNeedsReview(data,shift,record) {
+  const person=data.people.find(p=>p.id===shift.person);
+  if (assignedRole(data,shift)===roleOn(data,person,shift.day)) return false;
+  record=priorAttendance(data,shift,record);
+  return !record || record.pending || record.assumed || record.roleReview;
+}
+export function actualGridDay(shift,record) {
+  if (record?.reconciledLeave && record.intervals?.length)
+    return Math.floor(record.intervals[0][0]/1440);
+  if (record?.reconciledLeave && record.absence?.span && !record.intervals?.length) return Math.floor(record.absence.span[0]/1440);
+  return record?.actualDay ?? shift.day;
+}
+export function separateAbsence(shift,record) {
+  const span=record?.absence?.span;
+  if (!span || !record.intervals?.length) return null;
+  return actualGridDay(shift,record)!==Math.floor(span[0]/1440) ? span : null;
+}
+// Payroll keeps whole-absence credit in the category itself. Planner bookings
+// keep absence credit beside the worked amount. Both reserve the actual duty.
+export function absenceDuties(shift,record) {
+  return record?.absence?.duties ?? record?.duties ??
+    (record?.wholeShiftAbsent ? record.beforeDeparture?.intervals ?? (shift && ranges(shift)) : null);
+}
+// Old issues retain their original placement. On new grids, an absent duty
+// corrected onto another date gets its own interval in that date's cell.
+export function datedWholeAbsence(shift,record,includeLeave=true,corrected=true) {
+  if (corrected && record && !timingUnresolved(shift,record) && !coverRanges(shift,record).length) {
+    const duties=absenceDuties(shift,record);
+    if (duties?.some(([start])=>Math.floor(start/1440)!==shift.day)) return duties;
+  }
+  return wholeSplitAbsence(shift,record,includeLeave);
+}
+// A fully booked-off Split can still occupy two distinct staff rota cells.
+export function wholeSplitAbsence(shift,record,includeLeave=true) {
+  const category=record?.absence?.category ?? record?.category;
+  if (shift.kind!=="Split" || !(includeLeave ? leaveTypes.includes(category) : category==="Sick leave") || coverRanges(shift,record).length) return null;
+  const duties=record.absence?.duties ?? (record.wholeShiftAbsent ? record.beforeDeparture?.intervals ?? ranges(shift) :
+    record.absence?.span && segments(shift,record.absence.span).filter(p=>p.absent).map(p=>[p.s,p.e]));
+  if (!duties || duties.length<2) return null;
+  return Math.floor(duties[0][0]/1440)!==Math.floor(duties.at(-1)[0]/1440) ? duties : null;
+}
+export function gridAbsenceRanges(shift,record,dated=true,includeLeave=true,dutyDays=splitDutyDays(shift,record),corrected=true) {
+  if (dated) {
+    const whole=datedWholeAbsence(shift,record,includeLeave,corrected);
+    if (whole) return whole;
+    if (record?.absence?.duties && dutyDays) return record.absence.duties;
+  }
+  if (record?.absence?.span && dutyDays) {
+    return segments(shift,record.absence.span).filter(piece=>piece.absent).map(piece=>[piece.s,piece.e]);
+  }
+  const span=separateAbsence(shift,record);
+  return span ? [span] : [];
+}
+export function occupiedRanges(shift,record) {
+  if ((record?.absence?.category ?? record?.category) === "Annual leave")
+    return coverRanges(shift,record);
+  return ranges(shift).concat(coverRanges(shift,record),absenceDuties(shift,record) ?? wholeSplitAbsence(shift,record) ?? []);
+}
+const targetKeys = {
+  "Registered nurse": "nurse",
+  "Senior support": "senior",
+  "Support worker": "support",
+  Chef: "chef",
+};
+export function targetFor(data, day, band, role) {
+  const key = targetKeys[role];
+  const changes = (data.ledger?.targets || [])
+    .filter(
+      (t) =>
+        t.day <= day &&
+        t.band === band &&
+        Number.isInteger(t.counts?.[role] ?? t[key]),
+    )
+    .sort((a, b) => a.day - b.day);
+  return (
+    changes.at(-1)?.counts?.[role] ??
+    changes.at(-1)?.[key] ??
+    data.minima.find((b) => b.name === band && b.role === role)?.need ??
+    0
+  );
+}
+export function femaleTargetFor(data, day, band) {
+  let latest;
+  for (const entry of data.ledger.targets || []) {
+    if (entry.female && entry.band === band && entry.day <= day && (!latest || latest.day <= entry.day))
+      latest = entry;
+  }
+  return latest?.female ?? { minimum: 0, roles: [] };
+}
+export function matchesStaffingGap(data, gap, person, role) {
+  if (gap.check !== "female") return role === gap.role;
+  return data.ledger.profiles?.[person]?.sex === "Female" && gap.roles.includes(role);
+}
+function availableDuring(pair, bookings) {
+  let cursor = pair[0];
+  for (const [s, e] of [...(bookings || [])].sort((a, b) => a[0] - b[0])) {
+    if (e <= cursor || s >= pair[1]) continue;
+    if (s > cursor) return true;
+    cursor = Math.max(cursor, e);
+  }
+  return cursor < pair[1];
+}
+const shiftBands = ["Early", "Late", "Night"];
+
+function staffingWindows(data, first, last) {
+  const windows = [];
+  for (let day = first; day <= last; day++) {
+    const times = shiftTemplates(data, day);
+    for (const name of shiftBands) {
+      const [s,e] = times[name];
+      const start = day * 1440 + s;
+      windows.push({ name, day, start, end: start + durationOf([[s,e]]) });
+    }
+  }
+  return windows;
+}
+
+// For a non-standard booking keep the team it joined until that team's finish.
+function teamIntervals(shift, pair, windows, dutyStart=pair[0]) {
+  if (shiftBands.includes(shift.kind)) return [{name:shift.kind, pair}];
+  if (shift.kind === "Long day") {
+    const day = Math.floor(dutyStart / 1440);
+    const early = windows.find(w => w.day === day && w.name === "Early");
+    const late = windows.find(w => w.day === day && w.name === "Late");
+    if (!early || !late) return [];
+    return [
+      {name:"Early", pair:[Math.max(pair[0],early.start), Math.min(pair[1],early.end)]},
+      {name:"Late", pair:[Math.max(pair[0],early.end,late.start), Math.min(pair[1],late.end)]},
+    ].filter(s => s.pair[0] < s.pair[1]);
+  }
+  let cursor = dutyStart;
+  const slices = [];
+  while (cursor < pair[1]) {
+    const open = windows.filter(w => w.start <= cursor && w.end > cursor);
+    const team = open.at(-1);
+    if (!team) {
+      const next = windows.find(w => w.start > cursor);
+      if (!next) break;
+      cursor = next.start;
+      continue;
+    }
+    const start = Math.max(pair[0],cursor), end = Math.min(pair[1],team.end);
+    if (end > start) slices.push({name:team.name, pair:[start,end]});
+    cursor = team.end;
+  }
+  return slices;
+}
+
+// Convert pre-1.7 partial bookings once. Issued weeks and signed payroll stay frozen.
+// Apply the duration rule only to the working rota. Publications and signed reports
+// have their own snapshots. Signed shifts become eligible when their period is unlocked.
+export function alignShiftCredits(ledger, shifts) {
+  const changed = [];
+  for (const shift of shifts) {
+    const credit = shiftCredit(shift.parts);
+    if (credit === shift.credit || ledger.withdrawn?.[shift.id] || shiftLockedPeriod({ledger},shift)) continue;
+    const previous = shift.credit;
+    shift.credit = credit;
+    shift.rev++;
+    changed.push(shift);
+    const record = ledger.actuals.find(a => a.id === shift.id);
+    if (!record) continue;
+    const booking = bookingFor({ledger}, shift.id);
+    const row = booking?.rows.find(r => r.shift === shift.id);
+    const absence = record.absence;
+    const span = absence?.span ?? (Number.isInteger(absence?.cutoff)
+      ? [absence.cutoff, ranges(shift).at(-1)[1]] : null);
+    if (span) {
+      const split = absenceCredit(shift, span);
+      if (booking?.week != null) split.leave = 0; // The booking already credits the week.
+      const original = row?.original;
+      record.minutes = absence.category === "Annual leave" && original && !original.pending
+        ? Math.min(split.worked, original.minutes) : split.worked;
+      absence.minutes = split.leave;
+      if (row) Object.assign(row, split);
+    } else if (leaveTypes.includes(record.category) && record.minutes === previous) {
+      record.minutes = credit;
+    } else if (record.assumed || record.pending) {
+      record.minutes = credit;
+    }
+  }
+  if (changed.length) ledger.rev++;
+  return changed;
+}
+// Rebuild only editable, pre-fix composite outcomes from their retained originals.
+export function alignLeaveAttendance(ledger,shifts) {
+  let changed=0;
+  for (const booking of ledger.bookings||[]) for (const row of booking.rows) {
+    if (!row.original || !row.shift) continue;
+    const shift=shifts.find(s=>s.id===row.shift), record=ledger.actuals.find(a=>a.id===row.key);
+    if (!shift || shiftLockedPeriod({ledger},shift) || record?.booking!==booking.id ||
+        !record.absence?.span || shiftLockedPeriod({ledger},shift,row.original)) continue;
+    const source=row.original;
+    if (booking.week!=null && source.intervals && !record.absence.duties) {
+      record.absence.duties=structuredClone(source.intervals);
+      changed++;
+    }
+    // Older planner bookings omitted the difference between departure and a bounded absence.
+    if (booking.category==="Sick leave" && row.departure==null && row.start!=null &&
+        row.end===shift.parts.at(-1)[1] && record.intervals?.some(([,end])=>end>record.absence.span[1]) && !record.review) {
+      record.review=true;
+      changed++;
+    }
+    const restoreCredit=source.extraPaid>0 && !record.extraPaid;
+    if (restoreCredit) {
+      record.extraPaid=source.extraPaid;
+      record.extraReason=source.extraReason;
+    }
+    if ((booking.week!=null || booking.category==="Sick leave") && row.start===null && row.end===null) {
+      if (!record.reconciledLeave || record.minutes || record.intervals?.length || record.weekend ||
+          record.roundedWorkInterval || row.worked || restoreCredit) {
+        Object.assign(record,{minutes:0,intervals:[],weekend:0,reconciledLeave:true,roundedWorkInterval:false});
+        row.worked=0;
+        changed++;
+      }
+      continue;
+    }
+    if (record.reconciledLeave) {
+      if (restoreCredit) changed++;
+      continue;
+    }
+    try {
+      const intervals=recordedWorkAfterLeave(shift,row.original,record.absence.span);
+      if (!intervals) { if (restoreCredit) changed++; continue; }
+      record.intervals=intervals;
+      record.minutes=row.worked=quarter(intervals.reduce((sum,[s,e])=>sum+e-s,0));
+      record.roundedWorkInterval=intervals.length>0 && !record.minutes;
+      record.reconciledLeave=true;
+      record.weekend=premiumMinutes({ledger},shift,record);
+    } catch(error) {
+      if (!timingUnresolved(shift,row.original)) throw error;
+      record.review=true;
+    }
+    record.reconciledLeave=true;
+    changed++;
+  }
+  for (const record of ledger.actuals) {
+    if (!record.beforeDeparture || record.booking || !record.absence?.span || record.absence.cutoff==null ||
+        !record.intervals?.some(([,end])=>end>record.absence.cutoff)) continue;
+    const shift=shifts.find(s=>s.id===record.id);
+    if (!shift || shiftLockedPeriod({ledger},shift) || shiftLockedPeriod({ledger},shift,record.beforeDeparture)) continue;
+    const pay=absenceOutcome(shift,record.absence.span,record.beforeDeparture,true);
+    if (!pay.intervals) continue;
+    record.intervals=pay.intervals;
+    record.minutes=pay.worked;
+    record.roundedWorkInterval=!!pay.intervals.length && !pay.worked;
+    record.weekend=premiumMinutes({ledger},shift,record);
+    changed++;
+  }
+  if(changed) ledger.rev++;
+  return changed;
+}
+export function migrateShiftKinds(ledger, shifts) {
+  if (!ledger.reliefTeams) return [];
+  const changed = [];
+  const deferred = {};
+  for (const shift of shifts) {
+    const kind = ledger.reliefTeams?.[shift.id];
+    if (shift.kind !== "Custom" || !shiftBands.includes(kind)) continue;
+    if (shiftLockedPeriod({ledger},shift)) { deferred[shift.id] = kind; continue; }
+    shift.kind = kind;
+    if (shift.reason?.startsWith("Relief for ") && shift.reason.includes(" gap on ")) shift.reason = "";
+    shift.rev++;
+    changed.push(shift);
+  }
+  if (Object.keys(deferred).length !== Object.keys(ledger.reliefTeams).length || !Object.keys(deferred).length) {
+    if (Object.keys(deferred).length) ledger.reliefTeams = deferred;
+    else delete ledger.reliefTeams;
+    ledger.rev++;
+  }
+  return changed;
+}
+export function staffing(data, week, describeGap) {
+  const first = week * 7, last = first + 6;
+  const windows = staffingWindows(data, first-2, last+2);
+  const checks = windows.filter(w => w.day <= last && w.end > first*1440);
+  const targets = new Map();
+  function addTarget(name, role) {
+    if (!targets.has(name)) targets.set(name, new Set());
+    targets.get(name).add(role);
+  }
+  for (const b of data.minima) addTarget(b.name,b.role);
+  for (const t of data.ledger?.targets || [])
+    for (const role of Object.keys(t.counts || {})) addTarget(t.band,role);
+
+  const staff = new Map(data.people.map(p => [p.id,p]));
+  const actuals = new Map((data.ledger?.actuals || []).map(a => [a.id,a]));
+  const train = new Map();
+  for (const session of floorTraining(data))
+    for (const id of session.people) {
+      if (!train.has(id)) train.set(id,[]);
+      train.get(id).push([session.day*1440+session.start,session.day*1440+session.end]);
+    }
+  const rows = [], daily = [];
+  for (const shift of data.shifts) {
+    const p = staff.get(shift.person);
+    if (!p?.eligible || shift.status !== "Confirmed") continue;
+    const record=actuals.get(shift.id);
+    const available=coverRanges(shift,record).filter(([start,end])=>end>first*1440 && start<(last+2)*1440);
+    if (!available.length || roleNeedsReview(data,shift,record)) continue;
+    const role=assignedRole(data,shift);
+    const duties=confirmedDuties(data,shift,record);
+    for (const pair of available) {
+      const dutyStart=duties.find(([start,end])=>start<=pair[0] && pair[0]<end)?.[0] ?? pair[0];
+      daily.push({id:p.id,role,day:Math.floor(dutyStart/1440),pair});
+      for (const slice of teamIntervals(shift,pair,windows,dutyStart))
+        rows.push({id:p.id, role, ...slice});
+    }
+  }
+
+  const all = [];
+  for (const w of checks) {
+    const lo = Math.max(w.start,first*1440), hi = w.end;
+    const criteria = [...(targets.get(w.name) || [])];
+    if ((data.ledger.targets || []).some(t => t.band === w.name && t.female?.minimum > 0 && t.day <= Math.floor(hi/1440))) criteria.push(null);
+    for (const role of criteria) {
+      const assigned = rows.filter(r => (role === null ? data.ledger.profiles?.[r.id]?.sex === "Female" : r.role === role) && r.name === w.name && overlaps(r.pair,[lo,hi]));
+      const points = new Set([lo,hi]);
+      const midnight = (w.day+1)*1440;
+      if (midnight > lo && midnight < hi) points.add(midnight);
+      for (const r of assigned) {
+        // Only training during this duty can change its contribution to cover.
+        const boundaries = [...r.pair,...(train.get(r.id)||[]).flat().filter(t=>t>r.pair[0] && t<r.pair[1])];
+        for (const time of boundaries) {
+          if (time<=lo || time>=hi) continue;
+          if (role===null && !femaleTargetFor(data,Math.floor(time/1440),w.name).roles.includes(r.role)) continue;
+          points.add(time);
+        }
+      }
+      const edges = [...points].sort((a,b)=>a-b);
+      let previous;
+      for (let i=1; i<edges.length; i++) {
+        const start=edges[i-1], end=edges[i], day=Math.floor(start/1440);
+        const female = role === null ? femaleTargetFor(data,day,w.name) : null;
+        const need = female ? female.minimum : targetFor(data,day,w.name,role);
+        if (!need) continue;
+        const present=assigned.filter(r => (!female || female.roles.includes(r.role)) && r.pair[0]<=start && r.pair[1]>=end);
+        const counted=new Set(present.filter(r => !train.get(r.id)?.some(t => overlaps(t,[start,end]))).map(r=>r.id));
+        if (counted.size >= need) continue;
+        const gap={day, role, ...(day !== w.day ? {shiftDay:w.day} : {}), ...(female ? {check:"female", roles:female.roles} : {}), band:w.name, start:start-day*1440, end:end-day*1440, need, have:counted.size};
+        if (describeGap) describeGap({...gap,counted:[...counted],
+          ...(female ? {personRoles:Object.fromEntries(present.map(r=>[r.id,r.role]))} : {}),
+          training:[...new Set(present.map(r=>r.id).filter(id=>!counted.has(id)))]});
+        if (previous && previous.need === need && previous.have === gap.have && (!female || JSON.stringify(previous.roles) === JSON.stringify(female.roles)) && previous.day*1440+previous.end === start)
+          previous.end=end-previous.day*1440;
+        else { all.push(gap); previous=gap; }
+      }
+    }
+  }
+  for (let day=first; day<=last; day++) {
+    for (const role of targets.get("Daily") || []) {
+      const need=targetFor(data,day,"Daily",role);
+      if (!need) continue;
+      const present=daily.filter(r=>r.day===day && r.role===role);
+      const counted=new Set(present.filter(r=>availableDuring(r.pair,train.get(r.id))).map(r=>r.id));
+      const gap={day,role,band:"Daily",start:0,end:1440,need,have:counted.size};
+      if (counted.size<need) all.push(gap);
+      if (describeGap) describeGap({...gap,counted:[...counted],training:[...new Set(present.map(r=>r.id).filter(id=>!counted.has(id)))]});
+    }
+  }
+  return all.sort((a,b)=>a.day-b.day || a.start-b.start);
+}
+export function londonDay(stamp = Date.now()) {
+  const date=new Date(stamp);
+  const civil=new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/London",year:"numeric",month:"2-digit",day:"2-digit"})
+    .format(Number.isFinite(date.getTime()) ? date : new Date());
+  return Math.round((Date.parse(civil+"T00:00:00Z")-Date.parse(epoch+"T00:00:00Z"))/86400000);
+}
+export function activeStaffing(data,week,describeGap,today=londonDay()) {
+  if ((week+1)*7 < today) return [];
+  function clip(g) {
+    if (g.day >= today) return g;
+    const remaining = g.end-(today-g.day)*1440;
+    return remaining>0 ? {...g,shiftDay:g.shiftDay ?? g.day,day:today,start:0,end:remaining} : null;
+  }
+  return staffing(data,week,describeGap ? g=>{ const part=clip(g); if (part) describeGap(part); } : undefined)
+    .map(clip).filter(Boolean);
+}
+export function gapOnDay(g,day) {
+  const start=Math.max(0,(g.day-day)*1440+g.start), end=Math.min(1440,(g.day-day)*1440+g.end);
+  return start < end ? {...g,...(g.day!==day ? {shiftDay:g.shiftDay ?? g.day} : {}),day,start,end} : null;
+}
+// The weekly planner files a Night under its starting date, even for an after-midnight shortfall.
+export function gapShiftDay(gap) {
+  return gap.shiftDay ?? gap.day;
+}
+export function affected(data, gap) {
+  const matches = a => matchesStaffingGap(data,gap,a.person,assignedRole(data,a));
+  if (gap.band === "Daily") {
+    return data.shifts
+      .filter((a) => {
+        if (
+          a.day !== gap.day ||
+          !matches(a)
+        )
+          return false;
+        const record = data.ledger?.actuals.find((x) => x.id === a.id);
+        return (
+          a.status !== "Confirmed" ||
+          !coverRanges(a, record).some(([start]) => Math.floor(start/1440)===gap.day)
+        );
+      })
+      .map((a) => a.id);
+  }
+  const start = gap.day * 1440 + gap.start;
+  const windows = staffingWindows(data,gap.day-1,gap.day+1);
+  return data.shifts
+    .filter(
+      (a) =>
+        matches(a) &&
+        ranges(a).some(pair => pair[0] <= start && pair[1] >= start &&
+          teamIntervals(a,pair,windows).some(x => x.name === gap.band && x.pair[0] <= start && x.pair[1] >= start)) &&
+        ((ranges(a).some(([s, e]) => s <= start && e > start) &&
+          (!coverRanges(
+            a,
+            data.ledger.actuals.find((r) => r.id === a.id),
+          ).some(([s, e]) => s <= start && e > start) ||
+            floorTraining(data).some((t) => t.people.includes(a.person) && t.day === gap.day && t.start <= gap.start && t.end > gap.start))) ||
+          data.ledger?.actuals
+            .find((x) => x.id === a.id)
+            ?.absence?.span?.some(
+              (t, i, arr) => i === 0 && t <= start && arr[1] > start,
+            ) ||
+          coverRanges(
+            a,
+            data.ledger?.actuals.find((x) => x.id === a.id),
+          ).some((r) => r[0] <= start && r[1] === start)),
+    )
+    .map((a) => a.id);
+}
+function timeOffConflict(data,shift,category,reference,first,last) {
+  const person=data.people.find(p=>p.id===shift.person);
+  const dates=dateLabel(first)+(first===last ? "" : " – "+dateLabel(last));
+  const message=person.name+" · "+shift.kind+" ("+shift.id+") conflicts with "+category+" on "+
+    dates+" ("+reference+"). If the duty was missed, select No hours worked in Payroll. "+
+    "If it was worked, amend or cancel the conflicting time off in Leave before confirming attendance.";
+  return Object.assign(Error(message),{conflictExplanation:"Work overlaps booked time off",conflictScope:{
+    record:shift.id,people:[person.id],names:[person.name],first,last,spans:[[first,last]],
+    scope:{shifts:[shift.id],booking:reference}
+  }});
+}
+const bookedTimeOff=category=>["Compassionate leave","Maternity leave"].includes(category);
+function weeklyTimeOff(data,person,day) {
+  return data.ledger.bookings?.find(b=>b.person===person && b.week===Math.floor(day/7) && bookedTimeOff(b.category));
+}
+function standaloneTimeOff(data,person) {
+  return data.ledger.actuals.filter(r=>r.person===person && bookedTimeOff(r.absence?.category ?? r.category) &&
+    (r.absence?.minutes ?? r.minutes)>0 && !data.shifts.some(s=>s.id===r.id));
+}
+function timeOffRange(record) {
+  return record.absence?.span ?? [record.day*1440,(record.day+1)*1440];
+}
+export function checkWeeklyTimeOff(data,shift,day,inPeriod) {
+  const week=Math.floor(day/7);
+  if (inPeriod && !inPeriod(shift.day) && !inPeriod(week*7)) return;
+  const booking=weeklyTimeOff(data,shift.person,day);
+  if (booking) throw timeOffConflict(data,shift,booking.category,booking.id,week*7,week*7+6);
+}
+function checkTimeOff(data,shift,intervals,dutyStart,inPeriod) {
+  checkWeeklyTimeOff(data,shift,Math.floor(dutyStart/1440),inPeriod);
+  for (const record of standaloneTimeOff(data,shift.person)) {
+    if (inPeriod && !inPeriod(shift.day) && !inPeriod(record.day)) continue;
+    if (intervals.some(pair=>overlaps(pair,timeOffRange(record))))
+      throw timeOffConflict(data,shift,record.absence?.category ?? record.category,record.booking ?? record.id,record.day,record.day);
+  }
+}
+function leaveOnAllocation(data,a,prior) {
+  if (prior && prior.person === a.person && prior.day === a.day && JSON.stringify(prior.parts) === JSON.stringify(a.parts)) return [];
+  const intervals = ranges(a);
+  const weekly = (data.ledger.bookings || []).filter(b => b.week === Math.floor(a.day/7) && b.person === a.person)
+    .map(b => ({id:b.id, day:b.week*7, category:b.category, minutes:b.weekMinutes}));
+  return weekly.concat(data.ledger.actuals.filter(record => {
+    if (record.person !== a.person || record.id === a.id) return false;
+    const category = record.absence?.category ?? record.category;
+    if (!leaveTypes.includes(category) || !(record.absence?.minutes ?? record.minutes)) return false;
+    const day = record.day;
+    const duties=absenceDuties(null,record);
+    return day === a.day || duties?.some(r=>intervals.some(pair=>overlaps(pair,r))) || intervals.some(pair=>overlaps(pair,record.absence?.span ?? [day*1440,(day+1)*1440]));
+  }));
+}
+export function annualPickup(data,a) {
+  const prior = a.id && data.shifts.find(s=>s.id===a.id);
+  const leave = leaveOnAllocation(data,a,prior).filter(r=>(r.absence?.category ?? r.category)==="Annual leave");
+  return leave.length ? JSON.stringify(leave.map(r => [r.id,r.day,r.absence?.minutes ?? r.minutes,r.absence?.span]).sort()) : null;
+}
+export function checkPickup(data,a,confirmation) {
+  if (annualPickup(data,a) !== (confirmation ?? null))
+    throw Object.assign(Error("The annual leave on this date needs review. Refresh and confirm the shift with its leave hours."),{code:"STALE"});
+}
+export function validate(data, a) {
+  const p = data.people.find((p) => p.id === a.person);
+  if (
+    !p?.eligible ||
+    !validDay(a.day) ||
+    !Object.hasOwn(templates, a.kind)
+  )
+    throw Error("Choose an eligible staff member, date and shift type.");
+  if (
+    !["Requested", "Confirmed"].includes(a.status) ||
+    !Number.isInteger(a.credit) ||
+    a.credit < 0 ||
+    a.credit > 1440
+  )
+    throw Error("Check the booking status and credited hours.");
+  if (
+    !Array.isArray(a.parts) ||
+    a.parts.length !== (a.kind === "Split" ? 2 : 1) ||
+    a.parts.some(
+      (r) =>
+        !Array.isArray(r) ||
+        r.length !== 2 ||
+        r.some((x) => !Number.isInteger(x) || x < 0 || x >= 1440) ||
+        r[0] === r[1],
+    )
+  )
+    throw Error("Enter a valid start and finish for each interval.");
+  if (a.credit !== shiftCredit(a.parts)) throw Error("Credited hours must match the shift times.");
+  const rs = ranges(a);
+  validateSplitOrder(rs,a.secondDayOffset);
+  if (a.reason != null && (typeof a.reason !== "string" || a.reason.length > 500))
+    throw Error("Keep the reason within 500 characters.");
+  const prior = data.shifts.find((s) => s.id === a.id);
+  requireOpenPeriod(shiftLockedPeriod(data,prior) || shiftLockedPeriod(data,a));
+  if (isArchived(data,a.person) && (!prior || prior.person !== a.person || prior.day !== a.day))
+    throw Error("Restore the archived staff member before allocating a new shift.");
+  const assignmentRole=allocationRole(data,a,prior);
+  if (
+    roleList(data).find((r) => r.id === assignmentRole)?.archived &&
+    (!prior || prior.person !== a.person || prior.day !== a.day)
+  )
+    throw Error("This role is archived.");
+  if (
+    !prior ||
+    prior.day !== a.day ||
+    prior.person !== a.person ||
+    prior.kind !== a.kind ||
+    prior.credit !== a.credit ||
+    prior.status !== a.status ||
+    JSON.stringify(prior.parts) !== JSON.stringify(a.parts)
+  ) {
+    const conflict = agreementConflicts(data, a).find((c) => c.firm);
+    if (conflict) throw Error(conflict.text);
+
+  }
+  if (
+    prior &&
+    data.ledger.actuals.some((r) => r.id === prior.id) &&
+    (prior.person !== a.person ||
+      prior.day !== a.day ||
+      prior.status !== a.status)
+  )
+    throw Error(
+      "This shift has recorded attendance. Keep the original person, date and status and book a separate assignment.",
+    );
+  const recorded = data.ledger?.actuals.find((x) => x.id === a.id);
+  if (
+    prior &&
+    recorded?.absence &&
+    [
+      a.person !== prior.person,
+      a.day !== prior.day,
+      a.status !== prior.status,
+      a.credit !== prior.credit,
+      JSON.stringify(a.parts) !== JSON.stringify(prior.parts),
+    ].some(Boolean)
+  )
+    throw Error(
+      "Correct the recorded early departure before changing its planned assignment.",
+    );
+  const away = leaveOnAllocation(data,a,prior).find(r=>!data.shifts.some(s=>s.id===r.id) &&
+    ["Maternity leave","Compassionate leave"].includes(r.absence?.category ?? r.category));
+  if (away) throw Error("Amend the booked leave before allocating a shift on this date.");
+  if (a.status === "Confirmed") {
+    if (
+      data.shifts.some(
+        (s) =>
+          s.id !== a.id &&
+          s.person === a.person &&
+          s.status === "Confirmed" &&
+          occupiedRanges(s,data.ledger.actuals.find(r=>r.id===s.id)).some((r) => rs.some((t) => overlaps(t, r))),
+      )
+    )
+      throw Error("This person already has a shift during that interval.");
+    const activities=learningActivities(data);
+    if (
+      rs.some(slot=>learningConflict(activities,a.person,slot,null,true))
+    )
+      throw Error(
+        "This person is booked on group training during that interval.",
+      );
+  }
+}
+
+export const payColumns = [
+  "Care worked",
+  "Training attended",
+  "Total worked",
+  "Training paid",
+  "Contract",
+  "Overtime",
+  "Annual leave",
+  "Compassionate leave",
+  "Maternity leave",
+  "Sick leave",
+  "Weekend worked",
+  "Hours towards contract",
+  "Overtime qualifying",
+  "Exceptional paid credit",
+  "Training to review",
+];
+export const leaveTypes = payColumns.slice(6, 10);
+// Project both current and historical payroll snapshots into the manual handover.
+export const handoverColumns = ["Contracted hours", "Total hours", "Variance", "Overtime hours",
+  "Care hours", "Training hours", ...leaveTypes, "Weekend hours", "Exceptional hours"];
+export function handoverRow(row) {
+  const training = row["Training paid"] ?? row["Training attended"] ?? 0;
+  const care = row["Care worked"] ?? ((row["Total worked"] ?? 0) - (row["Training attended"] ?? 0));
+  const leave = Object.fromEntries(leaveTypes.map(k => [k, row[k] ?? 0]));
+  const exceptional = row["Exceptional paid credit"] ?? 0;
+  const total = care + training + exceptional
+    + Object.values(leave).reduce((sum,n) => sum+n,0);
+  return {"Contracted hours":row.Contract ?? 0, "Total hours":total, Variance:total-(row.Contract ?? 0),
+    "Overtime hours":row.Overtime ?? 0, "Care hours":care, "Training hours":training, ...leave,
+    "Weekend hours":row["Weekend worked"] ?? 0, "Exceptional hours":exceptional};
+}
+export function partialTrainingMinutes(event,start,end) {
+  const elapsed = end-start;
+  if (!event || !Number.isInteger(start) || !Number.isInteger(end) || start<0 || end>1440 ||
+      elapsed<=0 || elapsed>event.credit || (event.start!=null && (start<event.start || end>event.end)))
+    throw Error("Enter an attendance start and finish within the booked session duration.");
+  return quarter(elapsed);
+}
+
+export function weekendShift(day, shift, data) {
+  const team = shift?.kind;
+  if (team === "Night" && shift?.parts?.length && data) {
+    const [priorStart,priorEnd] = shiftTemplates(data,day-1).Night;
+    if (priorEnd < priorStart && shift.parts.every(([s,e])=>s<e && e<=priorEnd)) day--;
+  }
+  const weekday = ((day % 7) + 7) % 7;
+  if (weekday === 4 && team === "Early") return false;
+  if (weekday === 4 && team === "Night") return true;
+  if (weekday !== 4) return weekday === 5 || weekday === 6;
+  if (shift?.kind === "Late" || shift?.kind === "Night") return true;
+  if (shift?.kind === "Early") return false;
+  if (shift?.kind === "Long day") return fridayLongMinutes(data,day)>0;
+  const late = (data ? shiftTemplates(data,day) : templates).Late[0];
+  return (shift?.parts || []).some(([start,end]) => end < start || end > late);
+}
+export function fridayLongMinutes(data, day) {
+  const changes = data?.ledger?.fridayLong || [];
+  return changes.filter(r => r.day <= day).sort((a,b) => b.day-a.day)[0]?.minutes ?? 420;
+}
+function premiumInterval(data,shift) {
+  if (((shift.day % 7)+7)%7 !== 4) return null;
+  if (["Custom","Split"].includes(shift.kind))
+    return [shift.day*1440+shiftTemplates(data,shift.day).Late[0],(shift.day+2)*1440];
+  if (shift.kind !== "Long day") return null;
+  const finish = ranges({day:shift.day,parts:[shiftTemplates(data,shift.day)["Long day"].slice(0,2)]})[0][1];
+  return [finish-fridayLongMinutes(data,shift.day),finish];
+}
+function premiumMinutes(data,shift,record) {
+  if (record.category !== "Care worked") return 0;
+  const window = premiumInterval(data,shift);
+  if (!window) return weekendShift(shift.day,shift,data) ? quarter(record.minutes) : 0;
+  const elapsed=coverRanges(shift,record).reduce((sum,[s,e]) =>
+    sum + Math.max(0,Math.min(e,window[1])-Math.max(s,window[0])),0);
+  return Math.min(quarter(elapsed),quarter(record.minutes));
+}
+export function upgradeLedger(ledger, shifts) {
+  if (ledger.payRules === 2) return false;
+  const byId = new Map(shifts.map((s) => [s.id, s]));
+  for (const a of ledger.actuals) {
+    const shift = byId.get(a.id);
+    if (payrollLocked(ledger,a.day) || (shift?.parts && shiftLockedPeriod({ledger},shift,a))) continue;
+    a.weekendShift = weekendShift(a.day, shift, {ledger});
+    a.weekend = shift?.kind === "Long day" && ((a.day%7)+7)%7===4
+      ? Math.min(a.minutes,fridayLongMinutes({ledger},a.day)) * Number(a.category==="Care worked")
+      : a.category === "Care worked" && a.weekendShift ? a.minutes : 0;
+  }
+  ledger.payRules = 2;
+  ledger.rev++;
+  return true;
+}
+export function initialLedger(fixture) {
+  const actuals = fixture.shifts
+    .filter((x) => x.day >= 0)
+    .map((x, i) => {
+      const category =
+        !x.id.startsWith("anc-") && i % 97 === 0
+          ? leaveTypes[Math.floor(i / 97) % 4]
+          : "Care worked";
+      const qualifies = weekendShift(x.day, x);
+      return {
+        id: x.id,
+        person: x.person,
+        day: x.day,
+        minutes: x.credit,
+        weekendShift: qualifies,
+        weekend: category === "Care worked" && qualifies ? x.credit : 0,
+        category,
+      };
+    });
+  return {
+    rev: 1,
+    payRules: 2,
+    profiles: Object.fromEntries(
+      fixture.people.map((p) => [
+        p.id,
+        { payRef: "TEST-" + p.id },
+      ]),
+    ),
+    targets: [],
+    attendance: {},
+    actuals,
+    contracts: Object.fromEntries(
+      fixture.people.map((p, i) => [p.id, (i % 4 === 0 ? 28 : 35) * 60]),
+    ),
+    publications: [],
+    closed: null,
+  };
+}
+export function workedEntries(data) {
+  // Some early fixtures stored independent pay entries without a linked shift ID.
+  const entries = new Map(data.ledger.actuals.map((r) => [r.id ?? Symbol(), r]));
+  for (const shift of data.shifts) {
+    if (shift.status !== "Confirmed" || payrollLocked(data.ledger, shift.day)) continue;
+    const recorded = entries.get(shift.id);
+    if (recorded && !recorded.pending) {
+      const worked = quarter(recorded.minutes);
+      const outcome = {...recorded, minutes:worked, weekend:premiumMinutes(data,shift,recorded)};
+      outcome.weekendShift=outcome.weekend>0 || weekendShift(shift.day,shift,data);
+      if (recorded.minutes > 0 && !worked && (recorded.intervals || recorded.absence)) outcome.roundedWorkInterval = true;
+      if (recorded.absence && recorded.minutes+recorded.absence.minutes===shift.credit)
+        outcome.absence = {...recorded.absence, minutes:quarter(shift.credit)-worked};
+      entries.set(shift.id,outcome);
+      continue;
+    }
+    const intervals = ranges(shift);
+    let minutes = shift.credit;
+    if (recorded) {
+      const row = bookingFor(data, shift.id)?.rows.find((r) => r.shift === shift.id);
+      if (!row || !recorded.absence || recorded.review) continue;
+      minutes = row.worked;
+    }
+    const weekend = weekendShift(shift.day, shift, data);
+    entries.set(shift.id, { ...recorded, id: shift.id, person: shift.person,
+      day: shift.day, category: "Care worked", minutes, weekendShift: weekend,
+      weekend: premiumMinutes(data,shift,{...recorded,category:"Care worked",minutes,assumed:true,intervals}), intervals, pending: false, assumed: true });
+  }
+  return entries;
+}
+export function payReport(data, weeks, entries = workedEntries(data), start = 0) {
+  return hoursReport(data,weeks,entries,start,false);
+}
+// Pending bookings use planned time. Reviewed outcomes use attendance, including a recorded zero.
+export function plannerWeekHours(data,week,entries = workedEntries(data)) {
+  return new Map(hoursReport(data,1,entries,week,true).map(p => [p.id,{
+    total:handoverRow(p.total)["Total hours"], training:p.total["Training paid"], timingReview:p.total["Training to review"]
+  }]));
+}
+function hoursReport(data,weeks,entries,start,planner) {
+  const outcomes = Array.from(entries.values());
+  if (!Number.isInteger(weeks) || weeks < 1 || weeks > 5) throw Error("Choose a valid payroll period.");
+  return data.people.map((p) => {
+    const rows = Array.from({ length: weeks }, () =>
+      Object.fromEntries(payColumns.map((k) => [k, 0])),
+    );
+    for (const b of data.ledger.bookings || []) {
+      if (b.person === p.id && b.week != null && rows[b.week - start])
+        rows[b.week - start][b.category] += b.weekMinutes;
+    }
+    const trainingSlots = [], legacyPartial = [];
+    for (const a of outcomes.filter(
+      (a) => a.person === p.id && a.day >= start*7 && a.day < (start + weeks)*7,
+    )) {
+      const w = rows[Math.floor(a.day / 7) - start];
+      if (a.absence) {
+        w[a.absence.category] += quarter(a.absence.minutes);
+      }
+      w["Exceptional paid credit"] += quarter(a.extraPaid || 0);
+      w[a.category] += quarter(a.minutes);
+      w["Weekend worked"] += quarter(a.weekend || 0);
+    }
+    for (const s of data.sessions) {
+      let entry = data.ledger.attendance[s.id + "-" + p.id];
+      if (planner && (!entry || entry.review)) {
+        if (!s.people.includes(p.id)) continue;
+        entry = {attended:s.credit};
+      }
+      if (!entry) continue;
+      const w = rows[Math.floor((entry.day ?? s.day) / 7) - start];
+      const event = entry.event ?? s;
+      if (entry.attended > 0 && !entry.attendedInterval && unknownLearning(data, event, p.id)) {
+        if (w) {
+          w["Training to review"] += quarter(entry.attended);
+          if (planner) w["Training paid"] += quarter(entry.attended);
+        }
+        continue;
+      }
+      if (["on","auto"].includes(event.context ?? (planner ? "auto" : "")) && (entry.attended || entry.attendedInterval)) {
+        const times = entry.attendedInterval ?? (event.start != null ? [event.start,event.end] : null);
+        if (times) {
+          const slot={day:entry.day ?? event.day,start:times[0],end:times[1],people:[p.id]};
+          if (!entry.attendedInterval && quarter(entry.attended)<quarter(event.credit))
+            legacyPartial.push({...slot,remaining:quarter(entry.attended)});
+          else trainingSlots.push(slot);
+        }
+      }
+      if (w) {
+        w["Training attended"] += quarter(entry.attended);
+        w["Training paid"] += quarter(planner ? entry.attended : entry.paid);
+      }
+    }
+    if (trainingSlots.length || legacyPartial.length) for (const shift of data.shifts) {
+      const w = rows[Math.floor(shift.day/7)-start];
+      if (shift.person !== p.id) continue;
+      const rec = entries.get(shift.id);
+      if (!rec || rec.category !== "Care worked") continue;
+      const worked = coverRanges(shift,rec);
+      const remaining = trainingRelease(worked,trainingSlots,p.id);
+      const elapsed = remaining.reduce((sum,[lo,hi])=>sum+hi-lo,0);
+      const window = premiumInterval(data,shift);
+      let partial=0,partialPremium=0;
+      for (const slot of legacyPartial) {
+        const lo=slot.day*1440+slot.start, hi=slot.day*1440+slot.end;
+        const overlap=(a,b)=>quarter(remaining.reduce((sum,[s,e])=>sum+Math.max(0,Math.min(e,b)-Math.max(s,a)),0));
+        const deduction=Math.min(slot.remaining,overlap(lo,hi));
+        partial+=deduction;
+        partialPremium+=window ? Math.min(deduction,overlap(Math.max(lo,window[0]),Math.min(hi,window[1]))) : deduction;
+        slot.remaining-=deduction;
+      }
+      if (!w || (!partial && elapsed === worked.reduce((sum,[lo,hi])=>sum+hi-lo,0))) continue;
+      const care = Math.max(0,Math.min(quarter(rec.minutes),quarter(elapsed))-partial);
+      w["Care worked"] += care - quarter(rec.minutes);
+      if (rec.weekend) {
+        const eligible = window ? remaining.reduce((sum,[lo,hi]) =>
+          sum+Math.max(0,Math.min(hi,window[1])-Math.max(lo,window[0])),0) : elapsed;
+        w["Weekend worked"] += Math.max(0,Math.min(care,quarter(eligible)-partialPremium,quarter(rec.weekend)))-quarter(rec.weekend);
+      }
+    }
+    for (const [week, w] of rows.entries()) {
+      w["Hours towards contract"] = w["Care worked"] + w["Training paid"];
+      w.Contract = contractAt(data, p.id, start + week);
+      w["Total worked"] = w["Care worked"] + w["Training attended"];
+      const leaveMinutes = leaveTypes.reduce((sum, category) => sum + w[category], 0);
+      w["Overtime qualifying"] = w["Hours towards contract"] + leaveMinutes;
+      w.Overtime = Math.max(0, w["Overtime qualifying"] - w.Contract);
+    }
+    return {
+      id: p.id,
+      name: p.name,
+      payRef: data.ledger.profiles?.[p.id]?.payRef || "",
+      rows,
+      total: Object.fromEntries(
+        payColumns.map((k) => [k, rows.reduce((n, w) => n + w[k], 0)]),
+      ),
+    };
+  });
+}
+function attendanceEvent(session,previous) {
+  return previous?.event ?? previous?.history?.find(h=>h.recordedDay===(previous.day ?? session?.day))?.session ?? session;
+}
+function attendanceTimes(selectedEvent,previous,input) {
+  let attendedInterval = null;
+  let attended = input.attended;
+  if (input.attendStart != null || input.attendEnd != null || input.attendanceMode === "partial") {
+    attended = partialTrainingMinutes(selectedEvent,input.attendStart,input.attendEnd);
+    attendedInterval = [input.attendStart,input.attendEnd];
+  } else if (input.attendanceMode === "full") attended = selectedEvent?.credit;
+  else if (input.attendanceMode === "absent") attended = 0;
+  else if (selectedEvent?.start != null && ["on","auto"].includes(selectedEvent.context) &&
+      attended > 0 && attended < selectedEvent.credit) {
+    if (!previous?.attendedInterval || previous.attended !== attended)
+      throw Error("Enter the attended start and finish within this on-duty session.");
+    attendedInterval = previous.attendedInterval;
+  }
+  const fullAttendance = !attendedInterval && attended>0 && attended===selectedEvent?.credit;
+  if (fullAttendance && selectedEvent.start!=null && quarter(attended)===0)
+    attendedInterval = [selectedEvent.start,selectedEvent.end];
+  return {attendedInterval,attended,fullAttendance};
+}
+// A course amendment affects its booking. An attendance decision replaces one person's
+// previous factual interval, or the provisional booking while attendance is outstanding.
+function trainingDutyRanges(data,event,person) {
+  const duty=[];
+  const onDuty=["auto","on",undefined].includes(event.context);
+  for (const shift of data.shifts) {
+    if (shift.person!==person || shift.status!=="Confirmed") continue;
+    const actual=data.ledger.actuals.find(a=>a.id===shift.id);
+    const intervals=[...reservedLeaveRanges(shift,actual)];
+    if (onDuty) intervals.push(...ranges(shift),...(actual?.intervals || []));
+    for (const interval of intervals) duty.push({day:shift.day,interval});
+  }
+  return duty;
+}
+function eventWindow(event) {
+  return event.start!=null ? [event.start,event.end] : event.context==="separate" ? null : [0,1440];
+}
+export function trainingImpactDays(data, session, person, attempt) {
+  const days=new Set(!person || session.people.includes(person) ? [session.day] : []);
+  function include(event,id,window) {
+    days.add(event.day);
+    if (!window) return;
+    const slot=window.map(t=>event.day*1440+t);
+    for (const r of trainingDutyRanges(data,event,id)) if (overlaps(r.interval,slot)) days.add(r.day);
+  }
+  for (const id of person ? [person] : data.people.map(p=>p.id)) {
+    const booked=session.people.includes(id);
+    const entry=data.ledger.attendance[session.id+"-"+id];
+    if (!booked && !entry) continue;
+    const event=attendanceEvent(session,entry);
+    const recorded={...event,day:entry?.day ?? event.day};
+    if (booked && (!attempt || !entry || entry.review)) include(session,id,eventWindow(session));
+    if (entry) {
+      days.add(event.day);
+      include(recorded,id,entry.attendedInterval ?? (entry.attended || !attempt ? eventWindow(event) : null));
+    }
+    if (!attempt) continue;
+    const next=attempt.keepDate===false ? session : recorded;
+    let window=eventWindow(next);
+    try {
+      const {attendedInterval,attended}=attendanceTimes(next,entry,attempt);
+      if (attendedInterval || attended===0) window=attendedInterval;
+    } catch {
+      // Rejected invalid attempts can still be indexed by the established course dates.
+    }
+    include(next,id,window);
+  }
+  return days;
+}
+export function canRecordAttendance(data,session,id) {
+  if (!trainingLockedPeriods(data,session,id).length) return true;
+  // The old record and payroll dates must be editable even to record zero attendance.
+  if (trainingLockedPeriods(data,session,id,{attendanceMode:"absent"}).length) return false;
+  const entry=data.ledger.attendance[session.id+"-"+id];
+  const retained=attendanceEvent(session,entry);
+  const events=[{...retained,day:entry?.day ?? retained.day}];
+  if (entry?.review) events.push(session);
+  return events.some(event=>{
+    let available=[[event.day*1440+(event.start ?? 0),event.day*1440+(event.end ?? 1440)]];
+    for (const r of trainingDutyRanges(data,event,id)) {
+      if (payrollLocked(data.ledger,r.day)) available=subtractInterval(available,...r.interval);
+    }
+    return available.length>0;
+  });
+}
+export function attendanceNeedsTimes(data,session,person) {
+  const entry=data.ledger.attendance[session.id+"-"+person];
+  if (!entry || entry.review) return session.people.includes(person) && unknownLearning(data,session,person);
+  return entry.attended > 0 && !entry.attendedInterval && unknownLearning(data,entry.event ?? session,person);
+}
+export function trainingToReconcile(data,start,end) {
+  const outstanding = conflictingAttendance(data,{start,end});
+  for (const session of data.sessions) {
+    for (const person of data.people) {
+      const booked = session.people.includes(person.id);
+      const entry = data.ledger.attendance[session.id+"-"+person.id];
+      if (!booked && !entry) continue;
+      const event = entry?.event ?? session;
+      const needsTimes=attendanceNeedsTimes(data,session,person.id);
+      const unresolved = !entry || entry.review || needsTimes;
+      if (unresolved && [...trainingImpactDays(data,session,person.id)].some(day=>day>=start*7 && day<end*7))
+        outstanding.push({session:session.id,title:session.title,person:person.name,day:event.day,
+          ...(needsTimes ? {reason:"Enter attendance start and finish times to reconcile training with care before sign-off."} : {})});
+    }
+  }
+  return outstanding;
+}
+export function trainingLockedPeriods(data, session, person, attempt) {
+  if (!data.ledger.closed && !data.ledger.periods?.length && !data.ledger.reservedLocks?.length) return [];
+  const periods = new Set();
+  for (const day of trainingImpactDays(data,session,person,attempt)) {
+    const period = lockedPeriod(data.ledger,day);
+    if (period) periods.add(period);
+  }
+  return [...periods];
+}
+function deleteTraining(data,input) {
+  const session = data.sessions.find(s => s.id === input.id);
+  if (!session) throw Error("This training session no longer exists.");
+  const ledger = data.ledger;
+  const periods = trainingLockedPeriods(data,session);
+  if (periods.length) throw Error("Unlock each affected payroll period before deleting this training session.");
+  for (const person of data.people) delete ledger.attendance[session.id+"-"+person.id];
+  data.sessions = data.sessions.filter(s => s.id !== session.id);
+  ledger.sessions = (ledger.sessions || []).filter(s => s.id !== session.id);
+
+}
+function assignmentDays(data,shift) {
+  if (!shift) return [];
+  const days=new Set([shift.day]);
+  const record=data.ledger.actuals.find(a=>a.id===shift.id);
+  for (const [start,end] of ranges(shift).concat(record?.intervals || []))
+    for (let day=Math.floor(start/1440);day<Math.ceil(end/1440);day++) days.add(day);
+  return [...days].sort((a,b)=>a-b);
+}
+export function shiftStaffingImpact(data,next,shift,proposed) {
+  const days=new Set([...assignmentDays(data,shift),...assignmentDays(next,proposed)]);
+  const deficits=[];
+  for (const week of new Set([...days].map(day=>Math.floor(day/7)))) {
+    const before=staffing(data,week), after=staffing(next,week);
+    for (const day of days) {
+      if (Math.floor(day/7)!==week) continue;
+      const previous=before.map(g=>gapOnDay(g,day)).filter(Boolean);
+      for (const gap of after.map(g=>gapOnDay(g,day)).filter(Boolean)) {
+        const unchanged=previous.filter(g=>g.band===gap.band && g.role===gap.role && g.check===gap.check &&
+          gapShiftDay(g)===gapShiftDay(gap) && g.have<=gap.have);
+        let changed=[[gap.start,gap.end]];
+        for (const g of unchanged) changed=subtractInterval(changed,g.start,g.end);
+        for (const [start,end] of changed) deficits.push({...gap,start,end});
+      }
+    }
+  }
+  return {days,deficits};
+}
+export function hasRoleTarget(state,role,person,days) {
+  return [...days].some(day=>["Early","Late","Night","Daily"].some(band=>{
+    if (targetFor(state,day,band,role)>0) return true;
+    const female=femaleTargetFor(state,day,band);
+    return female.minimum>0 && matchesStaffingGap(state,{check:"female",roles:female.roles},person,role);
+  }));
+}
+// Project the same attendance and cover changes for the editor and the atomic save.
+export function projectedShift(data,original,proposed,intendedRole) {
+  const next={...data,ledger:{...data.ledger,shiftRoles:{...data.ledger.shiftRoles},
+    actuals:data.ledger.actuals.map(r=>r.id===proposed.id ? {...r} : r)},
+    shifts:[...data.shifts.filter(s=>s.id!==proposed.id),proposed]};
+  saveMetadata(next,proposed,original,{},"preview");
+  const deficits=original ? shiftStaffingImpact(data,next,original,proposed).deficits.filter(g=>g.day>=londonDay()) : [];
+  const days=assignmentDays(next,proposed);
+  const role=assignedRole(next,proposed), relevant=[];
+  for (const week of new Set([...days].map(day=>Math.floor(day/7)))) {
+    const gaps=activeStaffing(next,week);
+    for (const day of days) {
+      if (Math.floor(day/7)!==week) continue;
+      for (const g of gaps) {
+        if (!matchesStaffingGap(next,g,proposed.person,role) &&
+            !(intendedRole && matchesStaffingGap(next,g,proposed.person,intendedRole))) continue;
+        const part=gapOnDay(g,day);
+        if (part) relevant.push(part);
+      }
+    }
+  }
+  for (const gap of deficits) {
+    if (!relevant.some(g=>g.day===gap.day && gapShiftDay(g)===gapShiftDay(gap) &&
+        g.role===gap.role && g.band===gap.band && g.check===gap.check &&
+        g.start<=gap.start && g.end>=gap.end)) relevant.push(gap);
+  }
+  const targetDays=days.filter(day=>hasRoleTarget(next,role,proposed.person,[day]));
+  const warnings=relevant.map(g=>JSON.stringify([g.day,gapShiftDay(g),g.band,g.role,g.check,
+    g.roles?.slice().sort(),g.start,g.end,g.have,g.need])).sort();
+  const review=JSON.stringify([role,warnings.length ? [] : targetDays,warnings]);
+  return {next,days,relevant,targetDays,deficits,review};
+}
+export function checkStaffingReview(data,prior,proposed,review,intendedRole) {
+  // Quick allocations display no staffing assessment. Full editors send the assessment they displayed.
+  if (!prior && review==null) {
+    if (!intendedRole || allocationRole(data,proposed,prior)===intendedRole) return;
+  } else {
+    const result=projectedShift(data,prior,proposed,intendedRole);
+    if (review==null ? !result.relevant.length : result.review===review) return;
+  }
+  throw Object.assign(Error("Staffing has changed. Review the updated cover warning, then save again to proceed or cancel."),{code:"STALE"});
+}
+export function withdrawalImpact(data,shift) {
+  const next={...data,ledger:structuredClone(data.ledger)};
+  applyDecision(next,{type:"withdraw",id:shift.id,shiftRev:shift.rev,rev:data.ledger.rev,reason:"Preview"},"preview",null);
+  const {days,deficits}=shiftStaffingImpact(data,next,shift,null);
+  const pay={};
+  for (const week of new Set([...days].map(day=>Math.floor(day/7)))) {
+    const row=d=>handoverRow(payReport(d,1,undefined,week).find(p=>p.id===shift.person).total);
+    const original=row(data), revised=row(next);
+    for (const key of Object.keys(original)) pay[key]=(pay[key] ?? 0)+original[key]-revised[key];
+  }
+  return {deficits,pay};
+}
+export function applyDecision(data, input, actor, stamp) {
+  const l = data.ledger;
+  if (input.rev !== l.rev)
+    throw Object.assign(
+      Error(
+        "Another manager saved a change. Refresh and review before saving.",
+      ),
+      { code: "STALE" },
+    );
+  const integer = (x, max) => Number.isInteger(x) && x >= 0 && x <= max;
+  const reason = String(input.reason || "")
+    .trim()
+    .slice(0, 500);
+  if(input.type==="copyWeek"){
+    if(!validWeek(input.week)||!validWeek(input.to)||input.week===input.to)throw Error("Select a different destination week.");
+    requireOpenDates(l,input.to*7,input.to*7+6);
+    const source=copySourceShifts(data,input.week);
+    if(!source.length)throw Error("No allocated shifts in the source week.");
+    const next={...data,shifts:data.shifts.slice(),ledger:structuredClone(l)};
+    for(const original of source){
+      const shift={...original,id:crypto.randomUUID(),day:original.day+(input.to-input.week)*7,credit:shiftCredit(original.parts),rev:1,reason:""};
+      validate(next,shift);checkPickup(next,shift);
+      saveMetadata(next,shift,null,{},actor);
+      next.shifts.push(shift);
+    }
+    Object.assign(l,next.ledger);data.shifts=next.shifts;l.rev++;return;
+  }
+  if (input.type === "unlock") {
+    const period = payrollPeriods(l).findLast(p => p.weeks === input.weeks);
+    if (!period || period.version !== input.version || reopenedPeriod(l,input.weeks) || !reason)
+      throw Error("Select the latest signed version and give a reason to unlock the period.");
+    (l.unlocks ??= []).push({start:period.start ?? 0,weeks:period.weeks,version:period.version,actor,stamp,reason});
+    // Thaw roster-derived hours only. Real attendance, absence and pay decisions survive.
+    const assumed = new Set(period.assumedIds ?? l.actuals.filter(a=>a.assumed && !a.absence && !a.extraPaid).map(a=>a.id));
+    l.actuals = l.actuals.filter(a=>!(a.day >= (period.start ?? 0)*7 && a.day < period.weeks*7 && assumed.has(a.id)));
+    alignLeaveAttendance(l,data.shifts);
+    l.rev++;
+    return;
+  }
+  if (input.type === "correction") throw Error("Unlock the signed payroll period before changing an entry.");
+  if (input.type === "withdraw") {
+    const shift = data.shifts.find((a) => a.id === input.id);
+    requireOpenPeriod(shiftLockedPeriod(data,shift));
+    if (!shift || !reason || (input.shiftRev != null && input.shiftRev !== shift.rev))
+      throw Error("Reopen the current shift and enter a withdrawal reason.");
+    const effective = workedEntries(data).get(shift.id);
+    const booking = bookingFor(data, shift.id);
+    if (booking)
+      l.bookings = l.bookings.flatMap((b) => {
+        if (b.id !== booking.id) return [b];
+        const rows = b.rows.filter((r) => r.shift !== shift.id);
+        return rows.length ? [{ ...b, rows }] : [];
+      });
+    (l.withdrawn ??= {})[shift.id] = {
+      plan: structuredClone(shift),
+      booking: booking ? structuredClone(booking) : undefined,
+      actual: effective,
+      actor,
+      stamp,
+      reason,
+    };
+    l.actuals = l.actuals.filter((a) => a.id !== shift.id);
+    data.shifts = data.shifts.filter((a) => a.id !== shift.id);
+    l.rev++;
+    return;
+  }
+  if (input.type === "fridayLong") {
+    if (!validDay(input.day) || !integer(input.minutes,1440)) throw Error("Enter an effective date and between 0 and 24 hours.");
+    requireOpenEffective(l,input.day,(l.fridayLong || []).map(r=>r.day));
+    l.fridayLong = [...(l.fridayLong || []).filter(r=>r.day!==input.day),{day:input.day,minutes:quarter(input.minutes),actor,stamp}];
+    l.rev++;
+    return;
+  }
+  if (input.type === "payrollWindow") {
+    if (!validWeek(input.start) || ![4,5].includes(input.length) || !validWeek(input.start+input.length))
+      throw Error("Choose four or five weeks and a valid starting week.");
+    checkPayrollOverlap(l,input.start,input.start+input.length);
+    l.payrollWindow = {start:input.start,length:input.length};
+    l.rev++; return;
+  }
+  if (input.type === "shiftTimes") {
+    const kinds = ["Early","Late","Long day","Night"];
+    const times = {};
+    if (!validDay(input.day)) throw Error("Choose an effective date.");
+    for (const kind of kinds) {
+      const pair = input.times?.[kind];
+      if (!Array.isArray(pair) || pair.length !== 2 || pair.some((v) => !integer(v,1439)) || pair[0] === pair[1])
+        throw Error("Enter a start and finish for every shift.");
+      times[kind] = pair;
+    }
+    if (!(times.Early[0] < times.Late[0] && times.Late[0] < times.Night[0]))
+      throw Error("Early, Late and Night must start in that order on the rota date.");
+    requireOpenEffective(l,input.day,(l.shiftTimes || []).map(r=>r.day));
+    l.shiftTimes = [...(l.shiftTimes || []).filter((r) => r.day !== input.day), {day:input.day,times,actor,stamp}];
+    l.rev++;
+    return;
+  }
+  if (workforceDecision(data, input, actor, stamp)) {
+    l.rev++;
+    return;
+  }
+  if (input.type === "deleteTraining") {
+    deleteTraining(data,input);
+    l.rev++;
+    return;
+  }
+  if (input.type === "session") {
+    const prior = input.id
+      ? data.sessions.find((s) => s.id === input.id)
+      : null;
+    if (input.id && !prior) throw Error("Session no longer exists.");
+    if (prior) requireOpenPeriod(trainingLockedPeriods(data,prior)[0]);
+    const { day, mode, start, end, credit } = input;
+    const unpaid = 0;
+    const context = input.context ?? (prior ? prior.context : "auto");
+    if (!validDay(day)) throw Error("Choose a valid training date.");
+    requireOpenDates(l,day);
+    const people = [...new Set(input.people)],
+      title = String(input.title || "").trim();
+    if (
+      !title ||
+      title.length > 100 ||
+      !people.length ||
+      people.some((id) => !data.people.some((p) => p.id === id))
+    )
+      throw Error("Enter a title and select attendees.");
+    if (!["timed", "direct"].includes(mode))
+      throw Error("Check the session type and attendee selection.");
+    if (people.some((id) => isArchived(data,id) && !(prior?.day === day && prior.people.includes(id))))
+      throw Error("Restore an archived attendee before adding a new training booking.");
+    const timed = mode === "timed",
+      duration = timed ? end - start - unpaid : credit;
+    if (
+      !integer(duration, 1440) ||
+      duration <= 0 ||
+      (timed &&
+        (!integer(start, 1439) ||
+          !integer(end, 1439) ||
+          !integer(unpaid, 1440)))
+    )
+      throw Error("Enter a valid duration or start and finish time.");
+    const sameSchedule=prior && day===prior.day && context===prior.context &&
+      (timed ? start===prior.start && end===prior.end : prior.start==null) && duration===prior.credit &&
+      people.length===prior.people.length && people.every(id=>prior.people.includes(id));
+    if (timed && !sameSchedule) {
+      const slot = [day * 1440 + start, day * 1440 + end];
+      const activities=learningActivities(data);
+      if (people.some(id=>learningConflict(activities,id,slot,prior?.id)))
+        throw Error("An attendee already has booked or recorded training in that interval.");
+      if (
+        !["on","auto"].includes(context) &&
+          data.shifts.some(
+            (a) =>
+              people.includes(a.person) &&
+              a.status === "Confirmed" &&
+              coverRanges(a,l.actuals.find(r=>r.id===a.id)).some((r) => overlaps(r, slot)),
+          )
+      )
+        throw Error("An attendee is already booked in that interval.");
+    }
+    if (!sameSchedule && (context ?? "auto") === "auto" && !timed && people.some((id) => unknownLearning(data,{day,start:null,context},id)))
+      throw Error("Enter start and finish times because an attendee has a shift on this date.");
+    if (context!=null && !["auto","on","separate"].includes(context))
+      throw Error(
+        "Specify whether learning was separate from work or during a shift.",
+      );
+    if (
+      !sameSchedule && context === "on" &&
+      (!timed ||
+        people.some(
+          (id) =>
+            !data.shifts.some(
+              (a) =>
+                a.person === id &&
+                a.status === "Confirmed" &&
+                coverRanges(
+                  a,
+                  l.actuals.find((r) => r.id === a.id),
+                ).some(
+                  ([lo, hi]) =>
+                    lo <= day * 1440 + start && hi >= day * 1440 + end,
+                ),
+            ),
+        ))
+    )
+      throw Error(
+        "On-duty learning needs times inside each attendee’s available shift.",
+      );
+    const session = {
+      context,
+      id: prior?.id ?? "TR-" + (l.rev + 1),
+      day,
+      title,
+      mode,
+      individual: false,
+      start: timed ? start : null,
+      end: timed ? end : null,
+      unpaid: timed ? unpaid : 0,
+      credit: duration,
+      people,
+    };
+    requireOpenPeriod(trainingLockedPeriods(data,session)[0]);
+    if (prior && !sameSchedule) {
+      for (const [key, entry] of Object.entries(l.attendance)) {
+        if (!key.startsWith(prior.id + "-")) continue;
+        entry.event ??= structuredClone(
+          entry.history?.find((h) => h.recordedDay === entry.day)?.session ??
+            prior,
+        );
+        entry.day ??= prior.day;
+        entry.review = true;
+        (entry.history ??= []).push({
+          session: structuredClone(prior),
+          recordedDay: entry.day,
+          attended: entry.attended,
+          paid: entry.paid,
+          reason: entry.reason,
+          actor: entry.actor,
+          stamp: entry.stamp,
+        });
+      }
+    }
+    l.sessions = (l.sessions || [])
+      .filter((s) => s.id !== session.id)
+      .concat(session);
+    data.sessions = data.sessions
+      .filter((s) => s.id !== session.id)
+      .concat(session);
+  } else if (input.type === "attendance") {
+    const s = data.sessions.find((s) => s.id === input.session);
+    const previous = l.attendance[input.session + "-" + input.person];
+    const selectedEvent=attendanceEvent(s,input.keepDate===false ? null : previous);
+    const {attendedInterval,attended,fullAttendance}=attendanceTimes(selectedEvent,previous,input);
+    const paid = input.paid ?? attended;
+    if (
+      !s ||
+      (!s.people.includes(input.person) && !previous) ||
+      !integer(attended, Math.max(selectedEvent?.credit,quarter(selectedEvent?.credit))) ||
+      !integer(paid, 1440)
+    )
+      throw Error("Check the attendee and minutes.");
+    requireOpenPeriod(trainingLockedPeriods(data,s,input.person,input)[0]);
+    if (quarter(attended) !== quarter(paid) && !reason)
+      throw Error("Give a reason for the paid-hours override.");
+    const day=input.keepDate !== false ? (previous?.day ?? selectedEvent.day) : s.day;
+    if (payrollLocked(l, day))
+      throw Error("This handover is locked.");
+    const interval=attendedInterval ?? (selectedEvent.start == null ? null : [selectedEvent.start,selectedEvent.end]);
+    if (interval && (attended || attendedInterval)) {
+      const slot=interval.map(t=>day*1440+t);
+      if (learningConflict(learningActivities(data),input.person,slot,s.id) ||
+          (selectedEvent.context==="separate" && data.shifts.some(shift=>shift.person===input.person &&
+            shift.status==="Confirmed" && coverRanges(shift,l.actuals.find(a=>a.id===shift.id)).some(r=>overlaps(slot,r)))))
+        throw Error("Attendance overlaps another booking or recorded working time. Reconcile the times first.");
+    }
+    l.attendance[s.id + "-" + input.person] = {
+      day,
+      event: structuredClone(selectedEvent),
+      attendedInterval, fullAttendance,
+      roundedPartial: attendedInterval != null && (input.attendStart != null || previous?.roundedPartial === true),
+      review: false,
+      history: previous?.history || [],
+      attended:quarter(attended),
+      paid:quarter(paid),
+      reason,
+      actor,
+      stamp,
+    };
+  } else if (input.type === "departure") {
+    const shift = data.shifts.find(
+      (s) => s.id === input.id && s.status === "Confirmed",
+    );
+    if (
+      !shift ||
+      !leaveTypes.includes(input.category) ||
+      !integer(input.worked, 1440) ||
+      !integer(input.leave, 1440) ||
+      !reason
+    )
+      throw Error("Enter the worked hours, leave hours, category and reason.");
+    requireOpenPeriod(shiftLockedPeriod(data,shift));
+    if (bookingFor(data, input.id))
+      throw Error("Amend or cancel the linked absence booking first.");
+    const old=l.actuals.find(a=>a.id===shift.id);
+    const original=old && Object.hasOwn(old,"beforeDeparture") ? attendanceBeforeSickness(shift,old) : old ?? null;
+    const {span,basis}=sicknessTiming(shift,original,input.finish,shift.parts.at(-1)[1],input.absenceDay,true);
+    requireOpenPeriod(lockedIntervals(l,basis));
+    const pay=absenceOutcome(shift,span,original,true,false,basis);
+    if (quarter(input.worked)!==pay.worked || quarter(input.leave)!==pay.leave)
+      throw Error("Worked and leave hours must match recorded attendance and the departure time.");
+    const qualifies = weekendShift(shift.day, shift, data);
+    const record = {
+      id: shift.id,
+      person: shift.person,
+      day: shift.day,
+      minutes: pay.worked,
+      beforeDeparture:original,
+      ...(pay.intervals ? {intervals:pay.intervals,reconciledLeave:true,actualDay:original.actualDay} : {}),
+      ...(old?.extraPaid != null ? {extraPaid:old.extraPaid,extraReason:old.extraReason} : {}),
+      roundedWorkInterval: pay.intervals?.length>0 && !pay.worked,
+      category: "Care worked",
+      weekendShift: qualifies,
+      weekend: qualifies ? input.worked : 0,
+      actor,
+      reason,
+      stamp,
+      absence: {
+        cutoff:span[0], span,
+        ...(input.absenceDay!=null ? {absenceDay:input.absenceDay} : {}),
+        duties:segments(shift,span,basis).filter(p=>p.absent).map(p=>[p.s,p.e]),
+        category: input.category,
+        minutes: quarter(input.leave),
+      },
+    };
+    checkRestoredWork(data,shift,record,old);
+    l.actuals = l.actuals.filter((a) => a.id !== shift.id).concat(record);
+  } else if (input.type === "actual") {
+    if (bookingFor(data, input.id))
+      throw Error("Amend or cancel the linked absence booking first.");
+    const source = data.shifts.find(
+      (s) => s.id === input.id && s.status === "Confirmed",
+    );
+    let a = l.actuals.find((a) => a.id === input.id);
+    const fresh = !a;
+    if (fresh && source)
+      a = { id: source.id, person: source.person, day: source.day };
+    if (
+      !a ||
+      !["Care worked", ...leaveTypes].includes(input.category) ||
+      !integer(input.minutes, 1440) ||
+      !reason
+    )
+      throw Error("Check the hours and give a reason.");
+    if (payrollLocked(l, a.day))
+      throw Error("This handover is locked.");
+    requireOpenPeriod(shiftLockedPeriod(data,source));
+    let intervals = null;
+    const parts = input.parts ?? (input.start != null && input.end != null ? [[input.start,input.end]] : null);
+    if ((input.start == null) !== (input.end == null))
+      throw Error("Enter both actual times.");
+    if (input.parts != null && (source?.kind !== "Split" || input.start != null ||
+        !Array.isArray(parts) || parts.length < 1 || parts.length > 2))
+      throw Error("Enter the worked intervals for this Split assignment.");
+    if (source && parts && input.category === "Care worked") {
+      shiftCredit(parts);
+      const overnight = ranges(source).at(-1)[1] >= (source.day+1)*1440;
+      const day=input.actualDay ?? (overnight ? null : source.day);
+      if (!Number.isInteger(day) || day<source.day || day>source.day+Number(overnight))
+        throw Error("Select the civil date when actual work started on this shift.");
+      intervals=ranges({day,parts});
+      validateSplitOrder(intervals,input.secondDayOffset);
+      requireOpenPeriod(lockedIntervals(l,intervals));
+    }
+    const actualDuration = source ? (intervals || ranges(source)).reduce((sum,[s,e]) => sum+e-s,0) : 0;
+    if (source && quarter(input.minutes) !== quarter(actualDuration) &&
+        !(input.category === "Care worked" && input.minutes === 0 && !intervals))
+      throw Error(
+        "Hours must fit the attendance interval. Change the actual start and finish times.",
+      );
+    if (
+      !integer(input.extraPaid ?? 0, 1440) ||
+      (input.extraPaid && !String(input.extraReason || "").trim())
+    )
+      throw Error("Give a separate reason for exceptional paid credit.");
+    if (source && input.category==="Care worked" && (input.minutes || intervals)) {
+      const worked=intervals ?? ranges(source);
+      checkTimeOff(data,source,worked,worked[0][0]);
+      const clash=conflictingShift(data,source,worked);
+      if (clash) throw Error(shiftConflictMessage(data,source,clash));
+    }
+    if (source && input.category==="Care worked" && (input.minutes || intervals) &&
+        (intervals ?? ranges(source)).some(slot=>learningConflict(learningActivities(data),source.person,slot,null,true)))
+      throw Error("Actual care overlaps separate training. Reconcile the working times first.");
+    // Capture before clearing attendance, also when amending an existing absence.
+    let duties;
+    if (source && input.category!=="Care worked") {
+      duties=a.absence && Object.hasOwn(a,"beforeDeparture")
+        ? a.beforeDeparture?.intervals ?? ranges(source)
+        : absenceDuties(source,a) ?? a.intervals ?? ranges(source);
+    }
+    const wasSick = (a.absence?.category ?? a.category) === "Sick leave";
+    if (input.category === "Sick leave" && !wasSick)
+      a.beforeDeparture = fresh ? null : structuredClone(a);
+    if (input.category !== "Sick leave") delete a.beforeDeparture;
+    a.roleReview=!!source && !!roleNeedsReview(data,source,fresh ? null : a);
+    if (duties) a.duties=structuredClone(duties);
+    else delete a.duties;
+    delete a.assumed;
+    if (fresh) l.actuals.push(a);
+    Object.assign(a, {
+      actualDay:intervals ? Math.floor(intervals[0][0]/1440) : null,
+      intervals,
+      pending: false,
+      review: false,
+      extraPaid: quarter(input.extraPaid ?? 0),
+      extraReason: input.extraReason || "",
+    });
+    delete a.absence;
+    delete a.reconciledLeave;
+    Object.assign(a, {
+      roundedWorkInterval: !!intervals && actualDuration > 0 && quarter(actualDuration) === 0,
+      wholeShiftAbsent: input.category !== "Care worked",
+      minutes: quarter(input.minutes),
+      category: input.category,
+      reason,
+      actor,
+      stamp,
+    });
+    a.weekend=source ? premiumMinutes(data,source,a) : 0;
+    a.weekendShift=!!source && (a.weekend>0 || weekendShift(source.day,source,data));
+    // An open plan editor must review the staffing effect against the newly recorded attendance.
+    if (source) source.rev++;
+  } else if (input.type === "target") {
+    if (
+      !validDay(input.day) ||
+      !["Early", "Late", "Night", "Daily"].includes(input.band)
+    )
+      throw Error("Choose a valid target date and band.");
+    const values = input.counts
+      ? { counts: input.counts }
+      : input.band === "Daily"
+        ? { chef: input.chef }
+        : {
+            support: input.support,
+            senior: input.senior,
+            nurse:
+              input.nurse === undefined
+                ? targetFor(data, input.day, input.band, "Registered nurse")
+                : input.nurse,
+          };
+    if (
+      (input.counts &&
+        (!Object.keys(input.counts).length ||
+          Object.keys(input.counts).some(
+            (id) =>
+              !roleList(data).some(
+                (r) =>
+                  r.id === id &&
+                  (!r.archived ||
+                    input.counts[id] === 0 ||
+                    input.counts[id] ===
+                      targetFor(data, input.day, input.band, id)),
+              ),
+          ))) ||
+      !Object.values(input.counts ?? values).every((n) => integer(n, 100))
+    )
+      throw Error("Targets must be whole numbers from 0 to 100.");
+    if (input.female !== undefined) {
+      const f = input.female;
+      if (!shiftBands.includes(input.band) || !f || !integer(f.minimum,100) || !Array.isArray(f.roles) ||
+          (f.minimum > 0 && !f.roles.length))
+        throw Error("Choose at least one counting role for a positive female staffing target and enter a whole number from 0 to 100.");
+      const known = roleList(data);
+      const previous = femaleTargetFor(data,input.day,input.band);
+      if (f.roles.some(id => !known.some(r => r.id === id && (!r.archived || previous.roles.includes(id)))))
+        throw Error("Choose existing counting roles.");
+      values.female = {minimum:f.minimum, roles:[...new Set(f.roles)].sort()};
+    }
+    const sameBand = l.targets.filter(row=>row.band===input.band);
+    for (const role of roleList(data)) {
+      const key = targetKeys[role.id];
+      if ((values.counts?.[role.id] ?? values[key]) == null) continue;
+      requireOpenEffective(l,input.day,sameBand.filter(r=>(r.counts?.[role.id] ?? r[key]) != null).map(r=>r.day));
+    }
+    if (values.female) requireOpenEffective(l,input.day,sameBand.filter(r=>r.female).map(r=>r.day));
+    l.targets.push({
+      day: input.day,
+      band: input.band,
+      ...values,
+      actor,
+      stamp,
+    });
+  } else if (input.type === "publish") {
+    if (!validWeek(input.week)) throw Error("Unknown week.");
+    requireOpenDates(l,input.week*7,input.week*7+6);
+    const shifts=weekAssignments(data,input.week);
+    const shiftIds=new Set(shifts.map(s=>s.id));
+    const activities=learningActivities(data).filter(s=>Math.floor(s.day/7)===input.week);
+    const warnings = issueConflicts(data,input.week,input.week*7,shifts);
+    if (warnings.some((x) => x.firm))
+      throw Error(
+        warnings
+          .filter((x) => x.firm)
+          .map((x) => x.text)
+          .join(" · "),
+      );
+    const dailyMet=[];
+    const gaps = activeStaffing(data,input.week,({day,role,band,have,need})=>{
+      if (band==="Daily" && have>=need) dailyMet.push({day,role,band,have,need});
+    },londonDay(stamp));
+    if (gaps.length && !reason)
+      throw Error("Enter the manager’s reason for publishing with gaps.");
+    l.publications.push({
+      version: l.publications.length + 1,
+      week: input.week,
+      actor,
+      stamp,
+      reason,
+      gaps,
+      dailyMet,
+      intervalsVersion: 14,
+      trainingBlocks: structuredClone(
+        floorTraining(data).filter(
+          (s) => s.day >= input.week * 7 && s.day <= input.week * 7 + 7,
+        ),
+      ),
+      warnings,
+      absences: structuredClone(
+        l.actuals.filter(
+          (a) => shiftIds.has(a.id) || Math.floor(a.day/7)===input.week,
+        ),
+      ),
+      bookings: structuredClone(
+        (l.bookings || []).filter((b) =>
+          b.rows.some((r) => Math.floor(r.day / 7) === input.week),
+        ),
+      ),
+      roleLabels: structuredClone(roleList(data)),
+      staff: weeklyDirectory(data,input.week,activities),
+      shiftRoles: Object.fromEntries(shifts.map(s=>[s.id,assignedRole(data,s)])),
+      minima: structuredClone(data.minima),
+      targets: structuredClone(l.targets),
+      shifts: structuredClone(shifts),
+      sessions: structuredClone(activities),
+    });
+  } else if (input.type === "close") {
+    if (!data.people.length) throw Error("Add staff before signing a payroll handover.");
+    const start = input.start ?? l.closed?.weeks ?? 0;
+    const end = input.weeks;
+    if (!validWeek(start) || !validWeek(end) || ![4,5].includes(end-start) &&
+        !(input.start == null && start === 4 && end === 5))
+      throw Error("Choose a four- or five-week payroll period.");
+    const reopened = reopenedPeriod(l,end);
+    const resign = reopened && reopened.start === start && input.resignVersion === reopened.version;
+    if (input.resignVersion != null && !resign) throw Error("Reopen the latest unlocked payroll handover before signing again.");
+    checkPayrollOverlap(l,start,end,!!resign);
+    const inPeriod = (day) => day >= start*7 && day < end*7;
+    const outcomes = workedEntries(data);
+    for (const shift of data.shifts.filter(s=>s.status==="Confirmed")) {
+      const intervals=coverRanges(shift,outcomes.get(shift.id));
+      if (intervals.length) checkTimeOff(data,shift,intervals,confirmedDuties(data,shift,outcomes.get(shift.id))[0][0],inPeriod);
+      if (!inPeriod(shift.day)) continue;
+      const clash=conflictingShift(data,shift,intervals,true,reservedLeaveRanges(shift,outcomes.get(shift.id)));
+      if (clash) throw workConflict(data,shift,clash);
+    }
+    const pending = trainingToReconcile(data,start,end);
+    if (pending.length) throw Error((pending[0].reason || "Reconcile attendance for this training booking before sign-off.")+" "+pending[0].person+" · "+dateLabel(pending[0].day)+" · "+pending[0].title+".");
+    const refs = payrollIssues(data);
+    if (refs.length) throw Error("Check missing or duplicate payroll references for " + refs.join(", "));
+    if (data.shifts.some((a) => inPeriod(a.day) && timingUnresolved(a, outcomes.get(a.id))))
+      throw Error("Resolve attendance times before sign-off.");
+    l.periods = [...payrollPeriods(l)];
+    // Freeze the exact sources used for this period, including assumed work,
+    // recording which entries should resume following the rota when unlocked.
+    const existingIds = new Set(l.actuals.map(a=>a.id));
+    const assumedIds = [...outcomes.values()].filter(a=>inPeriod(a.day) && !existingIds.has(a.id) && a.assumed).map(a=>a.id);
+    const outside = l.actuals.filter((r) => r.day < start * 7 || r.day >= input.weeks * 7);
+    l.actuals = outside.concat([...outcomes.values()].filter((r) =>
+      r.day >= start * 7 && r.day < input.weeks * 7));
+    l.closed = {
+      payRules: 4,
+      weeks: input.weeks,
+      actor,
+      stamp,
+      version: reopened ? reopened.version+1 : 1,
+      ...(reopened ? {reopenedFrom:reopened.version} : {}),
+      assumedIds,
+      start,
+      report: periodReport(data, start, input.weeks),
+    };
+    l.periods.push(structuredClone(l.closed));
+  } else throw Error("Unknown change.");
+  l.rev++;
+}
+
+export function roleOn(data, person, day) {
+  const history = data.ledger.roleDates?.[person.id] || [];
+  return (
+    history
+      .filter((x) => x.day <= day)
+      .sort((a, b) => a.day - b.day)
+      .at(-1)?.role ?? history[0]?.role ?? person.role
+  );
+}
+export function assignedRole(data, a) {
+  return (
+    data.ledger.shiftRoles?.[a.id] ??
+    roleOn(
+      data,
+      data.people.find((p) => p.id === a.person),
+      a.day,
+    )
+  );
+}
+export function timingUnresolved(a, r) {
+  return (
+    !!r &&
+    (r.review ||
+      (!r.absence && !r.intervals && r.minutes > 0 && quarter(r.minutes) !== quarter(a.credit)))
+  );
+}
+export function copySourceShifts(data,week) {
+  return data.shifts.filter(s=>s.status==="Confirmed" && Math.floor(s.day/7)===week);
+}
+export function weeklyDirectory(data,week,activities) {
+  return data.people.filter(p=>visibleInWeek(data,p,week,activities)).map(p=>{
+    const dayRoles=Array.from({length:7},(_,i)=>roleOn(data,p,week*7+i));
+    return {id:p.id,name:p.name,role:dayRoles[0],...(dayRoles.some(r=>r!==dayRoles[0]) ? {dayRoles} : {})};
+  });
+}
+export function weekAssignments(data,week,firstDay=week*7) {
+  const start=Math.max(week*7,firstDay), end=(week+1)*7;
+  if (start>=end) return [];
+  const inWeek=day=>day>=start && day<end;
+  const window=[start*1440,end*1440];
+  const actuals=new Map(data.ledger.actuals.map(a=>[a.id,a]));
+  return data.shifts.filter(shift=>{
+    const record=actuals.get(shift.id);
+    return inWeek(shift.day) || inWeek(actualGridDay(shift,record)) ||
+      coverRanges(shift,record).some(interval=>overlaps(interval,window)) ||
+      (record?.absence?.span && overlaps(record.absence.span,window)) ||
+      datedWholeAbsence(shift,record)?.some(interval=>overlaps(interval,window));
+  });
+}
+export function issueConflicts(d, week, firstDay=week*7, shifts=weekAssignments(d,week,firstDay)) {
+  const actuals=new Map(d.ledger.actuals.map(record=>[record.id,record]));
+  const working=new Map(), totals=new Map();
+  for (const shift of d.shifts) {
+    if (shift.status!=="Confirmed") continue;
+    const duties=coverRanges(shift,actuals.get(shift.id));
+    if (!duties.length) continue;
+    const key=shift.person+"/"+Math.floor(duties[0][0]/10080);
+    const total=totals.get(key) ?? {minutes:0,shifts:0};
+    total.minutes+=duties.reduce((sum,[start,end])=>sum+end-start,0);
+    total.shifts++;
+    totals.set(key,total);
+    working.set(shift.id,{duties,total});
+  }
+  return shifts.flatMap(shift=>{
+    const assignment=working.get(shift.id);
+    if (!assignment) return [];
+    const {duties,total}=assignment;
+    const day=Math.floor(duties[0][0]/1440);
+    const label=d.people.find(p=>p.id===shift.person).name+" · "+
+      dateLabel(day,{weekday:"short",day:"numeric",month:"short"})+" · "+shift.kind+" "+
+      duties.map(pair=>pair.map(clock).join("–")).join(" / ");
+    return agreementConflicts(d,shift,duties,total).map(c=>({...c,text:label+" · "+c.text}));
+  });
+}
+function subtractInterval(intervals,lo,hi) {
+  return intervals.flatMap(([start,end]) => !overlaps([start,end],[lo,hi]) ? [[start,end]] :
+    [[start,Math.min(end,lo)],[Math.max(start,hi),end]].filter(([a,b])=>a<b));
+}
+export function trainingRelease(intervals, sessions, person) {
+  let out = intervals;
+  for (const s of sessions.filter(
+    (s) => s.start != null && s.people.includes(person),
+  )) {
+    const lo = s.day * 1440 + s.start,
+      hi = s.day * 1440 + s.end;
+    out = subtractInterval(out,lo,hi);
+  }
+  return out;
+}
+export function dayAssignments(d, day) {
+  const lo = day * 1440,
+    hi = lo + 1440,
+    records = new Map(d.ledger.actuals.map((r) => [r.id, r]));
+  const training = floorTraining(d);
+  return d.shifts.flatMap((a) => {
+    const r = records.get(a.id),
+      plan = ranges(a),
+      actual = a.status==="Confirmed" ? trainingRelease(coverRanges(a,r),training,a.person) : [];
+    if (![...plan, ...actual, ...(absenceDuties(a,r) ?? [])].some((x) => overlaps(x, [lo, hi]))) return [];
+    return [
+      {
+        shift: a,
+        plan: plan.filter((x) => overlaps(x, [lo, hi])),
+        available: actual
+          .filter((x) => overlaps(x, [lo, hi]))
+          .map(([s, e]) => [Math.max(s, lo), Math.min(e, hi)]),
+      },
+    ];
+  });
+}
+export function payrollPeriods(l) {
+  const versions = l.periods || [];
+  const last = l.closed;
+  if (!last || versions.some(p=>p.weeks === last.weeks && (p.start ?? 0) === (last.start ?? 0) &&
+      p.version === last.version)) return versions;
+  return [...versions,last];
+}
+export function payrollOverlap(ledger,start,end,resigning=false) {
+  return payrollPeriods(ledger).findLast(p => (p.start ?? 0) < end && start < p.weeks &&
+    !(resigning && (p.start ?? 0) === start && p.weeks === end && reopenedPeriod(ledger,end)));
+}
+function checkPayrollOverlap(ledger,start,end,resigning=false) {
+  const p = payrollOverlap(ledger,start,end,resigning);
+  if (p) throw Error("This payroll period overlaps a signed handover (" +
+    dateLabel((p.start ?? 0)*7) + " – " + dateLabel(p.weeks*7-1) + "). Choose dates outside that period.");
+}
+export function nextPayrollStart(ledger,start,length) {
+  // A period ending on this Monday does not occupy the coming week.
+  for (const p of [...payrollPeriods(ledger)].sort((a,b)=>(a.start ?? 0)-(b.start ?? 0))) {
+    if ((p.start ?? 0) < start+length && start < p.weeks) start = p.weeks;
+  }
+  return start;
+}
+export function reopenedPeriod(ledger, end) {
+  const latest = payrollPeriods(ledger).findLast(p => p.weeks === end);
+  return latest && ledger.unlocks?.findLast(u => u.weeks === end && (u.start ?? 0) === (latest.start ?? 0) && u.version === latest.version);
+}
+export function periodReport(d, start, end) {
+  return payReport(d, end-start, workedEntries(d), start);
+}
+export function payrollIssues(data) {
+  const refs = new Set(),
+    errors = [];
+  for (const person of data.people) {
+    const profile = data.ledger.profiles?.[person.id],
+      ref = profile?.payRef;
+    if (!ref || refs.has(ref.toUpperCase()))
+      errors.push(person.name + " (" + person.id + ")");
+    if (ref) refs.add(ref.toUpperCase());
+  }
+  return errors;
+}
+export function allocationRole(data,shift,prior) {
+  if (prior?.person===shift.person && prior.day===shift.day) return assignedRole(data,prior);
+  return roleOn(data,data.people.find(p=>p.id===shift.person),shift.day);
+}
+export function saveMetadata(d, a, prior, input, actor) {
+  (d.ledger.shiftRoles ??= {})[a.id]=allocationRole(d,a,prior);
+  if (
+    prior &&
+    (prior.kind !== a.kind ||
+      prior.credit !== a.credit ||
+      JSON.stringify(prior.parts) !== JSON.stringify(a.parts))
+  ) {
+    const actual = d.ledger.actuals.find((x) => x.id === a.id);
+    if (actual) actual.review = true;
+  }
+  if (input.operation)
+    (d.ledger.operations ??= {})[input.operation] = {
+      actor,
+      id: a.id,
+      rev: a.rev,
+      signature: operationSignature(input),
+    };
+}
+export function unknownLearning(data, event, id) {
+  return (
+    event.start == null &&
+    (!event.context || event.context === "auto") &&
+    data.shifts.some(
+      (a) => a.person === id && a.status === "Confirmed" &&
+        coverRanges(a,data.ledger.actuals?.find(record=>record.id===a.id)).some(r=>overlaps(r,[event.day*1440,(event.day+1)*1440])),
+    )
+  );
+}
+// Operational views and publication share the same per-person activity.
+export function learningActivities(data) {
+  const activities=[];
+  for (const session of data.sessions) {
+    for (const person of data.people) {
+      const entry=data.ledger.attendance[session.id+"-"+person.id];
+      const booked=session.people.includes(person.id);
+      const add=(event,interval,credit,status)=>{
+        activities.push({id:session.id, day:event.day, title:session.title, context:event.context,
+          start:interval?.[0] ?? event.start, end:interval?.[1] ?? event.end,
+          credit, people:[person.id], status});
+      };
+      if (booked && (!entry || entry.review)) add(session,null,session.credit,"Booked");
+      if (!entry || (!entry.attended && !entry.attendedInterval && !entry.fullAttendance)) continue;
+      const event=entry.event ?? session;
+      add({...event,day:entry.day ?? event.day},entry.attendedInterval,entry.attended,"Attended");
+    }
+  }
+  return activities;
+}
+export function floorTraining(data) {
+  return learningActivities(data).flatMap(activity=>{
+    if (activity.start != null) return [activity];
+    if (unknownLearning(data,activity,activity.people[0])) return [{...activity,start:0,end:1440}];
+    return [];
+  });
+}
+function learningInterval(activity) {
+  return activity.start == null ? null : [activity.day*1440+activity.start,activity.day*1440+activity.end];
+}
+function learningConflict(activities,person,interval,except,separateOnly=false) {
+  return activities.some(activity=>{
+    const slot=learningInterval(activity);
+    return slot && activity.people.includes(person) && activity.id !== except &&
+      (!separateOnly || !["on","auto"].includes(activity.context)) && overlaps(slot,interval);
+  });
+}
+export function conflictingAttendance(data,{start=-Infinity,end=Infinity,session}={}) {
+  const conflicts=[];
+  const inPeriod=day=>day>=start*7 && day<end*7;
+  const actuals=new Map(data.ledger.actuals.map(r=>[r.id,r]));
+  const activities=learningActivities(data).filter(a=>a.status==="Attended");
+  for (const a of activities) {
+    const slot=learningInterval(a), person=a.people[0];
+    if (session && a.id!==session) continue;
+    const entry={session:a.id,day:a.day,title:a.title,person:data.people.find(p=>p.id===person).name};
+    const dayRange=[a.day*1440,(a.day+1)*1440];
+    const reservations=[];
+    function reserve(category,interval,reference,originDay) {
+      if (overlaps(interval,slot ?? dayRange))
+        reservations.push({category,interval,reference,inScope:inPeriod(a.day) || inPeriod(originDay)});
+    }
+    const weekly=weeklyTimeOff(data,person,a.day);
+    if (weekly) reserve(weekly.category,dayRange,weekly.id,a.day);
+    for (const record of standaloneTimeOff(data,person))
+      reserve(record.absence?.category ?? record.category,timeOffRange(record),record.booking ?? record.id,record.day);
+    let careOverlap=false;
+    for (const shift of data.shifts) {
+      if (shift.person!==person || shift.status!=="Confirmed") continue;
+      const record=actuals.get(shift.id);
+      if (slot && (inPeriod(a.day) || inPeriod(shift.day)) && coverRanges(shift,record).some(r=>overlaps(r,slot))) careOverlap=true;
+      for (const reserved of reservedLeaveRanges(shift,record))
+        reserve(record.absence?.category ?? record.category,reserved,shift.id,shift.day);
+    }
+    const scoped=reservations.filter(r=>r.inScope);
+    const label=r=>r.category==="Sick leave" ? "sickness" : r.category;
+    if (slot) {
+      const messages=new Set(scoped.map(r=>label(r)+" "+clock(Math.max(r.interval[0],slot[0]))+"–"+clock(Math.min(r.interval[1],slot[1]))));
+      for (const message of messages) conflicts.push({...entry,reason:"Attended training overlaps "+message+
+        ". Review the absence or training attendance before signing payroll."});
+    } else if (inPeriod(a.day) || scoped.length) {
+      // Untimed courses share the minutes left after reservations and factual timed attendance.
+      let free=[dayRange], attended=0;
+      for (const {interval} of reservations) free=subtractInterval(free,...interval);
+      for (const other of activities) {
+        if (other.day!==a.day || other.people[0]!==person) continue;
+        const interval=learningInterval(other);
+        if (interval) free=subtractInterval(free,...interval);
+        else {
+          const record=data.ledger.attendance[other.id+"-"+person];
+          attended+=record.fullAttendance ? (record.event?.credit ?? other.credit) : other.credit;
+        }
+      }
+      const available=free.reduce((total,[lo,hi])=>total+hi-lo,0);
+      if (attended>available) {
+        const leave=[...new Set(reservations.map(r=>label(r)+" ("+r.reference+")"))].join(" and ");
+        conflicts.push({...entry,reason:"Direct-hours training: "+attended+" minutes attended, "+available+" minutes available"+
+          (leave ? " on the reserved date after "+leave : " on this date")+". Reconcile attendance before signing payroll."});
+      }
+    }
+    if (slot && (inPeriod(a.day) || careOverlap) && (learningConflict(activities,person,slot,a.id) || (a.context==="separate" && careOverlap)))
+      conflicts.push({...entry,reason:"Reconcile overlapping attendance before signing payroll."});
+  }
+  return conflicts;
+}
+export function decisionReceipt(data,input) {
+  const receipt={rev:data.ledger.rev,type:input.type};
+  if (input.type==="close") {
+    const {start,weeks,version}=data.ledger.closed;
+    Object.assign(receipt,{start,weeks,version});
+  }
+  if (input.type==="publish") receipt.version=data.ledger.publications.at(-1).version;
+  if (input.type==="session") receipt.session=input.id ?? data.ledger.sessions.at(-1).id;
+  return receipt;
+}
+function operationSignature(x) {
+  return JSON.stringify([
+    x.person,
+    x.day,
+    x.kind,
+    x.parts,
+    x.credit,
+    x.status,
+    "Floor", // Retain replay compatibility with existing request signatures.
+    x.reason,
+    false,
+    ...(x.coverTeam ? [x.coverTeam] : []),
+    ...(x.secondDayOffset != null ? [{secondDayOffset:x.secondDayOffset}] : []),
+    ...(x.id ? [x.id,x.rev,!!x.pickup] : []),
+  ]);
+}
+export function existingOperation(ledger, input, actor) {
+  if (!input.operation) return null;
+  if (!/^[a-zA-Z0-9-]{12,80}$/.test(input.operation))
+    throw Error("Invalid booking request identifier.");
+  const saved = ledger.operations?.[input.operation];
+  if (!saved) return null;
+  if (
+    saved.actor !== actor ||
+    (saved.signature && saved.signature !== operationSignature(input))
+  )
+    throw Error(
+      "A different booking has already used this request. Reload the rota to review it.",
+    );
+  return { id: saved.id, ...(saved.rev != null ? {rev:saved.rev} : {}) };
+}

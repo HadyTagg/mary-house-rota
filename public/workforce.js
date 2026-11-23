@@ -1,0 +1,666 @@
+import {
+  roles,
+  templates,
+  ranges, departureRanges, absenceDuties,
+  overlaps, learningActivities, checkRestoredWork, checkWeeklyTimeOff, confirmedDuties, coverRanges, timingUnresolved,
+  clock,
+  hours, quarter,
+  weekendShift,
+  leaveTypes, roleOn, validDay, validWeek, requireOpenDates, requireOpenPeriod, requireOpenEffective, shiftLockedPeriod,
+} from "./core.js";
+
+export function isArchived(d, id) {
+  return !!d.ledger.archivedStaff?.[id];
+}
+export function visibleInWeek(d, person, week, activities) {
+  const archive = d.ledger.archivedStaff?.[person.id];
+  if (!archive || week * 7 <= archive.day) return true;
+  const inWeek = (day) => Math.floor(day / 7) === week;
+  return d.shifts.some((s) => s.person === person.id && (inWeek(s.day) ||
+    ranges(s).some(([start,end]) => start < (week+1)*10080 && end > week*10080))) ||
+    d.sessions.some((s) => s.people.includes(person.id) && inWeek(s.day)) ||
+    (activities ?? learningActivities(d)).some(s=>inWeek(s.day) && s.people.includes(person.id)) ||
+    d.ledger.actuals.some((a) => a.person === person.id && (inWeek(a.day) ||
+      [...(a.intervals || []),...(absenceDuties(null,a) || [])].some(interval=>overlaps(interval,[week*10080,(week+1)*10080])))) ||
+    (d.ledger.bookings || []).some((b) => b.person === person.id && b.rows.some((r) => inWeek(r.day)));
+}
+export function roleTitle(name) {
+  // Preserve abbreviations such as RN and NHS, including within hyphenated names.
+  return name.replace(/(^|[^\p{L}\p{N}’'])\p{Ll}/gu, word => word.toLocaleUpperCase("en-GB"));
+}
+export function roleList(d) {
+  return (
+    d.ledger.roleList || roles.map((id) => ({ id, name: id, archived: false }))
+  ).map(r=>({...r,name:roleTitle(r.name)})).sort((a,b) => a.name.localeCompare(b.name,"en-GB",{sensitivity:"base"}));
+}
+export function roleName(d, id) {
+  return roleList(d).find((r) => r.id === id)?.name || id;
+}
+export function contractAt(d, id, week) {
+  const changes = (d.ledger.contractChanges || []).filter(
+    (c) => c.person === id && c.week <= week,
+  );
+  const override = changes.findLast((c) => c.once && c.week === week);
+  const pattern = changes
+    .filter((c) => !c.once)
+    .sort((a, b) => a.week - b.week)
+    .at(-1);
+  return quarter(
+    override?.pattern[0] ??
+    (pattern
+      ? pattern.pattern[(week - pattern.week) % pattern.pattern.length]
+      : (d.ledger.contracts[id] ?? 0))
+  );
+}
+function inRange(n, max) {
+  return Number.isInteger(n) && n >= 0 && n <= max;
+}
+function openDay(d, day) {
+  if (!validDay(day)) throw Error("Choose a valid rota date.");
+  requireOpenDates(d.ledger,day);
+}
+function plannedWeekLoad(d,shift,week) {
+  const others=d.shifts.filter(s=>s.person===shift.person && s.id!==shift.id && s.status==="Confirmed" &&
+    Math.floor(s.day/7)===week);
+  return {minutes:others.reduce((sum,s)=>sum+s.credit,shift.credit),shifts:others.length+1};
+}
+export function agreementConflicts(d, shift, duties=ranges(shift), workingWeek) {
+  const day = Math.floor(duties[0][0]/1440),
+    week = Math.floor(day / 7),
+    result = [];
+  const dow = [
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday",
+  ];
+  const totals=workingWeek ?? plannedWeekLoad(d,shift,week);
+  for (const a of (d.ledger.agreements || []).filter(
+    (x) => x.person === shift.person && x.from <= day && day <= x.to,
+  )) {
+    const reasons = [];
+    const nightRestricted=duties.at(-1)[1]>=(day+1)*1440 && !a.kinds.includes("Night");
+    if (!a.days.includes(((day % 7) + 7) % 7))
+      reasons.push(dow[((day % 7) + 7) % 7] + " is outside the agreed days");
+    if (!a.kinds.includes(shift.kind) || nightRestricted)
+      reasons.push((nightRestricted ? "Night" : shift.kind) + " shifts are outside the agreement");
+    if (a.start !== null || a.end !== null) {
+      const lo = a.start ?? 0,
+        hi = a.end ?? 1440;
+      if (
+        duties.some(([from,to]) => {
+          const s=((from%1440)+1440)%1440, duration=to-from;
+          return ![0, -1440].some(
+            (offset) =>
+              s >= offset + lo &&
+              s + duration <= offset + hi + (hi <= lo ? 1440 : 0),
+          );
+        })
+      )
+        reasons.push("agreed working window is " + clock(lo) + "–" + clock(hi));
+    }
+    if (a.limit !== null && totals.minutes > a.limit)
+      reasons.push("weekly limit is " + hours(a.limit) + " hours");
+    if (a.maxShifts !== null && totals.shifts > a.maxShifts)
+      reasons.push("weekly limit is " + a.maxShifts + " shifts");
+    if (reasons.length)
+      result.push({
+        firm: a.firm,
+        text:
+          (a.firm ? "Firm restriction" : "Preference") +
+          " · " +
+          reasons.join(". "),
+      });
+  }
+  return result;
+}
+export function spanFor(shift, start, end, duty) {
+  const rs=duty ?? ranges(shift);
+  const lo = rs[0][0],
+    hi = rs.at(-1)[1];
+  if (start === null && end === null) return [lo, hi];
+  if (!inRange(start, 1439) || !inRange(end, 1439) || start === end)
+    throw Error("Enter different start and finish times.");
+  let s = Math.floor(lo/1440) * 1440 + start;
+  if (s < lo) s += 1440;
+  const e = s + ((end - start + 1440) % 1440);
+  if (s < lo || e > hi || !rs.some((r) => overlaps(r, [s, e])))
+    throw Error("The absence must fall within the "+(duty ? "selected duty." : "planned shift."));
+  return [s, e];
+}
+// New individual-date bookings use the confirmed duty. The start date offers
+// the entire assignment; a later date offers the duty that reaches that date.
+function leaveBasis(shift,original) {
+  if (original?.intervals?.length && !original.absence && !timingUnresolved(shift,original)) return original.intervals;
+  if (original?.absence || original?.wholeShiftAbsent) {
+    const occupied=[...(original.intervals ?? []),...(absenceDuties(shift,original) ?? [])];
+    if (occupied.length) return occupied.sort((a,b)=>a[0]-b[0]);
+  }
+  return ranges(shift);
+}
+export function leaveDutyOn(shift,original,day) {
+  const basis=leaveBasis(shift,original);
+  if (day===Math.floor(basis[0][0]/1440)) return basis;
+  const lo=day*1440, hi=lo+1440;
+  return basis.filter(r=>overlaps(r,[lo,hi])).map(([s,e])=>[Math.max(lo,s),e]);
+}
+export function individualLeaveTiming(shift,original,day,start,end,useDutyTimes=true) {
+  // Older bookings specified planned times and could keep care outside them.
+  const legacyPlan=!useDutyTimes && day===shift.day;
+  if (!legacyPlan || (original?.intervals?.length && start!=null)) {
+    const duty=leaveDutyOn(shift,original,day);
+    if (duty.length) {
+      const lo=duty[0][0], hi=duty.at(-1)[1];
+      const fullDay=hi-lo===1440 && start===end && start===((lo%1440)+1440)%1440;
+      try {
+        const span=fullDay ? [lo,hi] : spanFor(shift,start,end,duty);
+        return {span,basis:leaveBasis(shift,original)};
+      } catch (error) {
+        if (!legacyPlan) throw error;
+      }
+    } else if (!legacyPlan) throw Error("No confirmed duty on this leave date. Reopen the booking.");
+  }
+  return {span:spanFor(shift,start,end)};
+}
+// An explicitly dated sickness can belong to the planned duty or to a corrected one.
+export function sicknessTiming(shift,original,start,end,civilDay,departure=false) {
+  const plan=ranges(shift);
+  const worked=original && !original.absence ? coverRanges(shift,original) : [];
+  if (start===null && end===null) return {span:spanFor(shift,start,end),basis:worked.length ? worked : plan};
+  if (civilDay==null) {
+    const span=departure ? [departureRanges(shift,start).cutoff,plan.at(-1)[1]] : spanFor(shift,start,end);
+    return {span,basis:plan};
+  }
+  if (!validDay(civilDay) || !inRange(start,1439) || !inRange(end,1439))
+    throw Error("Choose a valid sickness date and times.");
+  const lo=civilDay*1440+start;
+  for (const basis of [worked,plan]) {
+    if (!basis.length) continue;
+    const hi=departure ? basis.at(-1)[1] : lo+(end-start+1440)%1440;
+    if (lo>=basis[0][0] && lo<hi && hi<=basis.at(-1)[1] && basis.some(r=>overlaps(r,[lo,hi])))
+      return {span:[lo,hi],basis};
+  }
+  throw Error("The absence must fall within planned or recorded duty on the selected date.");
+}
+export function segments(shift, span, duties=ranges(shift)) {
+  const rows = [];
+  for (const [s, e] of duties) {
+    const [a, b] = span;
+    if (s < a) rows.push({ absent: false, s, e: Math.min(e, a) });
+    if (Math.max(s, a) < Math.min(e, b))
+      rows.push({ absent: true, s: Math.max(s, a), e: Math.min(e, b) });
+    if (e > b) rows.push({ absent: false, s: Math.max(s, b), e });
+  }
+  return rows;
+}
+export function absenceCredit(shift, span, basis) {
+  const credit=basis ? quarter(basis.reduce((total,[s,e])=>total+e-s,0)) : shift.credit;
+  const pieces = segments(shift, span,basis),
+    elapsed = pieces
+      .filter((x) => !x.absent)
+      .reduce((n, x) => n + x.e - x.s, 0);
+  const worked = Math.min(quarter(credit), quarter(elapsed));
+  return { worked, leave: quarter(credit) - worked };
+}
+export function wholeLeaveWeeks(day,count) {
+  const first = Math.floor(day/7)*7;
+  const last = first + count*7 - 1;
+  if (!validDay(day) || !Number.isInteger(count) || count < 1 || count > 52 || !validDay(first) || !validDay(last))
+    return null;
+  return [first,last];
+}
+export function bookingFor(d, shiftId) {
+  if (!shiftId) return;
+  const bookings=d.ledger.bookings || [];
+  const linked=bookings.find(b=>b.rows.some(r=>r.shift===shiftId || r.key===shiftId));
+  if (linked) return linked;
+  const owner=d.ledger.actuals.find(a=>a.id===shiftId)?.booking;
+  return owner ? bookings.find(b=>b.id===owner) : undefined;
+}
+// Select the entire assignment by its first duty, including when midnight falls in a Split break.
+export function weekLeaveDuties(data,person,week,booking) {
+  const duties=[];
+  for (const shift of data.shifts) {
+    if (shift.person!==person || shift.status!=="Confirmed") continue;
+    const row=booking?.rows.find(r=>r.shift===shift.id);
+    // An hours-only amendment retains later annual-leave pickups.
+    if (booking?.week===week && !booking.keepShifts && !row) continue;
+    const attendance=row ? row.original : data.ledger.actuals.find(a=>a.id===shift.id);
+    const day=Math.floor(confirmedDuties(data,shift,attendance)[0][0]/1440);
+    if (Math.floor(day/7)===week) duties.push({day,shift});
+  }
+  return duties;
+}
+function weekBookingRows(d, person, week, keepShifts, old) {
+  const monday = week * 7;
+  const markers = Array.from({length:7}, (_,i) => ({day:monday+i, weekMarker:true}));
+  if (keepShifts) return markers;
+  return markers.concat(weekLeaveDuties(d,person,week,old).map(({day,shift}) =>
+    ({day,shift:shift.id,start:null,end:null})));
+}
+export function recordedWorkAfterLeave(shift,original,span,departure=false) {
+  if (!shift || !original || original.pending || original.category !== "Care worked" || original.absence) return null;
+  if (timingUnresolved(shift,original))
+    throw Error("Confirm the recorded working times before booking time off this shift.");
+  return coverRanges(shift,original).flatMap(([s,e]) => {
+    const remaining = [];
+    if (s < span[0]) remaining.push([s,Math.min(e,span[0])]);
+    if (!departure && e > span[1]) remaining.push([Math.max(s,span[1]),e]);
+    return remaining;
+  });
+}
+export function absenceOutcome(shift,span,original,departure=false,wholeAssignment=false,basis) {
+  if (wholeAssignment) return {worked:0,leave:quarter(shift.credit),intervals:[]};
+  const pay=absenceCredit(shift,span,basis);
+  const intervals=recordedWorkAfterLeave(shift,original,span,departure);
+  if (intervals) pay.worked=quarter(intervals.reduce((sum,[s,e])=>sum+e-s,0));
+  return {...pay,intervals};
+}
+export function attendanceBeforeSickness(shift,sick) {
+  const prior=sick.beforeDeparture;
+  if ((prior?.extraPaid ?? 0)===(sick.extraPaid ?? 0) && (prior?.extraReason || "")===(sick.extraReason || ""))
+    return prior;
+  if (!prior && !shift) return prior;
+  // With no stored attendance the normal outcome is rostered work. Materialise it only to carry pay.
+  const restored=prior ?? {id:shift.id,person:shift.person,day:shift.day,category:"Care worked",
+    minutes:shift.credit,roleReview:true};
+  return {...restored,extraPaid:sick.extraPaid || 0,extraReason:sick.extraReason || ""};
+}
+function setBooking(d, input, actor, stamp) {
+  const l = d.ledger,
+    bookings = l.bookings || [],
+    old = bookings.find((b) => b.id === input.id);
+  if (input.id && !old) throw Error("Booking no longer exists.");
+  const weekly = input.week != null;
+  if (!weekly && !old && !input.rows?.length) throw Error("Choose at least one date.");
+  const person = old?.person ?? input.person,
+    category = old?.category ?? input.category;
+  if (
+    !d.people.some((p) => p.id === person) ||
+    !leaveTypes.includes(category)
+  )
+    throw Error("Select a person and absence category.");
+  let requested = input.rows;
+  if (weekly) {
+    if (category === "Sick leave" || !validWeek(input.week) || !inRange(input.weekMinutes,10080) ||
+        input.weekMinutes % 15 || (old && old.week == null))
+      throw Error("Choose a valid week and enter weekly leave hours in quarter hours.");
+    if (input.keepShifts && category !== "Annual leave") throw Error("Only annual leave can be booked alongside work.");
+    requested = weekBookingRows(d, person, input.week, input.keepShifts === true, old);
+  } else if (old?.week != null && requested?.length) {
+    throw Error("Amend the hours through the whole-week booking.");
+  }
+  if (!Array.isArray(requested) || requested.length > 1098)
+    throw Error("Check the dates.");
+  if (category === "Sick leave" && requested.length > 1)
+    throw Error("Record sickness against one shift at a time.");
+  if (!old && category !== "Sick leave" && isArchived(d,person))
+    throw Error("Restore the staff member before booking new leave.");
+  const id = old?.id ?? "B" + (l.rev + 1),
+    others = bookings.filter((b) => b !== old),
+    keys = new Set();
+  for (const row of [...(old?.rows || []), ...requested]) {
+    openDay(d,row.day);
+    if (row.shift || row.creditShift) {
+      const shift = d.shifts.find(s=>s.id===(row.shift || row.creditShift));
+      requireOpenPeriod(shiftLockedPeriod(d,shift) || (row.original && shiftLockedPeriod(d,shift,row.original)));
+    }
+  }
+  let actuals = l.actuals.slice();
+  for (const r of old?.rows || []) {
+    if (r.weekMarker) continue;
+    actuals = actuals.filter((a) => a.id !== r.key);
+    if (r.original) actuals.push(r.original);
+  }
+  const rows = [];
+  const assignments = new Set();
+  if (weekly && old?.week !== input.week && (others.some(b => b.person === person &&
+      (b.week!=null ? b.week===input.week : b.rows.some(r=>Math.floor(r.day/7)===input.week))) ||
+      actuals.some(a=>{
+        if (a.person!==person || a.booking || !(a.absence || leaveTypes.includes(a.category))) return false;
+        const shift=d.shifts.find(s=>s.id===a.id);
+        const day=shift ? Math.floor(confirmedDuties(d,shift,a)[0][0]/1440) : a.day;
+        return Math.floor(day/7)===input.week;
+      })))
+    throw Error("This week already contains recorded leave or sickness. Review it before booking the whole week.");
+  for (const row of requested) {
+    const day = row.day;
+    if (weekly && row.weekMarker) {
+      rows.push({day, weekMarker:true, leave:0});
+      continue;
+    }
+    if (!weekly && category !== "Sick leave" && others.some(b => b.person === person && b.week === Math.floor(day/7)))
+      throw Error("A whole-week leave booking covers this date. Amend the original booking.");
+    const onLeaveDate=s=>s.person===person && s.status==="Confirmed" &&
+      leaveDutyOn(s,actuals.find(a=>a.id===s.id),day).length>0;
+    const shift = row.shift ? d.shifts.find(s=>s.id===row.shift && s.person===person && s.status==="Confirmed" &&
+      (s.day===day || (category!=="Sick leave" && onLeaveDate(s)))) : null;
+    if (row.shift && !shift)
+      throw Error("The planned shift changed. Reopen this booking.");
+    const assignment = shift?.id ?? row.creditShift;
+    if (!assignment && !(category==="Annual leave" && old?.rows.some(r=>r.day===day && !r.shift && !r.creditShift)) &&
+        d.shifts.some(onLeaveDate))
+      throw Error("A shift is already booked. Select the planned shift and choose how the leave applies.");
+    if (assignment && assignments.has(assignment)) throw Error("Choose one leave outcome per shift.");
+    if (assignment) assignments.add(assignment);
+    if (category==="Annual leave" && assignment && others.some(b=>b.person===person && b.category===category &&
+        b.rows.some(r=>(r.shift===assignment || r.creditShift===assignment || (r.day===day && !r.shift && !r.creditShift)))))
+      throw Error("Annual leave already exists for this shift or date. Amend the original booking.");
+    const key = shift?.id ?? "leave-" + person + "-" + day + (row.creditShift ? "-"+row.creditShift : "");
+    if (
+      keys.has(key) ||
+      others.some(
+        (b) =>
+          b.person === person &&
+          b.rows.some(
+            (r) =>
+              (shift ? r.shift === shift.id : r.day === day && !r.shift && (!r.creditShift || !row.creditShift || r.creditShift === row.creditShift)),
+          ),
+      )
+    )
+      throw Error(
+        "An absence already covers this date or shift. Amend its booking.",
+      );
+    keys.add(key);
+    const prior = actuals.find((a) => a.id === key) || null;
+    const original=category==="Sick leave" && (prior?.absence?.category ?? prior?.category)===category && Object.hasOwn(prior,"beforeDeparture")
+      ? attendanceBeforeSickness(shift,prior) : prior;
+    if (
+      original &&
+      (original.absence || original.category !== "Care worked") &&
+      (original.absence?.category ?? original.category) !== category
+    )
+      throw Error(
+        "Correct the existing attendance outcome before booking another absence.",
+      );
+    if (!shift && category === "Sick leave") throw Error("Choose the shift for this sickness.");
+    if (row.creditShift && category !== "Annual leave") throw Error("Working alongside leave is available for annual leave only.");
+    if (row.creditShift && !d.shifts.some(s=>s.id===row.creditShift && onLeaveDate(s)) &&
+        !old?.rows.some(r=>r.creditShift===row.creditShift && r.day===day))
+      throw Error("The associated shift has changed. Reopen the leave booking.");
+    const departure=row.departure===true;
+    let timing=null;
+    if (category==="Sick leave") timing=sicknessTiming(shift,original,row.start,row.end,row.absenceDay,departure);
+    else if (shift && !weekly) timing=individualLeaveTiming(shift,original,day,row.start,row.end,row.useDutyTimes===true);
+    const weeklyDuties=weekly && shift ? leaveBasis(shift,original) : undefined;
+    const span=timing?.span ?? (shift ? spanFor(shift,row.start,row.end,weeklyDuties) : null);
+    if (timing) requireOpenDates(l,Math.floor(span[0]/1440),Math.ceil(span[1]/1440)-1);
+    if (departure && (category!=="Sick leave" || !shift || row.start==null ||
+        (row.absenceDay==null && row.end!==shift.parts.at(-1)[1])))
+      throw Error("A sickness departure must end at the scheduled finish.");
+    const defaults = shift
+      ? absenceOutcome(shift,span,original,departure,weekly || (category==="Sick leave" && row.start===null && row.end===null),timing?.basis)
+      : { worked: 0, leave: 0 };
+    const leave = weekly ? 0 : quarter(row.leave ?? defaults.leave),
+      worked = quarter(row.worked ?? defaults.worked);
+    if (
+      !inRange(leave, 1440) ||
+      !inRange(worked, 1440) ||
+      (!shift && (!leave || worked))
+    )
+      throw Error("Enter valid paid hours on every included date.");
+    if (shift && (worked !== defaults.worked || (!weekly && leave !== defaults.leave)))
+      throw Error("Worked and leave hours must match the selected times.");
+    const intervals=defaults.intervals;
+    const earned=worked;
+    const qualifies=shift ? weekendShift(shift.day,shift,d) : false;
+    const absence = {
+      category,
+      minutes: leave,
+      span,
+      ...(weeklyDuties ? {duties:weeklyDuties} : {}),
+      ...(timing?.basis ? {duties:row.start==null && category==="Sick leave" ? timing.basis :
+        segments(shift,span,timing.basis).filter(p=>p.absent).map(p=>[p.s,p.e])} : {}),
+    };
+    const record = {
+      id: key,
+      person,
+      day:shift?.day ?? day,
+      category: "Care worked",
+      minutes: earned,
+      ...(intervals ? {intervals,reconciledLeave:true,actualDay:original?.actualDay} : {}),
+      roundedWorkInterval: !!shift && !earned && (intervals ? intervals.length>0 :
+        shift.credit>0 && segments(shift,span).some(p=>!p.absent) && defaults.worked===0),
+      ...(original?.extraPaid ? {extraPaid:original.extraPaid,extraReason:original.extraReason} : {}),
+      weekendShift: qualifies,
+      weekend: qualifies ? earned : 0,
+      absence,
+      booking: id,
+      pending: false,
+      actor,
+      stamp,
+    };
+    actuals = actuals.filter((a) => a.id !== key).concat(record);
+    rows.push({
+      day,
+      shift: shift?.id ?? null,
+      ...(row.creditShift ? {creditShift:row.creditShift} : {}),
+      key,
+      start: row.start ?? null,
+      ...(timing?.basis && category!=="Sick leave" ? {useDutyTimes:true,span} : {}),
+      end: departure && timing ? ((span[1]%1440)+1440)%1440 : row.end ?? null,
+      ...(timing && row.absenceDay!=null ? {absenceDay:row.absenceDay} : {}),
+      ...(row.start!=null && category==="Sick leave" ? {departure} : {}),
+      worked:earned,
+      leave,
+      original,
+    });
+  }
+  const nextBookings = rows.length
+    ? others.concat({
+        id,
+        person,
+        category,
+        ...(weekly ? {week:input.week, weekMinutes:input.weekMinutes, keepShifts:input.keepShifts === true} : {}),
+        rows,
+        actor,
+        stamp,
+      })
+    : others;
+  const proposed={...d,ledger:{...l,actuals,bookings:nextBookings}};
+  const linkedIds=new Set([...(old?.rows ?? []),...rows].map(row=>row.shift).filter(Boolean));
+  for (const id of linkedIds) {
+    const shift=d.shifts.find(s=>s.id===id);
+    if (shift) checkRestoredWork(proposed,shift,actuals.find(a=>a.id===id),l.actuals.find(a=>a.id===id));
+  }
+  // An hours-only amendment cannot certify previously unlinked work during weekly time off.
+  if (weekly && old?.week===input.week && category!=="Annual leave") {
+    for (const {shift,day} of weekLeaveDuties(proposed,person,input.week)) {
+      const record=actuals.find(a=>a.id===shift.id);
+      if (coverRanges(shift,record).length) checkWeeklyTimeOff(proposed,shift,day);
+    }
+  }
+  l.actuals=actuals;
+  l.bookings=nextBookings;
+}
+export function workforceDecision(d, x, actor, stamp) {
+  const l = d.ledger;
+  const person = d.people.find((p) => p.id === x.person);
+  if (x.type === "archiveStaff") {
+    if (!person || typeof x.archived !== "boolean") throw Error("Choose a staff member.");
+    l.archivedStaff ??= {};
+    if (x.archived) {
+      const civil = new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/London",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(stamp));
+      const day = Math.floor((Date.parse(civil + "T00:00:00Z") - Date.UTC(2026,10,30))/86400000);
+      l.archivedStaff[person.id] ??= {day,actor,stamp};
+    } else delete l.archivedStaff[person.id];
+  } else if (x.type === "clearSickness") {
+    const a = l.actuals.find((a) => a.id === x.id);
+    if (
+      !a ||
+      a.booking ||
+      (a.absence?.category ?? a.category) !== "Sick leave" ||
+      !String(x.reason || "").trim()
+    )
+      throw Error(
+        "Select an existing sickness outcome and give a correction reason.",
+      );
+    openDay(d, a.day);
+    requireOpenPeriod(shiftLockedPeriod(d,d.shifts.find(s=>s.id===a.id)));
+    requireOpenPeriod(shiftLockedPeriod(d,d.shifts.find(s=>s.id===a.id),a.beforeDeparture));
+    const shift=d.shifts.find(s=>s.id===a.id);
+    const restored=attendanceBeforeSickness(shift,a);
+    if (shift) checkRestoredWork(d,shift,restored,a);
+    l.actuals = l.actuals.filter((r) => r !== a);
+    if (restored) l.actuals.push(restored);
+    (l.corrections ??= []).push({
+      prior: structuredClone(a),
+      actor,
+      stamp,
+      reason: String(x.reason).trim().slice(0, 500),
+    });
+  } else if (x.type === "role") {
+    const list = roleList(d),
+      old = list.find((r) => r.id === x.id),
+      name = roleTitle(String(x.name ?? "").trim());
+    if (
+      (x.id && !old) ||
+      !name ||
+      name.length > 70 ||
+      list.some(
+        (r) => r.id !== x.id && r.name.toLowerCase() === name.toLowerCase(),
+      )
+    )
+      throw Error("Enter a unique role name of up to 70 characters.");
+    l.roleList = list
+      .filter((r) => r !== old)
+      .concat({
+        id: old?.id ?? "role-" + (l.rev + 1),
+        name,
+        archived: !!x.archived,
+      });
+  } else if (x.type === "profile") {
+    const name = String(x.name ?? "").trim(),
+      email = String(x.email ?? "").trim(),
+      sex = x.sex;
+    if (
+      (x.person && !person) ||
+      !name ||
+      name.length > 100 ||
+      email.length > 254 ||
+      (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+    )
+      throw Error(
+        "Enter a name and a valid email address, or leave email blank.",
+      );
+    if (!["Not recorded", "Female", "Male", "Other"].includes(sex))
+      throw Error("Choose a sex or Not recorded.");
+    if (
+      !roleList(d).some(
+        (r) => r.id === x.role && (!r.archived || person?.role === r.id),
+      )
+    )
+      throw Error("Choose an active role.");
+    if (!person && !inRange(x.contract, 10080))
+      throw Error("Enter the usual weekly contracted hours.");
+    const id = person?.id ?? "MH-" + (l.rev + 1);
+    const previous = l.profiles?.[id] || {};
+    const payRef = String(x.payRef ?? previous.payRef ?? "")
+      .trim()
+      .toUpperCase();
+    if (
+      payRef &&
+      (!/^[A-Z0-9][A-Z0-9._/-]{0,39}$/.test(payRef) ||
+        Object.entries(l.profiles || {}).some(
+          ([key, v]) => key !== id && v.payRef?.toUpperCase() === payRef,
+        ))
+    )
+      throw Error("Enter a unique payroll reference.");
+    const day = x.roleDay ?? 0;
+    if (!validDay(day)) throw Error("Choose a role effective date.");
+    if (person && roleOn(d, person, day) !== x.role) {
+      requireOpenEffective(l,day,(l.roleDates?.[id] || []).map(r=>r.day));
+      l.shiftRoles ??= {};
+      for (const a of d.shifts.filter((a) => a.person === id))
+        l.shiftRoles[a.id] ??= roleOn(d, person, a.day);
+      const histories = (l.roleDates ??= {});
+      histories[id] = [
+        ...(histories[id] || [{ day: -100000000, role: person.role }]).filter(
+          (r) => r.day !== day,
+        ),
+        { day, role: x.role },
+      ];
+    }
+    if (person) Object.assign(person, { name, role: x.role });
+    else {
+      d.people.push({ id, name, role: x.role, eligible: true });
+      l.contracts[id] = quarter(x.contract);
+    }
+    (l.profiles ??= {})[id] = {
+      ...previous,
+      sex,
+      email,
+      payRef,
+    };
+  } else if (x.type === "contract") {
+    if (
+      !person ||
+      !validWeek(x.week) ||
+      !Array.isArray(x.pattern) ||
+      !x.pattern.length ||
+      x.pattern.length > (x.once ? 1 : 5) ||
+      x.pattern.some((n) => !inRange(n, 10080))
+    )
+      throw Error("Enter valid weekly hours.");
+    openDay(d, x.week * 7);
+    if (!x.once) requireOpenEffective(l,x.week*7,(l.contractChanges || [])
+      .filter(c=>c.person===x.person && !c.once).map(c=>c.week*7));
+    l.contractChanges = (l.contractChanges || [])
+      .filter(
+        (c) =>
+          !(c.person === x.person && c.week === x.week && c.once === !!x.once),
+      )
+      .concat({
+        person: x.person,
+        week: x.week,
+        once: !!x.once,
+        pattern: x.pattern.map(quarter),
+        actor,
+        stamp,
+      });
+  } else if (x.type === "agreement") {
+    if (
+      !person ||
+      !validDay(x.from) ||
+      !validDay(x.to) ||
+      x.to < x.from ||
+      !Array.isArray(x.days) ||
+      x.days.some((n) => !inRange(n, 6)) ||
+      !Array.isArray(x.kinds) ||
+      x.kinds.some((k) => !Object.hasOwn(templates, k)) ||
+      [x.start, x.end].some((n) => n !== null && !inRange(n, 1439)) ||
+      (x.limit !== null && !inRange(x.limit, 10080)) ||
+      (x.maxShifts !== null && !inRange(x.maxShifts, 50)) ||
+      typeof x.notes !== "string" ||
+      x.notes.length > 1000
+    )
+      throw Error("Check the dates, working times and limits.");
+    const old = (l.agreements || []).find(
+      (a) => a.id === x.id && a.person === x.person,
+    );
+    if (x.id && !old) throw Error("Unknown agreement.");
+    requireOpenDates(l,x.from,x.to);
+    if (old) requireOpenDates(l,old.from,old.to);
+    l.agreements = (l.agreements || [])
+      .filter((a) => a !== old)
+      .concat({
+        id: old?.id ?? "A" + (l.rev + 1),
+        person: x.person,
+        from: x.from,
+        to: x.to,
+        days: x.days,
+        kinds: x.kinds,
+        start: x.start,
+        end: x.end,
+        limit: x.limit,
+        maxShifts: x.maxShifts,
+        firm: !!x.firm,
+        notes: x.notes,
+      });
+  } else if (x.type === "booking") setBooking(d, x, actor, stamp);
+  else return false;
+  return true;
+}

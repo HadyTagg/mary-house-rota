@@ -1,0 +1,50 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import { demoRota } from "./seed.mjs";
+const read = (p) => readFileSync(new URL(p, import.meta.url), "utf8"),
+  local = (p) => read("public/" + p);
+const plain = (s) =>
+  s
+    .replace(/^import [\s\S]*?from ["'][^"']+["'];?\s*/gm, "")
+    .replace(/^export \{[^}]+\} from [^;]+;$/gm, "")
+    .replace(/^export /gm, "");
+const core = ["core.js", "workforce.js","audit-model.js"].map((n) => plain(local(n))).join("\n");
+const inline = (s) =>
+  "<script>" + s.replace(/<\/script/gi, "<\\/script") + "</script>";
+const bridge = `(()=>{
+ const route=__MARY_ROUTE__, pending=new Map();let serial=0;
+ window.addEventListener("message",e=>{if(e.source!==parent||e.data?.type!=="mh-result")return;const done=pending.get(e.data.id);if(!done)return;pending.delete(e.data.id);done({ok:e.data.ok,status:e.data.status,json:async()=>e.data.value});});
+ window.MARY_SIM={path:()=>route.split("?")[0],search:()=>route.split("?")[1]||"",navigate:path=>parent.postMessage({type:"mh-go",path},"*"),fetch:(url,init)=>new Promise(done=>{const id=++serial;pending.set(id,done);parent.postMessage({type:"mh-request",id,url,init},"*");})};
+})();`;
+const page = (name, app) =>
+  local(name)
+    .replace(
+      /<link rel="stylesheet" href="\/style\.css"\s*\/?>/,
+      () => "<style>" + local("style.css") + "</style>",
+    )
+    .replace('<script src="/access.js"></script>', () =>
+      inline(bridge + local("access.js")),
+    )
+    .replace(/<script type="module" src="[^"]+"><\/script>/, () =>
+      inline("(()=>{" + plain(local("staff-picker.js")) + "\n" + app + "})();"),
+    );
+const pages = {
+  manager: page("index.html", core + "\n" + plain(local("app.js"))),
+  portal: page("portal.html", plain(local("audit-csv.js"))+"\n"+plain(local("portal.js"))),
+};
+const script =
+  "(()=>{const fixture=" +
+  JSON.stringify(demoRota()) +
+  ";const pages=" +
+  JSON.stringify(pages) +
+  ";\n" +
+  core +
+  "\n" +
+  plain(read("published.mjs")) +
+  "\n" +
+  read("preview-runtime.js") +
+  "})();";
+const output =
+  '<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mary House · Simulated account preview</title><style>body{margin:0;display:flex;flex-direction:column;height:100dvh;background:#f3f6f3;font:14px system-ui}.demo{background:#e9f1df;color:#294530;text-align:center;padding:5px}#screen{flex:1;min-height:0}iframe{display:block;width:100%;height:100%;border:0}</style></head><body><div class="demo">Simulated login · Fictional test data · Build 1.19.5-test.3</div><div id="screen"></div>' +
+  inline(script) +
+  "</body></html>";
+writeFileSync(process.argv[2] || "Mary_House_Rota_Preview.html", output);

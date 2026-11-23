@@ -1,0 +1,191 @@
+(() => {
+  const sim = window.MARY_SIM;
+  const path = () => (sim ? sim.path() : location.pathname);
+  const go = (p) => (sim ? sim.navigate(p) : location.replace(p));
+  const clear = () => {
+    document.querySelector("#drawer")?.replaceChildren();
+    document.body.replaceChildren();
+  };
+  let identity = null,
+    ended = false,
+    checkRunning = false;
+  const broadcast =
+    typeof BroadcastChannel !== "undefined" && !sim
+      ? new BroadcastChannel("mary-house-session")
+      : null;
+  const sync = () => {
+    broadcast?.postMessage("changed");
+    if (!sim)
+      try {
+        localStorage.setItem("mh-auth-event", String(Date.now()));
+        localStorage.removeItem("mh-auth-event");
+      } catch {}
+  };
+  const expired = () => {
+    if (ended) return;
+    ended = true;
+    window.MaryAccess.ending = true;
+    try {
+      sessionStorage.removeItem("mh-grid-rowan-rota-v3");
+      sessionStorage.removeItem("mh-test-decision-receipt");
+    } catch {}
+    clear();
+    go("/");
+  };
+  const call = async (endpoint, body) => {
+    const init =
+      body === undefined
+        ? {}
+        : {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          };
+    const res = await (sim
+      ? sim.fetch("/api/" + endpoint, init)
+      : fetch("/api/" + endpoint, {
+          ...init,
+          cache: "no-store",
+          credentials: "same-origin",
+        }));
+    const data = await res.json();
+    if (!res.ok) {
+      if(identity && res.status===401)expired();
+      else if(identity && res.status===403 && endpoint!=="me")await recheck();
+      throw Object.assign(Error(data.error || "Request failed."), {
+        status: res.status,
+      });
+    }
+    return data;
+  };
+  const recheck = async () => {
+    if (!identity || ended || checkRunning) return;
+    checkRunning = true;
+    try {
+      const a = await call("me");
+      if (
+        a.username !== identity.username ||
+        a.access !== identity.access ||
+        a.temporary !== identity.temporary
+      )
+        expired();
+      else if (document.querySelector("#connectionVeil")) {
+        document.querySelector("#connectionVeil").remove();
+        document.querySelectorAll("[data-netlocked]").forEach((el) => {
+          el.inert = false;
+          el.hidden = false;
+          el.removeAttribute("data-netlocked");
+        });
+      }
+    } catch (err) {
+      if (err.status === 401 || err.status === 403) expired();
+      else if (!ended && !document.querySelector("#connectionVeil")) {
+        for (const el of document.body.children) {
+          if (el.tagName === "SCRIPT" || el.hidden) continue;
+          el.inert = true;
+          el.hidden = true;
+          el.setAttribute("data-netlocked", "");
+        }
+        const veil = document.createElement("section");
+        veil.id = "connectionVeil";
+        veil.className = "pane";
+        veil.innerHTML =
+          '<h2>Connection paused</h2><p>Your form will reopen once your account is verified.</p><button class="btn">Retry connection</button>';
+        document.body.append(veil);
+        veil.querySelector("button").onclick = recheck;
+      }
+    } finally {
+      checkRunning = false;
+    }
+  };
+  window.addEventListener("focus", recheck);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) recheck();
+  });
+  window.addEventListener("pageshow", (e) => {
+    if (e.persisted) {
+      ended = false;
+      expired();
+    }
+  });
+  window.addEventListener("pagehide", () => {
+    ended = true;
+    clear();
+  });
+  window.addEventListener("storage", (e) => {
+    if (e.key === "mh-auth-event") recheck();
+  });
+  if (broadcast) broadcast.onmessage = recheck;
+  setInterval(recheck, 12000);
+  function currentWeek() {
+    const parts = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Europe/London",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(new Date());
+    const n = (type) => Number(parts.find((p) => p.type === type).value);
+    return Math.floor((Date.UTC(n("year"), n("month")-1, n("day")) - Date.UTC(2026,10,30))/604800000);
+  }
+  window.MaryAccess = {
+    sim: !!sim,
+    path,
+    go,
+    call,
+    currentWeek,
+    header(element,me,week,current) {
+      const brand = document.createElement("div");
+      brand.className = "brand";
+      brand.innerHTML = '<span class="brandicon">M</span>Mary House';
+      const nav = document.createElement("nav");
+      nav.className = "topright";
+      nav.setAttribute("aria-label","Main menu");
+      function item(label,to,selected=false) {
+        const button = document.createElement("button");
+        button.className = "mast-link";
+        button.dataset.access = to;
+        button.textContent = label;
+        if (selected) button.setAttribute("aria-current","page");
+        nav.append(button);
+      }
+      if (me) {
+        const identityLabel = document.createElement("span");
+        identityLabel.className = "environment";
+        identityLabel.textContent = me.label || me.username;
+        nav.append(identityLabel);
+        if (!me.temporary) {
+          if (me.access === "Manager") item("Manager workspace","/manager?week="+week,current==="manager");
+          item("Published planner","/planner?week="+week,current==="planner");
+          if (me.access === "Manager") item("Settings","/settings?week="+week,current==="settings");
+          if(me.access==="Manager")item("Audit Log","/audit?week="+week,current==="audit");
+        }
+        item("Sign out","logout");
+      }
+      element.replaceChildren(brand,nav);
+    },
+    monitor: (a) => {
+      identity = a;
+    },
+    sync,
+    async signout() {
+      try {
+        await call("logout", {});
+        identity = null;
+        sync();
+        expired();
+      } catch {
+        const box = document.querySelector("#toast");
+        if (box)
+          box.textContent =
+            "Sign out could not be confirmed. Please try again.";
+      }
+    },
+  };
+  document.addEventListener("click", (e) => {
+    const el = e.target.closest("[data-access]");
+    if (!el) return;
+    const a = el.dataset.access;
+    if (a === "logout") window.MaryAccess.signout();
+    else go(a);
+  });
+})();
