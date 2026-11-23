@@ -1,6 +1,6 @@
 // Standalone simulation. This entire file and its data are fictional.
-const storeKey = "mary-house-sim-test-1-19",
-  authKey = "mary-house-view-test-1-19";
+const storeKey = "mary-house-sim-demo-team-1-17",
+  authKey = "mary-house-view-demo-team-1-17";
 const fresh = () => ({
   rota: structuredClone(fixture),
   accounts: [{

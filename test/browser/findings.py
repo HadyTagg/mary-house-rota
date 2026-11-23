@@ -30,7 +30,7 @@ def disposable_server(prepare=None):
             try:
                 for _ in range(300):
                     log.seek(0)
-                    if "Mary House test build:" in log.read(): break
+                    if "Mary House Rota:" in log.read(): break
                     if proc.poll() is not None: raise RuntimeError("Test server exited")
                     time.sleep(.1)
                 password=next(Path(directory).glob("test-logins-*")).read_text().splitlines()[1].split()[-1]
@@ -350,7 +350,7 @@ def preview_checks(browser,file):
           }
         }""",fail_at)
     def counts(person):
-        return page.evaluate("""p=>{const d=JSON.parse(localStorage.getItem('mary-house-sim-test-1-19'));
+        return page.evaluate("""p=>{const d=JSON.parse(localStorage.getItem('mary-house-sim-demo-team-1-17'));
           return [d.rota.shifts.filter(s=>s.person===p).length,d.audit.filter(e=>e.action==='Add shift'&&e.outcome==='completed'&&e.people.includes(p)).length]}
         """,person)
     for day,person,fail_at in [(0,"MH001",1),(1,"MH002",2)]:
@@ -369,7 +369,7 @@ def preview_checks(browser,file):
     print("PASS MHR-012 first/second storage failure injection, reload and two identical retries on phone preview",flush=True)
     # Reopen the same fictional shift through the manager UI on a phone-sized screen.
     v.locator("#jumpWeek").fill("2026-11-30")
-    ref=page.evaluate("""()=>JSON.parse(localStorage.getItem('mary-house-sim-test-1-19')).rota.shifts.find(s=>s.person==='MH001').id""")
+    ref=page.evaluate("""()=>JSON.parse(localStorage.getItem('mary-house-sim-demo-team-1-17')).rota.shifts.find(s=>s.person==='MH001').id""")
     tab(v,"payroll");v.locator("#payPerson").select_option("MH001")
     v.locator(f'[data-actual="{ref}"]').click()
     v.locator("#actStart").fill("10:30");v.locator("#actEnd").fill("14:30")
@@ -394,9 +394,9 @@ def preview_checks(browser,file):
     expect(v.locator("#decisionError")).to_contain_text("response was lost")
     v.get_by_role("button",name="Retry same save").click()
     expect(v.locator("#toast")).to_contain_text("version")
-    assert page.evaluate("""()=>{const d=JSON.parse(localStorage.getItem('mary-house-sim-test-1-19'));return Object.values(d.receipts).filter(r=>r.result.type==='publish').length}""")==1
+    assert page.evaluate("""()=>{const d=JSON.parse(localStorage.getItem('mary-house-sim-demo-team-1-17'));return Object.values(d.receipts).filter(r=>r.result.type==='publish').length}""")==1
     print("PASS MHR-027 standalone publish saved once after lost response",flush=True)
-    ref=page.evaluate("""()=>JSON.parse(localStorage.getItem('mary-house-sim-test-1-19')).rota.shifts.find(s=>s.person==='MH002').id""")
+    ref=page.evaluate("""()=>JSON.parse(localStorage.getItem('mary-house-sim-demo-team-1-17')).rota.shifts.find(s=>s.person==='MH002').id""")
     v.locator(f'[data-edit="{ref}"]').click();v.locator("#end0").fill("15:00")
     page.evaluate("""()=>{
       const original=MarySimulator.fetch.bind(MarySimulator);
@@ -410,7 +410,7 @@ def preview_checks(browser,file):
     act(v,"save");expect(v.locator("#error")).to_contain_text("response was lost")
     v.get_by_role("button",name="Retry same save").click();expect(v.locator("#toast")).to_contain_text("Revision 2")
     page.reload();expect(v.locator(".personrow")).to_have_count(50)
-    assert page.evaluate("""id=>{const d=JSON.parse(localStorage.getItem('mary-house-sim-test-1-19'));
+    assert page.evaluate("""id=>{const d=JSON.parse(localStorage.getItem('mary-house-sim-demo-team-1-17'));
       const s=d.rota.shifts.find(s=>s.id===id);
       return [s.rev,s.parts[0][1],d.audit.filter(e=>e.record===id && e.action==='Edit shift' && e.outcome==='completed').length];
     }""",ref)==[2,900,1]

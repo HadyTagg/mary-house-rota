@@ -1,4 +1,4 @@
-# Mary House test rules, version 1.19.5-test.3
+# Mary House rules, version 1.19.5
 
 ## Rota and staffing
 
@@ -39,6 +39,6 @@ A signed period is read-only until a manager explicitly unlocks it. Whole-shift 
 
 Going home sick ends recorded work at the departure, including an extension beyond the planned finish. A bounded sickness interval allows a return. Leave amendments and cancellations check any restored work against other shifts and effective separate training. The effective role on the destination date applies to new allocations, moves and copies.
 
-Clock-change pay, agency treatment and supernumerary floor eligibility remain open decisions for Mary House. This test branch introduces no policy for them.
+Clock-change pay, agency treatment and supernumerary floor eligibility remain open decisions for Mary House. This release introduces no policy for them.
 
 For timed on-duty attendance, subtract the exact training intervals from worked time first. Round the remaining care duration once per assignment. Weekend eligibility follows the remaining qualifying minutes. Each training attendance retains its own rounded paid credit.

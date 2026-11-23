@@ -1,25 +1,36 @@
-# Mary House Rota 1.19.5-test.3
+# Mary House Rota 1.19.5
 
-This test release follows `1.19.5-test.2` at `7ab8024d44d5fdebd56d9a3e32bf98056b8e6aa0`. The ZIP includes the branch history in `Mary_House_Rota_TEST.bundle`. For the November fixes and their verification, see `TEST-REVIEW.md`.
+Live release 1.19.5 promotes test commit `b0cf833ad35df2bd39bc488c21a2b08ddc7bbbff`. The ZIP includes the live and test branch history in `Mary_House_Rota.bundle`. For the November fixes and their verification, see `TEST-REVIEW.md`.
 
-A local PostgreSQL test application and matching standalone HTML preview. A fresh installation opens on the current week with 50 fictional staff across nine roles, an empty planner and one manager account, Rowan Ellis. Use fictional records. A fresh installation has zero staffing targets for every role, daily cover and female staffing. An explicitly configured database or ROTA_DATA directory continues to use its own records.
+A local PostgreSQL application and matching standalone HTML preview. A fresh installation opens on the current week with 50 fictional staff across nine roles, an empty planner and one manager account, Rowan Ellis. A fresh installation has zero staffing targets for every role, daily cover and female staffing. An explicitly configured database or ROTA_DATA directory continues to use its own records.
 
 ## Start the PostgreSQL build
 
-Extract the ZIP into a new test folder. For a fresh test run, leave DATABASE_URL and ROTA_DATA unset. With Node.js 22 or 24 and npm installed, open a terminal in the extracted Mary_House_Rota folder. On a Chromebook with Crostini, put the folder under **Linux files** and open the **Terminal** app. Run each command in that folder:
+For a new installation, extract the ZIP into a new folder. For an existing installation, follow the upgrade steps below. With Node.js 22 or 24 and npm installed, open a terminal in the extracted Mary_House_Rota folder. On a Chromebook with Crostini, put the folder under **Linux files** and open the **Terminal** app. Run each command in that folder:
 
 ```sh
 npm ci
 npm start
 ```
 
-Open **http://localhost:5174** on that computer. Keep Terminal running while using the rota. Sign in as **rowan.ellis** using the generated password in the file whose path appears in Terminal. Stop the server with Ctrl+C. For subsequent launches, run `npm start` again in the same folder.
+Open **http://localhost:5173** on that computer. Keep Terminal running while using the rota. Sign in as **rowan.ellis** using the generated password in the file whose path appears in Terminal. Stop the server with Ctrl+C. For subsequent launches, run `npm start` again in the same folder.
 
-The first install downloads dependencies. The server starts a local PostgreSQL cluster on loopback (default port 55440) and stores it under `.local/test-1-19`. To use another location, set ROTA_DATA. Alternatively, set DATABASE_URL to a dedicated local test database with schema-creation rights. Keep the generated credentials private. Use a separate directory or database for disposable trials. The server and embedded PostgreSQL have been tested on x64 Linux.
+The first install downloads dependencies. The server starts a local PostgreSQL cluster on loopback (default port 55439) and stores it under `.local/demo-team-1-17`. To use another location, set ROTA_DATA. Alternatively, set DATABASE_URL to a dedicated local database with schema-creation rights. Keep the generated credentials private. Use a separate directory or database for disposable trials. The server and embedded PostgreSQL have been tested on x64 Linux.
+
+## Upgrade an existing live installation
+
+Stop the running rota. Back up the application folder and its data. If you use a separate PostgreSQL server, take a database backup too. Extract the new application alongside the old one. For the embedded database, set ROTA_DATA to the absolute path of the existing data directory before starting the new app. For example, if the old setup used the default on Crostini, change the path below to the location of your old installation.
+
+```sh
+export ROTA_DATA="/absolute/path/to/old/Mary_House_Rota/.local/demo-team-1-17"
+test -f "$ROTA_DATA/pgdata/PG_VERSION" && npm ci && npm start
+```
+
+Run these commands from the new Mary_House_Rota folder. Keep using the same ROTA_DATA on subsequent launches. If your installation already sets DATABASE_URL, keep using that connection and your existing ROTA_DATA setting. Existing accounts, rota records and signed versions stay in the selected database. Use your existing sign-in.
 
 ## Try the standalone preview
 
-Open Mary_House_Rota_Preview_1.19.5-test.3.html in a browser. The simulated manager account is **rowan.ellis** with password **Rowan-Demo-26**. Changes persist in that browser when local storage is available. The PostgreSQL build stores its own records. To try the published planner as a staff member, add a profile, create their individual Staff account under **Settings → Manage accounts**, publish a week, sign out and sign in with that account.
+Open Mary_House_Rota_Preview_1.19.5.html in a browser. The simulated manager account is **rowan.ellis** with password **Rowan-Demo-26**. Changes persist in that browser when local storage is available. The PostgreSQL build stores its own records. To try the published planner as a staff member, add a profile, create their individual Staff account under **Settings → Manage accounts**, publish a week, sign out and sign in with that account.
 
 ## Weekly rota
 
@@ -83,6 +94,6 @@ Open **Audit Log** in the manager menu. Enter a name, username or permanent acco
 
 PostgreSQL assigns each account a UUID and each event a sequence ID. Successful changes and their events commit in one transaction. Rejections and errors use a separate transaction. The coverage start shown in the screen is specific to this database. Previous builds' logs are retained separately and cannot establish complete historical attribution. Private agreement notes and absence explanations are represented by change indicators. Unlock reasons are retained. Use factual unlock reasons and keep health information out of them.
 
-The application has no facility to delete or modify audit entries. Its database trigger rejects updates, deletes and truncation. An administrator with database-owner or filesystem access can still replace the database. There is no in-app database restore, reset, data import or external payroll export. For disaster recovery, keep protected off-machine backups and retain PostgreSQL WAL through the desired recovery time. Restore into a separate database and reconcile against the newer audit history before switching instances. Replacing the active database with an older backup alone loses later events. Off-machine archival, WAL retention and disaster recovery are deployment responsibilities and are not provisioned by this local test build.
+The application has no facility to delete or modify audit entries. Its database trigger rejects updates, deletes and truncation. An administrator with database-owner or filesystem access can still replace the database. There is no in-app database restore, reset, data import or external payroll export. For disaster recovery, keep protected off-machine backups and retain PostgreSQL WAL through the desired recovery time. Restore into a separate database and reconcile against the newer audit history before switching instances. Replacing the active database with an older backup alone loses later events. Off-machine archival, WAL retention and disaster recovery are deployment responsibilities and are not provisioned by this local application.
 
 Standalone preview history is demonstration data in browser storage. Clearing that storage removes the demonstration history. Use the PostgreSQL build for permissions and durable audit evidence. Printing records the manager's print request. A browser or printer does not report whether a physical copy was produced.

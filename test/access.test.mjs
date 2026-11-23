@@ -101,12 +101,12 @@ test("Server checks roles and session revocation on pages, publications, manager
     for (
       let i = 0;
       i < 150 &&
-      !log.includes("Mary House test build:") &&
+      !log.includes("Mary House Rota:") &&
       child.exitCode === null;
       i++
     )
       await new Promise((r) => setTimeout(r, 100));
-    assert(log.includes("Mary House test build:"), log);
+    assert(log.includes("Mary House Rota:"), log);
     const filename = (await readdir(dir)).find((n) =>
       n.startsWith("test-logins-"),
     );

@@ -1794,7 +1794,7 @@ async function start() {
 let periodWeeks = 5,
   selectedPerson = "",
   pendingDecision = null, retryDecision=null;
-const decisionKey="mh-test-decision-receipt";
+const decisionKey="mh-live-decision-receipt";
 function savedMessage(receipt) {
   return receipt?.type==="publish" ? "Week published · version "+receipt.version :
     receipt?.type==="session" ? "Training session saved · "+receipt.session : "Changes saved";

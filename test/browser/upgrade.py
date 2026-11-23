@@ -9,7 +9,7 @@ def prepare_source(env,root,commit,fixture):
         repo=root
         if not (repo/".git").is_dir():
             repo=Path(dest)/"history.git"
-            subprocess.run(["git","clone","-q","--bare",root.parent/"Mary_House_Rota_TEST.bundle",repo],check=True)
+            subprocess.run(["git","clone","-q","--bare",root.parent/"Mary_House_Rota.bundle",repo],check=True)
         archive=subprocess.check_output(["git","-C",repo,"archive",commit])
         subprocess.run(["tar","-xf","-","-C",dest],input=archive,check=True)
         (Path(dest)/"node_modules").symlink_to((root/"node_modules").resolve(),target_is_directory=True)

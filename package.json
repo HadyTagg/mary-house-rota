@@ -1,6 +1,6 @@
 {
   "name": "mary-house",
-  "version": "1.19.5-test.3",
+  "version": "1.19.5",
   "description": "",
   "main": "index.js",
   "scripts": {

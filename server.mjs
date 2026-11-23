@@ -59,13 +59,13 @@ const server = http.createServer(async (req, res) => {
     r = url.pathname,
     post = req.method === "POST",
     get = req.method === "GET";
-  const token = /(?:^|;\s*)mh_test_session=([a-f0-9]{64})(?:;|$)/.exec(
+  const token = /(?:^|;\s*)mh_session=([a-f0-9]{64})(?:;|$)/.exec(
     req.headers.cookie || "",
   )?.[1];
   const cookie = (t) =>
     res.setHeader(
       "Set-Cookie",
-      "mh_test_session=" +
+      "mh_session=" +
         (t || "") +
         "; Path=/; HttpOnly; SameSite=Strict; Max-Age=" +
         (t ? 28800 : 0) +
@@ -241,10 +241,10 @@ const port = Number(
   process.env.PORT ||
     (process.argv.includes("--port")
       ? process.argv[process.argv.indexOf("--port") + 1]
-      : 5174),
+      : 5173),
 );
 server.listen(port, process.env.HOST || "127.0.0.1", () =>
-  console.log("Mary House test build: http://127.0.0.1:" + port),
+  console.log("Mary House Rota: http://127.0.0.1:" + port),
 );
 let stopping = false;
 async function stop() {

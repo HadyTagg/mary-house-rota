@@ -21,7 +21,7 @@ test("MHR-017 and MHR-019 historical PostgreSQL upgrades, restart, immutable sco
     try {await access(path.join(root,".git"));}
     catch {
       repository=path.join(dir,"history.git");
-      execFileSync("git",["clone","-q","--bare",path.resolve(root,"../Mary_House_Rota_TEST.bundle"),repository]);
+      execFileSync("git",["clone","-q","--bare",path.resolve(root,"../Mary_House_Rota.bundle"),repository]);
     }
     for (const [name,commit] of [["old","0ff76cdbbdfe36c869bb86cc6c63c54c9c6b280d"],["reviewed","9672a723356c708c33c6501af15d85b58f102b60"]]) {
       const dest=path.join(dir,name);await mkdir(dest);

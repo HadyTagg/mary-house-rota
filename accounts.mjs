@@ -26,7 +26,7 @@ async function matches(p, value) {
   return timingSafeEqual(key, Buffer.from(hash, "hex")) && !!value;
 }
 export async function accountStore(db) {
-  const directory = path.resolve(process.env.ROTA_DATA || ".local/test-1-19");
+  const directory = path.resolve(process.env.ROTA_DATA || ".local/demo-team-1-17");
   await db.tx(async (c) => {
     await c.query("SELECT pg_advisory_xact_lock(178331)");
     await c.query(`CREATE TABLE IF NOT EXISTS mh_account(username text PRIMARY KEY,person text UNIQUE REFERENCES mh_person(id),label text NOT NULL,access text NOT NULL CHECK(access IN ('Manager','Staff')),active boolean NOT NULL DEFAULT true,secret text,temporary boolean NOT NULL DEFAULT false,deadline timestamptz);

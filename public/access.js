@@ -27,7 +27,7 @@
     window.MaryAccess.ending = true;
     try {
       sessionStorage.removeItem("mh-grid-rowan-rota-v3");
-      sessionStorage.removeItem("mh-test-decision-receipt");
+      sessionStorage.removeItem("mh-live-decision-receipt");
     } catch {}
     clear();
     go("/");

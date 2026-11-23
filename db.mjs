@@ -22,7 +22,7 @@ export async function database(initialRota = demoRota) {
   if (process.env.DATABASE_URL)
     pool = new Pool({ connectionString: process.env.DATABASE_URL });
   else {
-    const dir = path.resolve(process.env.ROTA_DATA || ".local/test-1-19");
+    const dir = path.resolve(process.env.ROTA_DATA || ".local/demo-team-1-17");
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     const secret = path.join(dir, "db-password");
     if (!existsSync(secret))
@@ -31,7 +31,7 @@ export async function database(initialRota = demoRota) {
         flag: "wx",
       });
     const password = readFileSync(secret, "utf8"),
-      port = Number(process.env.ROTA_PG_PORT || 55440);
+      port = Number(process.env.ROTA_PG_PORT || 55439);
     const databaseDir = path.join(dir, "pgdata");
     cluster = new EmbeddedPostgres({
       databaseDir,
