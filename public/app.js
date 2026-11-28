@@ -2527,7 +2527,7 @@ document.addEventListener("click", async (ev) => {
             " weekend hours.</p>"
           : "") +
         '<p class="badge-line">' +
-        (source?.kind==="Split" ? "Weekend credit is calculated for each worked interval. Friday qualifies from the configured Late start."
+        (source?.kind==="Split" ? "Friday duty qualifies from the configured Late start. A weekend-starting assignment retains its premium through the overnight duty."
           : source?.kind==="Custom" && ((a.day%7)+7)%7===4
           ? "Friday weekend credit starts at "+clock(shiftTemplates(data,a.day).Late[0])+" and uses the actual worked times."
           : source?.kind==="Long day" && ((a.day%7)+7)%7===4 ? "Friday Long day · up to "+hours(fridayLongMinutes(data,a.day))+" weekend hours." : weekendShift(a.day, source, data)

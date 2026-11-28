@@ -84,6 +84,7 @@ def workflows(page, view, second, other, reader, staff, navigate, request, decis
         allocate("MH002",3,"Custom",[[1080,1140]])
         allocate("MH002",4,"Custom",[[840,1020]])
         allocate("MH003",6,"Night",[[1230,480]])
+        allocate("MH004",6,"Split",[[1230,1410],[60,480]])
         publish()
         for p in ["MH001","MH002"]:
             pdf(p,{4:4,10:3})
@@ -91,6 +92,7 @@ def workflows(page, view, second, other, reader, staff, navigate, request, decis
         for p in ["MH001","MH002"]:
             pdf(p,{4:4,10:3},1)
         pdf("MH003",{4:11.5,10:11.5},1)
+        pdf("MH004",{4:10,10:10},1)
         original=state()["ledger"]["closed"]
         unlock()
         decision("shiftTimes", day=4, times={"Early":[450,870],"Late":[855,1260],"Night":[1230,480],"Long day":[450,1260]})

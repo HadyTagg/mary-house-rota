@@ -46,6 +46,8 @@ test("MHR-112 Split and separately booked duties earn the same Friday premium, i
   assert.equal(interrupted.ledger.actuals[0].weekend,120);
   const night=demoRota();book(night,duty(6,[[1230,480]],"Night"));
   assert.equal(report(night)["Weekend worked"],690);
+  const sunday=demoRota();book(sunday,duty(6,[[1230,1410],[60,480]],"Split"));
+  assert.equal(report(sunday)["Weekend worked"],600);
 });
 
 test("MHR-113 editing a historical profile preserves its archived effective role and future role",()=>{

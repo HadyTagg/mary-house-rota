@@ -918,8 +918,12 @@ function splitPremiumWindow(data,start,end) {
   return from<end ? [from,end] : null;
 }
 function premiumWindows(data,shift,record) {
-  if (shift.kind==="Split")
+  if (shift.kind==="Split") {
+    // Weekend-start assignments already carry their premium through the overnight duty.
+    const weekday=((shift.day%7)+7)%7;
+    if (weekday===5 || weekday===6) return null;
     return confirmedDuties(data,shift,record).map(([lo,hi])=>splitPremiumWindow(data,lo,hi)).filter(Boolean);
+  }
   const window=premiumInterval(data,shift);
   return window ? [window] : null;
 }
