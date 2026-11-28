@@ -25,7 +25,7 @@ import {
   coverRanges, splitDutyDays, dutyTime,
   trainingRelease,
   overlaps,
-  weekendShift,
+  premiumMinutes,
   workedEntries,
   durationOf, shiftTemplates, payrollLocked, lockedPeriod, shiftLockedPeriod, validWeek,
   handoverColumns, handoverRow, partialTrainingMinutes, trainingFinish, trainingLockedPeriods, canRecordAttendance, hasRoleTarget,
@@ -837,7 +837,7 @@ function training() {
       const interval=record.attendedInterval ?? (event.start!=null ? [event.start,event.end] : null);
       const present=hasAttended(record);
       const time=present && interval ? " · "+interval.map(clock).join("–") : "";
-      const title=attendanceTitle(session,record);
+      const title=attendanceTitle(session,record,person.id);
       attendance.push({day,title,text:person.name+" · "+(present ? "Attended " : "Absent ")+short(day)+time+
         (title!==session.title ? " · "+title : "")+
         (record.review ? " · Review required" : "")});
@@ -2499,8 +2499,9 @@ document.addEventListener("click", async (ev) => {
     };
     const split = source?.kind === "Split";
     const displayedParts = !a.assumed && a.intervals?.length ? a.intervals : split ? ranges(source) : [];
+    const secondOnly=split && displayedParts.length===1 && a.singleSecondOffset!=null;
     const actualPair = (index,startId,endId) => {
-      const part=displayedParts[index];
+      const part=secondOnly ? (index===1 ? displayedParts[0] : null) : displayedParts[index];
       return '<div class="pair">'+field(split ? "Actual start "+(index+1) : "Actual start (if different)",
         startId,part ? clock(part[0]) : "","time")+field(split ? "Actual finish "+(index+1) : "Actual finish",
         endId,part ? clock(part[1]) : "","time")+"</div>";
@@ -2534,9 +2535,9 @@ document.addEventListener("click", async (ev) => {
           : numHours("Hours", "actualHours", hours(a.minutes))) +
         (source && ranges(source).at(-1)[1] >= (source.day+1)*1440 ? select(split ? "First interval starts on" : "Actual start date","actualDay",
           [["","Choose the date when work started"],...[a.day,a.day+1].map(d=>[String(d),long(d)])],
-          displayedParts.length ? String(Math.floor(displayedParts[0][0]/1440)) : "") : "") +
+          displayedParts.length ? String(Math.floor(displayedParts[0][0]/1440)-(secondOnly ? a.singleSecondOffset : 0)) : "") : "") +
         (source ? actualPair(0,"actStart","actEnd") : "") +
-        (split ? actualPair(1,"actStart2","actEnd2") + splitDateChoice("actualSecondDay",displayedParts.length===2 ?
+        (split ? actualPair(1,"actStart2","actEnd2") + splitDateChoice("actualSecondDay",secondOnly ? a.singleSecondOffset : displayedParts.length===2 ?
           Math.floor(displayedParts[1][0]/1440)-Math.floor(displayedParts[0][0]/1440) : "") + '<p class="sub">If only one interval was worked, leave the other pair empty.</p>' : "") +
         numHours(
           "Exceptional paid hours (separate from work)",
@@ -2549,23 +2550,16 @@ document.addEventListener("click", async (ev) => {
             hours(a.weekend) +
             " weekend hours.</p>"
           : "") +
-        '<p class="badge-line">' +
-        (source?.kind==="Split" ? "Friday duty qualifies from the configured Late start. A weekend-starting assignment retains its premium through the overnight duty."
-          : source?.kind==="Custom" ? "Weekend credit uses the confirmed duty date and the Friday Late start effective on that date."
-          : source?.kind==="Long day" && ((a.day%7)+7)%7===4 ? "Friday Long day · up to "+hours(fridayLongMinutes(data,a.day))+" weekend hours." : weekendShift(a.day, source, data)
-          ? "Weekend shift · all worked hours qualify."
-          : "Weekday shift.") +
-        "</p>" +
+        (source ? '<p class="badge-line" id="actualPremium"></p>' : "") +
         field("Reason", "adjustReason", ""),
       () => {
         const parts=split ? actualParts() : null;
         const offset=$("#actualSecondDay")?.value;
-        let actualDay=$("#actualDay")?.value ? Number($("#actualDay").value) : null;
-        if (parts?.length===1 && !$("#actStart").value)
-          actualDay=(actualDay ?? source.day)+Number(offset || 0);
+        const actualDay=workedStartDate(parts);
         return {
           type:"actual",id:a.id,category:$("#category").value,minutes:enteredMinutes("actualHours"),actualDay,
           ...(source && $("#category").value==="Care worked" ? {noWork:$("#noWork").checked} : {}),
+          ...(split && parts?.length===1 && !$("#actStart").value ? {singleSecondOffset:Number(offset || 0)} : {}),
           ...(split ? {parts,secondDayOffset:parts?.length===2 && offset ? Number(offset) : null} : {
             start:$("#actStart")?.value && !$("#actStart").disabled ? minutes($("#actStart").value) : null,
             end:$("#actEnd")?.value && !$("#actEnd").disabled ? minutes($("#actEnd").value) : null,
@@ -2575,6 +2569,13 @@ document.addEventListener("click", async (ev) => {
       },
     );
     const timeIds = split ? [["actStart","actEnd"],["actStart2","actEnd2"]] : [["actStart","actEnd"]];
+    function workedStartDate(parts) {
+      const selected=$("#actualDay")?.value;
+      const day=selected ? Number(selected) : null;
+      if (parts?.length===1 && !$("#actStart").value)
+        return (day ?? source.day)+Number($("#actualSecondDay")?.value || 0);
+      return day;
+    }
     function actualParts() {
       if ($("#actStart").disabled) return null;
       const pairs=timeIds.map(ids=>ids.map(id=>$("#"+id).value)).filter(pair=>pair.some(Boolean));
@@ -2590,10 +2591,25 @@ document.addEventListener("click", async (ev) => {
         for (const id of timeIds.flat()) $("#"+id).disabled = !care || absent;
         if (split) $("#actualSecondDay").disabled=!care || absent || !$("#actStart2").value;
         if ($("#actualDay")) $("#actualDay").disabled=!care || absent || !timeIds.flat().some(id=>$("#"+id).value);
-        try { $("#actualHours").value = hours(absent ? 0 : quarter(durationOf(actualParts() ?? source.parts))); }
-        catch { $("#actualHours").value = ""; }
+        try {
+          const parts=actualParts();
+          const paid=absent ? 0 : quarter(durationOf(parts ?? source.parts));
+          $("#actualHours").value=hours(paid);
+          const day=workedStartDate(parts);
+          if (parts && $("#actualDay") && day==null) {
+            $("#actualPremium").textContent="Choose the working date to see weekend hours.";
+            return;
+          }
+          const intervals=parts ? ranges({day:day ?? source.day,parts}) : null;
+          const record={minutes:paid,category:$("#category").value,intervals};
+          $("#actualPremium").textContent=hours(premiumMinutes(data,source,record))+" weekend hours before training deductions.";
+        } catch {
+          $("#actualHours").value="";
+          $("#actualPremium").textContent="";
+        }
       };
-      for (const id of ["category","noWork",...timeIds.flat()]) $("#"+id).oninput = updateHours;
+      for (const id of ["category","noWork","actualDay","actualSecondDay",...timeIds.flat()])
+        if ($("#"+id)) $("#"+id).oninput=updateHours;
       updateHours();
     }
   }

@@ -1,6 +1,6 @@
-# Mary House Rota 1.19.6-test.5
+# Mary House Rota 1.19.6-test.6
 
-This test release follows `1.19.6-test.4` at packaged commit `7d64bbe2f980cb8d7bd09992264ea3c5ba0d21c1` (GitHub TEST `be5a3c6a78fd3f3d29deed38ba730405db73cffe`). The ZIP includes the branch history in `Mary_House_Rota_TEST.bundle`. For the November fixes and their verification, see `TEST-REVIEW.md`.
+This test release follows `1.19.6-test.5` at packaged commit `6d32692040e069bbd6a655491ce4437ec21fec5b` (GitHub TEST `2ffc6a211ff11dacd90fdd173cfcae2117d5181e`). The ZIP includes the branch history in `Mary_House_Rota_TEST.bundle`. For the November fixes and their verification, see `TEST-REVIEW.md`.
 
 A local PostgreSQL test application and matching standalone HTML preview. A fresh installation opens on the current week with 50 fictional staff across nine roles, an empty planner and one manager account, Rowan Ellis. Use fictional records. A fresh installation has zero staffing targets for every role, daily cover and female staffing. An explicitly configured database or ROTA_DATA directory continues to use its own records.
 
@@ -19,7 +19,7 @@ The first install downloads dependencies. The server starts a local PostgreSQL c
 
 ## Try the standalone preview
 
-Open Mary_House_Rota_Preview_1.19.6-test.5.html in a browser. The simulated manager account is **rowan.ellis** with password **Rowan-Demo-26**. Changes persist in that browser when local storage is available. The PostgreSQL build stores its own records. To try the published planner as a staff member, add a profile, create their individual Staff account under **Settings → Manage accounts**, publish a week, sign out and sign in with that account.
+Open Mary_House_Rota_Preview_1.19.6-test.6.html in a browser. The simulated manager account is **rowan.ellis** with password **Rowan-Demo-26**. Changes persist in that browser when local storage is available. The PostgreSQL build stores its own records. To try the published planner as a staff member, add a profile, create their individual Staff account under **Settings → Manage accounts**, publish a week, sign out and sign in with that account.
 
 ## Weekly rota
 

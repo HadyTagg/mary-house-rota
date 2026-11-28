@@ -5,7 +5,7 @@ import {
   overlaps, learningActivities, checkRestoredWork, checkWeeklyTimeOff, confirmedDuties, coverRanges, timingUnresolved,
   clock, dateLabel, dutyTime,
   hours, quarter,
-  weekendShift, premiumMinutes,
+  weekendDuty, premiumMinutes, checkReservedCapacity,
   leaveTypes, roleOn, validDay, validWeek, requireOpenDates, requireOpenPeriod, requireOpenEffective, shiftLockedPeriod,
 } from "./core.js";
 
@@ -439,7 +439,6 @@ function setBooking(d, input, actor, stamp) {
       throw Error("Worked and leave hours must match the selected times.");
     const intervals=defaults.intervals;
     const earned=worked;
-    const qualifies=shift ? weekendShift(shift.day,shift,d) : false;
     const absence = {
       category,
       minutes: leave,
@@ -457,7 +456,7 @@ function setBooking(d, input, actor, stamp) {
       ...(intervals ? {intervals,reconciledLeave:true,actualDay:original?.actualDay} : {}),
       roundedWorkInterval: !!intervals?.length && !earned,
       ...(original?.extraPaid ? {extraPaid:original.extraPaid,extraReason:original.extraReason} : {}),
-      weekendShift: qualifies,
+      weekendShift: false,
       weekend: 0,
       absence,
       booking: id,
@@ -500,7 +499,7 @@ function setBooking(d, input, actor, stamp) {
     const record=actuals.find(a=>a.id===shiftId);
     if (record?.booking===id) {
       record.weekend=premiumMinutes(proposed,shift,record);
-      record.weekendShift ||= record.weekend>0;
+      record.weekendShift=weekendDuty(proposed,shift,record);
     }
     checkRestoredWork(proposed,shift,record,l.actuals.find(a=>a.id===shiftId));
   }
@@ -511,6 +510,7 @@ function setBooking(d, input, actor, stamp) {
       if (coverRanges(shift,record).length) checkWeeklyTimeOff(proposed,shift,day);
     }
   }
+  checkReservedCapacity(d,proposed,person);
   l.actuals=actuals;
   l.bookings=nextBookings;
 }

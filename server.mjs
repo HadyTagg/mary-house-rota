@@ -6,7 +6,11 @@ import { readFile } from "node:fs/promises";
 import { database } from "./db.mjs";
 import { accountStore, denied } from "./accounts.mjs";
 import { publishedWeek } from "./published.mjs";
-const db = await database(),
+let server;
+function drainRequests() {
+  if (server?.listening) return new Promise(resolve => server.close(resolve));
+}
+const db = await database(undefined, drainRequests),
   accounts = await accountStore(db);
 const publicFiles = {
   "/": "portal.html",
@@ -29,7 +33,7 @@ const managerViews = new Set([
   "/training",
   "/settings",
 ]);
-const server = http.createServer(async (req, res) => {
+server = http.createServer(async (req, res) => {
   res.setHeader("Cache-Control", "no-store, private, max-age=0");
   res.setHeader("Vary", "Cookie");
   res.setHeader("X-Content-Type-Options", "nosniff");
@@ -255,7 +259,6 @@ let stopping = false;
 async function stop() {
   if (stopping) return;
   stopping = true;
-  await new Promise(resolve => server.close(resolve));
   await db.close();
   process.exit();
 }

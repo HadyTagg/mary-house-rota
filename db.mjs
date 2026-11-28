@@ -1,7 +1,8 @@
 import {initAudit,appendAudit} from "./audit.mjs";
 import {recoverPayrollDuties,auditSnapshot,auditChanges,rejectedShiftScope,rejectedTrainingScope,bookingRejection} from "./public/audit-model.js";
 import { Pool } from "pg";
-import EmbeddedPostgres from "embedded-postgres";
+import {fork} from "node:child_process";
+import {once} from "node:events";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { randomBytes, randomUUID } from "node:crypto";
 import path from "node:path";
@@ -17,8 +18,39 @@ import {
   existingOperation, decisionReceipt, payrollPeriods, dateLabel,
 } from "./public/core.js";
 
-export async function database(initialRota = demoRota) {
-  let cluster, pool;
+async function startLocalDatabase(directory,port) {
+  // A terminal interrupt reaches the HTTP process first. PostgreSQL stays up
+  // while the server finishes requests that have already begun.
+  const child=fork(new URL("./embedded-db.mjs",import.meta.url),[directory,String(port)],{
+    detached:true,windowsHide:true,execArgv:[],stdio:["ignore","ignore","inherit","ipc"]
+  });
+  const exited=once(child,"exit");
+  async function stop() {
+    if (child.connected) child.disconnect();
+    const [code,signal]=await exited;
+    if (code!==0) throw Error("Local PostgreSQL stopped unexpectedly ("+(signal ?? code)+").");
+  }
+  try {
+    const status=await Promise.race([
+      once(child,"message").then(([message])=>message),
+      exited.then(()=>{throw Error("Local PostgreSQL exited before it was ready.")})
+    ]);
+    if (!status.ready) throw Error(status.error || "Local PostgreSQL did not start.");
+  } catch (error) {
+    await stop().catch(()=>{});
+    throw error;
+  }
+  return stop;
+}
+
+export async function database(initialRota = demoRota, beforeClose) {
+  let stopCluster, pool, stopping;
+  const disconnects = new Set();
+  async function drainConnections() {
+    await beforeClose?.();
+    await pool?.end();
+    await Promise.all(disconnects);
+  }
   if (process.env.DATABASE_URL)
     pool = new Pool({ connectionString: process.env.DATABASE_URL });
   else {
@@ -32,30 +64,7 @@ export async function database(initialRota = demoRota) {
       });
     const password = readFileSync(secret, "utf8"),
       port = Number(process.env.ROTA_PG_PORT || 55440);
-    const databaseDir = path.join(dir, "pgdata");
-    cluster = new EmbeddedPostgres({
-      databaseDir,
-      port,
-      user: "rota_local",
-      password,
-      persistent: true,
-      authMethod: "scram-sha-256",
-      autoRehydrateSymlinks: true,
-      postgresFlags: [
-        "-c",
-        "listen_addresses=127.0.0.1",
-        "-c",
-        "unix_socket_directories=",
-        "-c",
-        "timezone=Europe/London",
-      ],
-      onLog: (line) => {
-        if (/FATAL|PANIC/.test(line)) console.error(line);
-      },
-    });
-    if (!existsSync(path.join(databaseDir, "PG_VERSION")))
-      await cluster.initialise();
-    await cluster.start();
+    stopCluster=await startLocalDatabase(dir,port);
     pool = new Pool({
       host: "127.0.0.1",
       port,
@@ -66,8 +75,8 @@ export async function database(initialRota = demoRota) {
   }
   // pool.end() can resolve while idle clients are still disconnecting.
   // Wait for their sockets before sending the embedded server its stop signal.
-  const disconnects = new Set();
-  if (cluster) pool.on("connect", client => {
+  pool.on("error", error => console.error("Idle PostgreSQL connection closed", error.message));
+  if (stopCluster) pool.on("connect", client => {
     const done = new Promise(resolve => client.once("end", resolve));
     disconnects.add(done);
     done.then(() => disconnects.delete(done));
@@ -422,12 +431,6 @@ export async function database(initialRota = demoRota) {
         for (const event of events) await appendAudit(c,identity,event);
         return a;
       }),
-    close: async () => {
-      await pool.end();
-      if (cluster) {
-        await Promise.all(disconnects);
-        await cluster.stop();
-      }
-    },
+    close: () => (stopping ??= drainConnections().finally(() => stopCluster?.())),
   };
 }

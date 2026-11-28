@@ -1,3 +1,18 @@
+# Mary House Rota 1.19.6-test.6
+
+Starting TEST was `1.19.6-test.5`, GitHub `2ffc6a211ff11dacd90fdd173cfcae2117d5181e`, package `6d32692040e069bbd6a655491ce4437ec21fec5b`. Both had the same source tree.
+
+| Finding | Before repair | Verified outcome |
+|---|---|---|
+| MHR-136 | Moving a named Sunday Late entirely to Monday preserved seven weekend hours. | The corrected and directly booked Monday Late each earn seven care hours and zero weekend hours. The earlier signed Sunday report retains its four hours. Test all four named shifts around Friday to Monday, the Friday Long day setting, training deductions and a Sunday Night continuing at its booked Monday finish. |
+| MHR-137 | A new Monday week of compassionate leave could invalidate training capacity used by the preceding signed Sunday duty. | The booking is refused with the signed period and the minutes short. Its employee and both dates resolve to one blocked audit event in detail and CSV. Verify a different employee’s booking, signed 17-hour Sunday, seven training hours the next week, maternity leave, cancellation and re-signing. |
+| MHR-138 | A removed attendee who kept First Aid appeared at Fire Drill when the group returned to the original slot. | The two people see the correct titles, each attendance is paid once, the prior issue is preserved and a detached attendance requires no further reconciliation. Check spelling-only amendments and historical records. |
+| MHR-139 | Clearing the first duty from a corrected two-date Split rejected its previously accepted Monday second duty. | Save and reopen Monday 01:15–03:15 by itself. The first pair stays empty, the staff issue shows the Monday interval, and signed Payroll credits two care hours once in the originating week. Check restoring both duties and the first only. |
+
+| MHR-140 | On shutdown PostgreSQL could stop before HTTP requests and idle clients had drained. A routine stop sometimes exited with an unhandled connection error. | Hold an ordinary manager save at the writer lock, stop the service, release it and restart. The saved shift, single audit event, previously signed handover and issued week must survive. Repeat with a terminal interrupt and an in-flight transaction longer than five seconds. |
+
+Run `npm test` and `python test/browser/review26.py --postgres CASE` for `premium`, `reservation`, `occurrence`, `second-only`, `precision` and `journey`. Substitute the generated preview path for the phone workflows. The journey uses fresh accounts to shorten two RN shifts, record sickness and annual leave, attend training across the payroll boundary, publish both weeks and print consecutive signed handovers. Review the historical cases below with their original fixtures.
+
 # Mary House Rota 1.19.6-test.5
 
 Starting TEST commits were `be5a3c6a78fd3f3d29deed38ba730405db73cffe` on GitHub and `7d64bbe2f980cb8d7bd09992264ea3c5ba0d21c1` in the packaged history.
