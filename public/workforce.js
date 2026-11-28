@@ -3,7 +3,7 @@ import {
   templates,
   ranges, departureRanges, absenceDuties,
   overlaps, learningActivities, checkRestoredWork, checkWeeklyTimeOff, confirmedDuties, coverRanges, timingUnresolved,
-  clock,
+  clock, dateLabel, dutyTime,
   hours, quarter,
   weekendShift,
   leaveTypes, roleOn, validDay, validWeek, requireOpenDates, requireOpenPeriod, requireOpenEffective, shiftLockedPeriod,
@@ -64,56 +64,57 @@ function plannedWeekLoad(d,shift,week) {
     Math.floor(s.day/7)===week);
   return {minutes:others.reduce((sum,s)=>sum+s.credit,shift.credit),shifts:others.length+1};
 }
+function timeRestriction(agreement, from, to) {
+  const {start, end} = agreement;
+  const midnight = Math.floor(from / 1440) * 1440;
+  const begins = from - midnight;
+  const finishes = to - midnight;
+  if (start != null && end != null) {
+    // An overnight window can begin either this evening or the preceding evening.
+    const last = end + (end <= start ? 1440 : 0);
+    if (![0, -1440].some(offset => begins >= start + offset && finishes <= last + offset))
+      return "agreed working window is " + clock(start) + "–" + clock(end);
+  } else if (start != null && begins < start) {
+    return "earliest start is " + clock(start);
+  } else if (end != null && (end === 0 ? finishes > 1440 : finishes % 1440 > end)) {
+    return "latest finish is " + clock(end);
+  }
+}
+
 export function agreementConflicts(d, shift, duties=ranges(shift), workingWeek) {
-  const day = Math.floor(duties[0][0]/1440),
-    week = Math.floor(day / 7),
-    result = [];
-  const dow = [
-    "Monday",
-    "Tuesday",
-    "Wednesday",
-    "Thursday",
-    "Friday",
-    "Saturday",
-    "Sunday",
-  ];
-  const totals=workingWeek ?? plannedWeekLoad(d,shift,week);
-  for (const a of (d.ledger.agreements || []).filter(
-    (x) => x.person === shift.person && x.from <= day && day <= x.to,
-  )) {
+  const day = Math.floor(duties[0][0] / 1440);
+  const totals = workingWeek ?? plannedWeekLoad(d,shift,Math.floor(day / 7));
+  const overnight = duties.at(-1)[1] >= (day + 1) * 1440;
+  const result = [];
+  for (const a of d.ledger.agreements || []) {
+    if (a.person !== shift.person) continue;
     const reasons = [];
-    const nightRestricted=duties.at(-1)[1]>=(day+1)*1440 && !a.kinds.includes("Night");
-    if (!a.days.includes(((day % 7) + 7) % 7))
-      reasons.push(dow[((day % 7) + 7) % 7] + " is outside the agreed days");
-    if (!a.kinds.includes(shift.kind) || nightRestricted)
-      reasons.push((nightRestricted ? "Night" : shift.kind) + " shifts are outside the agreement");
-    if (a.start !== null || a.end !== null) {
-      const lo = a.start ?? 0,
-        hi = a.end ?? 1440;
-      if (
-        duties.some(([from,to]) => {
-          const s=((from%1440)+1440)%1440, duration=to-from;
-          return ![0, -1440].some(
-            (offset) =>
-              s >= offset + lo &&
-              s + duration <= offset + hi + (hi <= lo ? 1440 : 0),
-          );
-        })
-      )
-        reasons.push("agreed working window is " + clock(lo) + "–" + clock(hi));
+    for (const [from, to, startsOn] of duties) {
+      const dutyDay = startsOn ?? Math.floor(from / 1440);
+      if (dutyDay < a.from || dutyDay > a.to) continue;
+      const restrictions = [];
+      if (!a.days.includes(((dutyDay % 7) + 7) % 7))
+        restrictions.push(dateLabel(dutyDay,{weekday:"long"}) + " is outside the agreed days");
+      if (overnight && !a.kinds.includes("Night"))
+        restrictions.push("Night shifts are outside the agreement");
+      else if (!a.kinds.includes(shift.kind))
+        restrictions.push(shift.kind + " shifts are outside the agreement");
+      const timing = timeRestriction(a,from,to);
+      if (timing) restrictions.push(timing);
+      if (restrictions.length) {
+        const label = dateLabel(Math.floor(from / 1440),{weekday:"short",day:"numeric",month:"short"});
+        reasons.push(label + " " + dutyTime([from,to]) + " · " + restrictions.join(". "));
+      }
     }
-    if (a.limit !== null && totals.minutes > a.limit)
-      reasons.push("weekly limit is " + hours(a.limit) + " hours");
-    if (a.maxShifts !== null && totals.shifts > a.maxShifts)
-      reasons.push("weekly limit is " + a.maxShifts + " shifts");
+    // Weekly limits belong to the first working duty's week, once per assignment.
+    if (a.from <= day && day <= a.to) {
+      if (a.limit != null && totals.minutes > a.limit)
+        reasons.push("weekly limit is " + hours(a.limit) + " hours");
+      if (a.maxShifts != null && totals.shifts > a.maxShifts)
+        reasons.push("weekly limit is " + a.maxShifts + " shifts");
+    }
     if (reasons.length)
-      result.push({
-        firm: a.firm,
-        text:
-          (a.firm ? "Firm restriction" : "Preference") +
-          " · " +
-          reasons.join(". "),
-      });
+      result.push({firm:a.firm,text:(a.firm ? "Firm restriction" : "Preference") + " · " + reasons.join(". ")});
   }
   return result;
 }

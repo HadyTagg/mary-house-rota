@@ -1,4 +1,15 @@
-# Mary House Rota 1.19.5-test.3
+# Mary House Rota 1.19.6-test.1
+
+Reviewed TEST was GitHub commit `bba0c6ff3edd76c9f138062ad062c1ea598b9f97` and packaged commit `b0cf833ad35df2bd39bc488c21a2b08ddc7bbbff`. The reviewed build accepted Monday's restricted Split duty and rejected a permitted Night when the latest finish was blank. The regression cases reproduce both failures before the fix.
+
+| Finding | Regression and acceptance |
+|---|---|
+| MHR-110 | A Sunday 20:00–22:00 / Monday 01:00–03:00 Split conflicts with Monday’s 09:00–17:00 firm agreement on allocation, move, week copy and publication of either week. The conflict identifies Monday’s duty. Existing issues and assignments survive refusals. A preference permits publication with an advisory. Under the firm rule, a corrected Monday 10:00–12:00 duty publishes, with four care hours credited to the original week. Weekly limits count one assignment. A continuous Night keeps its original duty date across midnight and a return from sickness. |
+| MHR-111 | A 20:30–08:00 Night passes an earliest start of 20:00, a latest finish of 08:00, or both. 19:59 and 08:01 fail their respective limits. With an explicit midnight finish, 20:30–00:00 passes and 00:01 fails. Publication applies the same rules to saved shifts. Accepted Nights retain 11.5 care hours, or 3.5 for the midnight finish. |
+
+Run `npm test`. Run `python test/browser/review21.py --postgres split` and repeat with `night`. Replace `--postgres` with the standalone preview path to run the phone cases. The workflows use fictional manager and staff accounts and check saved state, issued staff cells, payroll PDFs, audit detail and filtered CSV.
+
+# Prior test release 1.19.5-test.3
 
 The previous TEST head matched the reviewed commit `7ab8024d44d5fdebd56d9a3e32bf98056b8e6aa0`. The ZIP includes the resulting commit in BUILD.txt and the TEST Git bundle. These checks use disposable fictional records and separate manager and staff sessions.
 

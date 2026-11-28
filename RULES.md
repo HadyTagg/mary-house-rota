@@ -1,4 +1,4 @@
-# Mary House test rules, version 1.19.5-test.3
+# Mary House test rules, version 1.19.6-test.1
 
 ## Rota and staffing
 
@@ -12,7 +12,7 @@ The female staffing check starts at zero with no roles selected. Under **Setting
 
 Booking or cancelling time off cannot establish eligibility for a role that needs review. On the current morning, a shortage carried in from the previous Night is labelled with its originating date.
 
-Managers may publish a shortfall with a reason. Firm agreement conflicts block publication in every week where the assignment supplies duty. A Split that reaches the following date is subject to the Night restriction, including when midnight falls in its break. For publication, weekly working limits use the confirmed working intervals for every assignment. A wholly absent shift contributes zero working hours and zero working shifts. An assignment is counted once in the week its working duty starts. Preferences are advisory. Agree escalation responsibilities, additional funded posts and any specific chef time requirements before operational use.
+Managers may publish a shortfall with a reason. Firm agreement conflicts block publication in every week where the assignment supplies duty. Each separately starting Split duty uses the agreement effective on its starting date. A continuous Night keeps its starting date. An earliest start or latest finish can be entered on its own. With both limits, the duty must fit inside the agreed window, which can cross midnight. A Split that reaches the following date is subject to the Night restriction, including when midnight falls in its break. For publication, weekly working limits use the confirmed working intervals for every assignment. A wholly absent shift contributes zero working hours and zero working shifts. An assignment is counted once in the week its working duty starts. Preferences are advisory. Agree escalation responsibilities, additional funded posts and any specific chef time requirements before operational use.
 
 ## Hours and payroll
 

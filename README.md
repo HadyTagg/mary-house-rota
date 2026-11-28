@@ -1,6 +1,6 @@
-# Mary House Rota 1.19.5-test.3
+# Mary House Rota 1.19.6-test.1
 
-This test release follows `1.19.5-test.2` at `7ab8024d44d5fdebd56d9a3e32bf98056b8e6aa0`. The ZIP includes the branch history in `Mary_House_Rota_TEST.bundle`. For the November fixes and their verification, see `TEST-REVIEW.md`.
+This test release follows `1.19.5-test.3` at packaged commit `b0cf833ad35df2bd39bc488c21a2b08ddc7bbbff` (GitHub TEST `bba0c6ff3edd76c9f138062ad062c1ea598b9f97`). The ZIP includes the branch history in `Mary_House_Rota_TEST.bundle`. For the November fixes and their verification, see `TEST-REVIEW.md`.
 
 A local PostgreSQL test application and matching standalone HTML preview. A fresh installation opens on the current week with 50 fictional staff across nine roles, an empty planner and one manager account, Rowan Ellis. Use fictional records. A fresh installation has zero staffing targets for every role, daily cover and female staffing. An explicitly configured database or ROTA_DATA directory continues to use its own records.
 
@@ -19,7 +19,7 @@ The first install downloads dependencies. The server starts a local PostgreSQL c
 
 ## Try the standalone preview
 
-Open Mary_House_Rota_Preview_1.19.5-test.3.html in a browser. The simulated manager account is **rowan.ellis** with password **Rowan-Demo-26**. Changes persist in that browser when local storage is available. The PostgreSQL build stores its own records. To try the published planner as a staff member, add a profile, create their individual Staff account under **Settings → Manage accounts**, publish a week, sign out and sign in with that account.
+Open Mary_House_Rota_Preview_1.19.6-test.1.html in a browser. The simulated manager account is **rowan.ellis** with password **Rowan-Demo-26**. Changes persist in that browser when local storage is available. The PostgreSQL build stores its own records. To try the published planner as a staff member, add a profile, create their individual Staff account under **Settings → Manage accounts**, publish a week, sign out and sign in with that account.
 
 ## Weekly rota
 

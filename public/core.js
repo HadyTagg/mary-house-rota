@@ -1969,8 +1969,23 @@ export function issueConflicts(d, week, firstDay=week*7, shifts=weekAssignments(
     const label=d.people.find(p=>p.id===shift.person).name+" · "+
       dateLabel(day,{weekday:"short",day:"numeric",month:"short"})+" · "+shift.kind+" "+
       duties.map(pair=>pair.map(clock).join("–")).join(" / ");
-    return agreementConflicts(d,shift,duties,total).map(c=>({...c,text:label+" · "+c.text}));
+    const record=actuals.get(shift.id);
+    const checks=record?.absence ? agreementDutyRanges(d,shift,record,duties) : duties;
+    return agreementConflicts(d,shift,checks,total).map(c=>({...c,text:label+" · "+c.text}));
   });
+}
+// Keep a return from absence under its duty's agreement. Weekly hours above
+// still sum only the minutes worked. Unmatched historical work keeps its own dates.
+function agreementDutyRanges(data,shift,record,work) {
+  const duties=confirmedDuties(data,shift,record);
+  const groups=new Map();
+  for (const [start,end] of work) {
+    const owner=duties.find(([lo,hi])=>lo<=start && end<=hi)?.[0] ?? start;
+    const existing=groups.get(owner);
+    if (existing) existing[1]=Math.max(existing[1],end);
+    else groups.set(owner,[start,end,Math.floor(owner/1440)]);
+  }
+  return [...groups.values()];
 }
 function subtractInterval(intervals,lo,hi) {
   return intervals.flatMap(([start,end]) => !overlaps([start,end],[lo,hi]) ? [[start,end]] :
