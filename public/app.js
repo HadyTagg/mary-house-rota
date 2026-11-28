@@ -2,7 +2,7 @@ import {installStaffPickers} from "./staff-picker.js";
 import {
   roleList, roleTitle, isArchived,
   roleName,
-  contractAt,
+  contractAt, contractPatternAt,
   agreementConflicts,
   sicknessTiming, weekLeaveDuties, leaveDutyOn, individualLeaveTiming,
   segments,
@@ -28,7 +28,7 @@ import {
   weekendShift,
   workedEntries,
   durationOf, shiftTemplates, payrollLocked, lockedPeriod, shiftLockedPeriod, validWeek,
-  handoverColumns, handoverRow, partialTrainingMinutes, trainingLockedPeriods, canRecordAttendance, hasRoleTarget,
+  handoverColumns, handoverRow, partialTrainingMinutes, trainingFinish, trainingLockedPeriods, canRecordAttendance, hasRoleTarget,
   leaveTypes,
   ranges,
   roles,
@@ -1910,7 +1910,23 @@ function publicationList() {
     )
     .join("");
 }
-function shiftSettings(day = week*7) {
+// Reload effective defaults on a date change, carrying each explicitly edited field
+// by its stable identity. Checkboxes are independent decisions about each role.
+function retainDatedEdits(dateId, edits, render) {
+  const date=$("#"+dateId);
+  for (const input of drawer.querySelectorAll(".drawer-main input, .drawer-main select")) {
+    if (input===date || input.id==="targetBand") continue;
+    const checkbox=input.type==="checkbox";
+    const key=input.dataset.setting ?? (checkbox ? input.name+":"+input.value : input.id);
+    const property=checkbox ? "checked" : "value";
+    if (edits.has(key)) input[property]=edits.get(key);
+    const remember=()=>edits.set(key,input[property]);
+    input.addEventListener("input",remember);
+    input.addEventListener("change",remember);
+  }
+  date.onchange=()=>{ if (date.value) render(readDay(dateId),edits); };
+}
+function shiftSettings(day = week*7, edits = new Map()) {
   const values = shiftTemplates(data,day);
   const kinds = ["Early","Late","Long day","Night"];
   decisionForm("Shift settings", "Default shift times",
@@ -1921,12 +1937,20 @@ function shiftSettings(day = week*7) {
     '<p class="sub">New shifts use these times from the selected date. Existing shifts keep their booked times.</p>',
     () => ({type:"shiftTimes", day:readDay("settingsDay"),times:Object.fromEntries(kinds.map((k,i) =>
       [k,[minutes($("#setStart"+i).value), minutes($("#setEnd"+i).value)]]))}));
-  $("#settingsDay").onchange = () => { if ($("#settingsDay").value) shiftSettings(readDay("settingsDay")); };
+  retainDatedEdits("settingsDay",edits,shiftSettings);
 }
-function targetForm(day = week * 7, band = "Early") {
+function weekendSettings(day=week*7+4, edits=new Map()) {
+  decisionForm("Friday Long day weekend hours","Settings",dateField("Effective from","premiumDay",day)+
+    numHours("Weekend hours for a full Friday Long day","premiumHours",hours(fridayLongMinutes(data,day)))+
+    '<p class="sub">These hours run back from the scheduled Long day finish. Only time worked in that portion earns weekend hours.</p>',
+    ()=>({type:"fridayLong",day:readDay("premiumDay"),minutes:enteredMinutes("premiumHours")}));
+  retainDatedEdits("premiumDay",edits,weekendSettings);
+}
+function targetForm(day = week * 7, band = "Early", edits = new Map()) {
   const female = femaleTargetFor(data,day,band);
   const list = roleList(data).filter(
-    (r) => !r.archived || female.roles.includes(r.id) || targetFor(data, day, band, r.id) > 0,
+    (r) => !r.archived || female.roles.includes(r.id) || targetFor(data, day, band, r.id) > 0 ||
+      edits.has("need:"+r.id) || edits.has("femaleRoles:"+r.id),
   );
   decisionForm(
     "Staffing targets",
@@ -1954,14 +1978,14 @@ function targetForm(day = week * 7, band = "Early") {
             "need" + i,
             targetFor(data, day, band, r.id),
             "number",
-            'min="0" max="100" step="1"',
+            'min="0" max="100" step="1" data-setting="need:'+esc(r.id)+'"',
           ),
         )
         .join("") +
       '</fieldset><p class="sub">Targets apply from the selected date. Daily cover counts distinct people with confirmed working time.</p>',
     () => ({
       type: "target",
-      day,
+      day:readDay("targetDay"),
       band,
       ...(band === "Daily" ? {} : {female:{minimum:$("#femaleMinimum").valueAsNumber,roles:tickValues("femaleRoles")}}),
       counts: Object.fromEntries(
@@ -1969,6 +1993,7 @@ function targetForm(day = week * 7, band = "Early") {
       ),
     }),
   );
+  retainDatedEdits("targetDay",edits,(next,fields)=>targetForm(next,band,fields));
 }
 const payLabel = (category) =>
   category === "Care worked" ? "Shift hours worked" : category;
@@ -2249,7 +2274,7 @@ document.addEventListener("change", (ev) => {
     $("#timedFields").hidden = ev.target.value === "direct";
     $("#directField").hidden = ev.target.value === "timed";
   }
-  if (["targetBand", "targetDay"].includes(ev.target.id))
+  if (ev.target.id==="targetBand")
     targetForm(readDay("targetDay"), $("#targetBand").value);
 
   if (ev.target.id === "payPerson") {
@@ -2269,15 +2294,7 @@ document.addEventListener("click", async (ev) => {
     $("#payPerson")?.focus();
     return;
   }
-  if (cmd === "weekendSettings") {
-    const day=week*7+4;
-    decisionForm("Friday Long day weekend hours","Settings",dateField("Effective from","premiumDay",day)+
-      numHours("Weekend hours for a full Friday Long day","premiumHours",hours(fridayLongMinutes(data,day)))+
-      '<p class="sub">These hours run back from the scheduled Long day finish. Only time worked in that portion earns weekend hours.</p>',
-      ()=>({type:"fridayLong",day:readDay("premiumDay"),minutes:enteredMinutes("premiumHours")}));
-    $("#premiumDay").onchange=()=>{ if ($("#premiumDay").value) $("#premiumHours").value=hours(fridayLongMinutes(data,readDay("premiumDay"))); };
-    return;
-  }
+  if (cmd === "weekendSettings") { weekendSettings(); return; }
   if(cmd==="copyWeek"){
     decisionForm("Copy allocated shifts",weekTitle(),dateField("Destination week","copyTo",(week+1)*7)+
       "<p>Copy the planned shifts for the entire team. Leave, sickness and training are entered separately.</p>",
@@ -2407,7 +2424,7 @@ document.addEventListener("click", async (ev) => {
           (n) => n.value,
         ),
         start: minutes($("#trStart").value),
-        end: minutes($("#trEnd").value),
+        end: trainingFinish(minutes($("#trStart").value),minutes($("#trEnd").value)),
         unpaid: 0,
         credit: existing && originalMode === "direct" && $("#trMode").value === "direct" &&
           $("#trHrs").valueAsNumber === hours(existing.credit)
@@ -2538,6 +2555,7 @@ document.addEventListener("click", async (ev) => {
           actualDay=(actualDay ?? source.day)+Number(offset || 0);
         return {
           type:"actual",id:a.id,category:$("#category").value,minutes:enteredMinutes("actualHours"),actualDay,
+          ...(source && $("#category").value==="Care worked" ? {noWork:$("#noWork").checked} : {}),
           ...(split ? {parts,secondDayOffset:parts?.length===2 && offset ? Number(offset) : null} : {
             start:$("#actStart")?.value && !$("#actStart").disabled ? minutes($("#actStart").value) : null,
             end:$("#actEnd")?.value && !$("#actEnd").disabled ? minutes($("#actEnd").value) : null,
@@ -2611,7 +2629,7 @@ document.addEventListener("click", async (ev) => {
       if (input.type === "target") {
         formChanged = false;
         render(true);
-        b.disabled = false;
+        targetForm(input.day,input.band);
         toast("Staffing targets saved");
         return;
       }
@@ -2883,7 +2901,7 @@ function editRole(id) {
     }),
   );
 }
-function contractForm(id) {
+function contractForm(id, day=week*7, edits=new Map()) {
   decisionForm(
     "Contract hours",
     esc(getPerson(id).name),
@@ -2896,8 +2914,8 @@ function contractForm(id) {
         ],
         "once",
       ) +
-      dateField("Week containing date", "contractWeek", week * 7) +
-      field("Weekly hours", "patternHours", hours(contractAt(data, id, week))) +
+      dateField("Week containing date", "contractWeek", day) +
+      field("Weekly hours", "patternHours", hours(contractAt(data, id, Math.floor(day/7)))) +
       '<p class="sub" id="contractHelp">This change applies to the selected week only.</p>',
     () => {
       const raw = $("#patternHours")
@@ -2914,15 +2932,17 @@ function contractForm(id) {
       };
     },
   );
-  $("#contractMode").onchange = () =>
-    ($("#contractHelp").textContent =
-      $("#contractMode").value === "once"
-        ? "This change applies to the selected week only."
-        : "Enter one value, or a repeating sequence such as 30, 36. The pattern starts in the selected week.");
-  $("#contractWeek").onchange = () =>
-    ($("#patternHours").value = hours(
-      contractAt(data, id, Math.floor(readDay("contractWeek")/7)),
-    ));
+  retainDatedEdits("contractWeek",edits,(next,fields)=>contractForm(id,next,fields));
+  $("#contractMode").onchange = () => {
+    const once=$("#contractMode").value==="once";
+    const selectedWeek=Math.floor(day/7);
+    if (!edits.has("patternHours"))
+      $("#patternHours").value=once ? hours(contractAt(data,id,selectedWeek)) :
+        contractPatternAt(data,id,selectedWeek).map(hours).join(", ");
+    $("#contractHelp").textContent=once ? "This change applies to the selected week only." :
+      "Enter one value, or a repeating sequence such as 30, 36. The pattern starts in the selected week.";
+  };
+  $("#contractMode").onchange();
 }
 function agreementList(id) {
   panel(
@@ -3041,19 +3061,20 @@ function outcomeLines(a, record) {
   else if (timingUnresolved(a, record))
     return '<span class="segment away">Attendance times unresolved · no confirmed cover</span>';
   else if (record.assumed) return "";
-  else if (record.intervals)
+  else if (record.intervals) {
+    const dated=record.intervals.some(([lo])=>Math.floor(lo/1440)!==a.day);
     return record.intervals
       .map(
         ([s, e]) =>
           '<span class="segment at-work">Worked ' +
-          (record.actualDay!=null && record.actualDay!==a.day ? short(record.actualDay)+" " : "") +
+          (dated ? short(Math.floor(s/1440))+" " : "") +
           clock(s) +
           "–" +
           clock(e) +
           "</span>",
       )
       .join("");
-  else if (record.category === "Care worked" && record.minutes === 0)
+  } else if (record.category === "Care worked" && record.minutes === 0)
     return '<span class="segment away">No hours worked</span>';
   else if (record.wholeShiftAbsent || leaveTypes.includes(record.category))
     pieces = (absenceDuties(a,record) ?? ranges(a)).map(([s, e]) => ({ s, e, absent: true }));

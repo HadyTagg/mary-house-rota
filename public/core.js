@@ -876,7 +876,12 @@ export function handoverRow(row) {
     "Overtime hours":row.Overtime ?? 0, "Care hours":care, "Training hours":training, ...leave,
     "Weekend hours":row["Weekend worked"] ?? 0, "Exceptional hours":exceptional};
 }
+// Midnight at the end of a training date is stored at minute 1440.
+export function trainingFinish(start,end) {
+  return end===0 && start>0 ? 1440 : end;
+}
 export function partialTrainingMinutes(event,start,end) {
+  end=trainingFinish(start,end);
   const elapsed = end-start;
   if (!event || !Number.isInteger(start) || !Number.isInteger(end) || start<0 || end>1440 ||
       elapsed<=0 || elapsed>event.credit || (event.start!=null && (start<event.start || end>event.end)))
@@ -1144,7 +1149,7 @@ function attendanceTimes(selectedEvent,previous,input) {
   let attended = input.attended;
   if (input.attendStart != null || input.attendEnd != null || input.attendanceMode === "partial") {
     attended = partialTrainingMinutes(selectedEvent,input.attendStart,input.attendEnd);
-    attendedInterval = [input.attendStart,input.attendEnd];
+    attendedInterval = [input.attendStart,trainingFinish(input.attendStart,input.attendEnd)];
   } else if (input.attendanceMode === "full") attended = selectedEvent?.credit;
   else if (input.attendanceMode === "absent") attended = 0;
   else if (selectedEvent?.start != null && ["on","auto"].includes(selectedEvent.context) &&
@@ -1196,12 +1201,23 @@ export function trainingImpactDays(data, session, person, attempt) {
     }
     if (!attempt) continue;
     const next=attempt.keepDate===false ? session : recorded;
-    let window=eventWindow(next);
+    let window=eventWindow(next), outcome;
     try {
-      const {attendedInterval,attended}=attendanceTimes(next,entry,attempt);
-      if (attendedInterval || attended===0) window=attendedInterval;
+      outcome=attendanceTimes(next,entry,attempt);
     } catch {
-      // Rejected invalid attempts can still be indexed by the established course dates.
+      // Invalid attempts can still be indexed by the established course dates.
+    }
+    if (outcome) {
+      const {attendedInterval,attended}=outcome;
+      if (attendedInterval || attended===0) window=attendedInterval;
+      if (attended>0 || attendedInterval) {
+        // All courses on this date share capacity. A timed attendance can also
+        // leave too little room for another course with separate untimed hours.
+        const attendance={...data.ledger.attendance,[session.id+"-"+id]:{...outcome,day:next.day,event:next}};
+        const projected={...data,ledger:{...data.ledger,attendance}};
+        for (const conflict of conflictingAttendance(projected,{day:next.day,personId:id}))
+          for (const origin of conflict.dutyDays ?? []) days.add(origin);
+      }
     }
     include(next,id,window);
   }
@@ -1465,7 +1481,8 @@ export function applyDecision(data, input, actor, stamp) {
       : null;
     if (input.id && !prior) throw Error("Session no longer exists.");
     if (prior) requireOpenPeriod(trainingLockedPeriods(data,prior)[0]);
-    const { day, mode, start, end, credit } = input;
+    const { day, mode, start, credit } = input;
+    const end=trainingFinish(start,input.end);
     const unpaid = 0;
     const context = input.context ?? (prior ? prior.context : "auto");
     if (!validDay(day)) throw Error("Choose a valid training date.");
@@ -1490,39 +1507,39 @@ export function applyDecision(data, input, actor, stamp) {
       duration <= 0 ||
       (timed &&
         (!integer(start, 1439) ||
-          !integer(end, 1439) ||
+          !integer(end, 1440) ||
           !integer(unpaid, 1440)))
     )
       throw Error("Enter a valid duration or start and finish time.");
     const sameSchedule=prior && day===prior.day && context===prior.context &&
-      (timed ? start===prior.start && end===prior.end : prior.start==null) && duration===prior.credit &&
-      people.length===prior.people.length && people.every(id=>prior.people.includes(id));
-    if (timed && !sameSchedule) {
+      (timed ? start===prior.start && end===prior.end : prior.start==null) && duration===prior.credit;
+    const changedBookings=sameSchedule ? people.filter(id=>!prior.people.includes(id)) : people;
+    if (timed && changedBookings.length) {
       const slot = [day * 1440 + start, day * 1440 + end];
       const activities=learningActivities(data);
-      if (people.some(id=>learningConflict(activities,id,slot,prior?.id)))
+      if (changedBookings.some(id=>learningConflict(activities,id,slot,prior?.id)))
         throw Error("An attendee already has booked or recorded training in that interval.");
       if (
         !["on","auto"].includes(context) &&
           data.shifts.some(
             (a) =>
-              people.includes(a.person) &&
+              changedBookings.includes(a.person) &&
               a.status === "Confirmed" &&
               coverRanges(a,l.actuals.find(r=>r.id===a.id)).some((r) => overlaps(r, slot)),
           )
       )
         throw Error("An attendee is already booked in that interval.");
     }
-    if (!sameSchedule && (context ?? "auto") === "auto" && !timed && people.some((id) => unknownLearning(data,{day,start:null,context},id)))
+    if ((context ?? "auto") === "auto" && !timed && changedBookings.some((id) => unknownLearning(data,{day,start:null,context},id)))
       throw Error("Enter start and finish times because an attendee has a shift on this date.");
     if (context!=null && !["auto","on","separate"].includes(context))
       throw Error(
         "Specify whether learning was separate from work or during a shift.",
       );
     if (
-      !sameSchedule && context === "on" &&
+      changedBookings.length && context === "on" &&
       (!timed ||
-        people.some(
+        changedBookings.some(
           (id) =>
             !data.shifts.some(
               (a) =>
@@ -1555,9 +1572,11 @@ export function applyDecision(data, input, actor, stamp) {
       people,
     };
     requireOpenPeriod(trainingLockedPeriods(data,session)[0]);
-    if (prior && !sameSchedule) {
+    if (prior) {
       for (const [key, entry] of Object.entries(l.attendance)) {
         if (!key.startsWith(prior.id + "-")) continue;
+        const id=key.slice(prior.id.length+1);
+        if (sameSchedule && prior.people.includes(id)===people.includes(id)) continue;
         entry.event ??= structuredClone(
           entry.history?.find((h) => h.recordedDay === entry.day)?.session ??
             prior,
@@ -1707,8 +1726,14 @@ export function applyDecision(data, input, actor, stamp) {
       requireOpenPeriod(lockedIntervals(l,intervals));
     }
     const actualDuration = source ? (intervals || ranges(source)).reduce((sum,[s,e]) => sum+e-s,0) : 0;
+    if (source && input.category==="Care worked") {
+      if (input.noWork===true && (intervals || input.minutes!==0)) throw Error("Choose no work or enter the worked interval.");
+      // Older callers used zero minutes alone to clear attendance. The editor
+      // explicitly confirms planned work even when it rounds to zero paid minutes.
+      if (input.noWork===false && !intervals && quarter(actualDuration)===0) intervals=ranges(source);
+    }
     if (source && quarter(input.minutes) !== quarter(actualDuration) &&
-        !(input.category === "Care worked" && input.minutes === 0 && !intervals))
+        !(input.category === "Care worked" && input.noWork!==false && input.minutes === 0 && !intervals))
       throw Error(
         "Hours must fit the attendance interval. Change the actual start and finish times.",
       );
@@ -2164,26 +2189,26 @@ function learningConflict(activities,person,interval,except,separateOnly=false) 
       (!separateOnly || !["on","auto"].includes(activity.context)) && overlaps(slot,interval);
   });
 }
-export function conflictingAttendance(data,{start=-Infinity,end=Infinity,session}={}) {
+export function conflictingAttendance(data,{start=-Infinity,end=Infinity,session,personId,day}={}) {
   const conflicts=[];
   const inPeriod=day=>day>=start*7 && day<end*7;
   const actuals=new Map(data.ledger.actuals.map(r=>[r.id,r]));
   const activities=learningActivities(data).filter(a=>a.status==="Attended");
   for (const a of activities) {
     const slot=learningInterval(a), person=a.people[0];
-    if (session && a.id!==session) continue;
+    if ((session && a.id!==session) || (personId && person!==personId) || (day!=null && a.day!==day)) continue;
     const entry={session:a.id,day:a.day,title:a.title,person:data.people.find(p=>p.id===person).name};
     const dayRange=[a.day*1440,(a.day+1)*1440];
     const reservations=[];
     function reserve(category,interval,reference,originDay) {
       if (overlaps(interval,slot ?? dayRange))
-        reservations.push({category,interval,reference,inScope:inPeriod(a.day) || inPeriod(originDay)});
+        reservations.push({category,interval,reference,originDay,inScope:inPeriod(a.day) || inPeriod(originDay)});
     }
     const weekly=weeklyTimeOff(data,person,a.day);
     if (weekly) reserve(weekly.category,dayRange,weekly.id,a.day);
     for (const record of standaloneTimeOff(data,person))
       reserve(record.absence?.category ?? record.category,timeOffRange(record),record.booking ?? record.id,record.day);
-    const separateCare=[];
+    const separateCare=[], careDays=new Set();
     let careOverlap=false;
     for (const shift of data.shifts) {
       if (shift.person!==person || shift.status!=="Confirmed") continue;
@@ -2193,6 +2218,7 @@ export function conflictingAttendance(data,{start=-Infinity,end=Infinity,session
       if (!slot && a.context==="separate") {
         for (const interval of work.filter(r=>overlaps(r,dayRange))) {
           separateCare.push(interval);
+          careDays.add(shift.day);
           if (inPeriod(shift.day)) careOverlap=true;
         }
       }
@@ -2225,14 +2251,14 @@ export function conflictingAttendance(data,{start=-Infinity,end=Infinity,session
         for (const interval of separateCare) free=subtractInterval(free,...interval);
         const outsideCare=free.reduce((total,[lo,hi])=>total+hi-lo,0);
         if (separateAttended>outsideCare) {
-          conflicts.push({...entry,reason:"Separate training: "+separateAttended+" minutes attended, "+
+          conflicts.push({...entry,dutyDays:[...new Set([...careDays,...reservations.map(r=>r.originDay)])],reason:"Separate training: "+separateAttended+" minutes attended, "+
             outsideCare+" minutes available outside confirmed care and other reservations. Enter the actual attended times or correct the attendance before signing payroll."});
           continue;
         }
       }
       if (attended>available) {
         const leave=[...new Set(reservations.map(r=>label(r)+" ("+r.reference+")"))].join(" and ");
-        conflicts.push({...entry,reason:"Direct-hours training: "+attended+" minutes attended, "+available+" minutes available"+
+        conflicts.push({...entry,dutyDays:[...new Set(reservations.map(r=>r.originDay))],reason:"Direct-hours training: "+attended+" minutes attended, "+available+" minutes available"+
           (leave ? " on the reserved date after "+leave : " on this date")+". Reconcile attendance before signing payroll."});
       }
     }

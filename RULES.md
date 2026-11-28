@@ -1,4 +1,4 @@
-# Mary House test rules, version 1.19.6-test.3
+# Mary House test rules, version 1.19.6-test.4
 
 ## Rota and staffing
 
@@ -42,3 +42,10 @@ Going home sick ends recorded work at the departure, including an extension beyo
 Clock-change pay, agency treatment and supernumerary floor eligibility remain open decisions for Mary House. This test branch introduces no policy for them.
 
 For timed on-duty attendance, subtract the exact training intervals from worked time first. Round the remaining care duration once per assignment. Weekend eligibility follows the remaining qualifying minutes. Each training attendance retains its own rounded paid credit.
+
+
+Changing an effective date in the staffing, shift-time, contract or Friday premium form preserves the fields the manager edited. Untouched fields take the values effective on the selected date.
+
+Amending only the course membership retains reconciled attendance and paid overrides for people whose bookings are unchanged. A course or attendance can end at midnight on its selected date. Separate attendance must fit around work in an adjacent signed period, including when several courses share the remaining time. The manager can record genuine attendance during the available interval.
+
+A confirmed duty that rounds to zero paid minutes still supplies its exact worked interval. Choosing **No hours worked** in Payroll removes that cover.

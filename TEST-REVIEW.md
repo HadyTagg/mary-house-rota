@@ -1,3 +1,18 @@
+# Mary House Rota 1.19.6-test.4
+
+Starting TEST commits were `edfb6e80078fd8a7b53c6c49e5d13e54f0478ce2` on GitHub and `6c6535528b92df1441f01e590d9f44fc68e0abeb` in the complete package.
+
+| Finding | Acceptance checks |
+|---|---|
+| MHR-123 | Change the effective date before and after editing staffing targets, shift times, a contract pattern and the Friday premium. Check both 0-of-1 shortages, a 14:45 Early finish, 30 contracted hours with two overtime hours on 32 worked, then 36 contracted the next week. A full 13.5-hour Friday Long day earns six weekend hours. Earlier settings, plus untouched fields already effective on the destination date, remain available. |
+| MHR-124 | Add a third attendee to a reconciled group session. Check full Early RN cover and seven care hours with zero training for the absent RN. The second employee has one attended entry and retains the authorised 1.25-hour payment. The new attendee needs a decision. Moving the course to a new date prompts review. |
+| MHR-125 | A Sunday duty of 17 hours leaves eight Monday hours available for separate training. Nine hours require reconciliation. After the Sunday period is signed, the attempted nine-hour decision is rejected, indexed against both dates and visible in the filtered audit CSV. Exact Monday attendance 17:00–19:00 pays two hours in the next period. The Sunday PDF still pays 17 care hours. |
+| MHR-126 | Confirm 07:30–07:35 with blank clock fields, then explicitly with both times. Both keep five minutes of RN cover and zero paid care hours. Choosing no work moves the start of the shortage back from 07:35 to 07:30. Check publication and three signed versions across two unlocks. |
+| MHR-127 | Book and re-save 23:00–00:00. Also enter and re-save those times for a direct-hours attendance. The Night has precisely 60 minutes without RN cover. Its signed report pays 10.5 care hours and one training hour. Midnight starts are valid and zero-duration courses are refused. |
+| MHR-128 | Open either corrected Split duty. The manager sees Monday 7 December 20:00–22:00 and Tuesday 8 December 01:00–03:00. Both issued cells agree and the originating week pays all four hours once. |
+
+Run `npm test`. For the manager and staff workflows run `python test/browser/review24.py --postgres CASE`, using `settings-first`, `date-first`, `members`, `neighbour`, `short`, `midnight` and `split`. Use the standalone HTML path in place of `--postgres` for the phone-sized preview. The cases use disposable fictional data, rendered PDFs, expanded audit detail and downloaded CSVs.
+
 # Mary House Rota 1.19.6-test.3
 
 Starting TEST commits were `205cdf3e1182430ceea4f3f315cb47324d1249af` on GitHub and `d5be7738773dcfc874d0c67e41085fce7f1fb929` in the complete package.

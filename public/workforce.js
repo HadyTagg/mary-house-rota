@@ -36,7 +36,7 @@ export function roleList(d) {
 export function roleName(d, id) {
   return roleList(d).find((r) => r.id === id)?.name || id;
 }
-export function contractAt(d, id, week) {
+function contractTerms(d, id, week) {
   const changes = (d.ledger.contractChanges || []).filter(
     (c) => c.person === id && c.week <= week,
   );
@@ -45,12 +45,16 @@ export function contractAt(d, id, week) {
     .filter((c) => !c.once)
     .sort((a, b) => a.week - b.week)
     .at(-1);
-  return quarter(
-    override?.pattern[0] ??
-    (pattern
-      ? pattern.pattern[(week - pattern.week) % pattern.pattern.length]
-      : (d.ledger.contracts[id] ?? 0))
-  );
+  const values=pattern?.pattern ?? [d.ledger.contracts[id] ?? 0];
+  return {values,offset:pattern ? (week-pattern.week)%values.length : 0,override};
+}
+export function contractAt(d, id, week) {
+  const {values,offset,override}=contractTerms(d,id,week);
+  return quarter(override?.pattern[0] ?? values[offset]);
+}
+export function contractPatternAt(d, id, week) {
+  const {values,offset}=contractTerms(d,id,week);
+  return values.slice(offset).concat(values.slice(0,offset)).map(quarter);
 }
 function inRange(n, max) {
   return Number.isInteger(n) && n >= 0 && n <= max;
