@@ -1,3 +1,17 @@
+# Mary House Rota 1.19.6-test.3
+
+Starting TEST commits were `205cdf3e1182430ceea4f3f315cb47324d1249af` on GitHub and `d5be7738773dcfc874d0c67e41085fce7f1fb929` in the complete package.
+
+| Finding | Regression fixture and expected outcome |
+|---|---|
+| MHR-118 | With care 08:00–00:00, either booking order leaves 480 minutes available for separate attendance. Training and Payroll flag 540 minutes. Confirming 00:00–08:00 gives 16 care and 8 training hours. The on-duty and authorised paid-absence controls retain their respective treatment. |
+| MHR-119 | The Thursday Custom duty corrected to Friday 14:00–17:00 and a directly booked Friday duty both pay 3 care and 3 weekend hours. Changing the Friday Late start to 14:15 changes each weekend credit to 2.75. Reopening v1 still shows 3. |
+| MHR-120 | A one-shift or seven-hour firm cap applying from Friday checks the whole working week. An additional Thursday or Friday is refused in either entry order. Moving and copying into this conflict preserve earlier assignments and the previous issue. A preference permits publication with an advisory. |
+| MHR-121 | Selecting Registered Nurse before or after entering the effective Monday gives the same dated history. The earlier Support Worker and later RN duties appear under their recorded roles, and the new RN allocations meet the target. |
+| MHR-122 | Both five and ten minutes of booked annual leave prompt for pickup consent. Cancellation adds zero shifts. Confirmation adds one. Staff see the five-minute case change over at 14:25. The signed totals are respectively 10 care and zero annual leave, or 9.75 care and 0.25 annual leave. |
+
+Run `npm test`. The new manager and staff workflows use `python test/browser/review23.py --postgres CASE` with `separate`, `weekend`, `limits`, `roles` and `pickup`. Replace `--postgres` with the standalone HTML path to run each on the phone preview. The tests use fictional records and inspect reloaded decisions, publications, payroll PDFs, audit detail and filtered CSVs.
+
 # Mary House Rota 1.19.6-test.2
 
 The starting TEST trees matched the reviewed GitHub commit `ef1c2abd2c83b434053f6aee9ec28d8c0749bbbf` and packaged source commit `85d8a2fc1e8cda9eeb88ff3c1318e062a532f9fc`. This release uses fictional staff and disposable test databases.

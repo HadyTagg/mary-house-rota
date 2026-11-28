@@ -1485,7 +1485,7 @@ async function save(a) {
     if (!retryShift) validate(data, a);
     const pickup = retryShift ? retryShift.pickup : annualPickup(data,a);
     if (!retryShift && pickup && !confirm(getPerson(a.person).name+" already has annual leave booked. Add this "+
-      hours(a.credit)+" h shift and keep the leave? Both count towards weekly overtime.")) return;
+      hours(a.credit)+" h shift and keep the booked leave?")) return;
     drawer.dataset.saving = "true";
     controls.forEach((el) => (el.disabled = true));
 
@@ -2191,11 +2191,7 @@ document.addEventListener("change", (ev) => {
     handoverChoice = ev.target.value;
     content();
   }
-
-  if (ev.target.id === "roleDay" && $("#staffRole") && currentProfile && ev.target.value)
-    $("#staffRole").closest("label").outerHTML = profileRoleField(getPerson(currentProfile),readDay("roleDay"));
 });
-let currentProfile = null;
 document.addEventListener("click", (e) => {
   const b = e.target.closest("button");
   if (!b) return;
@@ -2528,8 +2524,7 @@ document.addEventListener("click", async (ev) => {
           : "") +
         '<p class="badge-line">' +
         (source?.kind==="Split" ? "Friday duty qualifies from the configured Late start. A weekend-starting assignment retains its premium through the overnight duty."
-          : source?.kind==="Custom" && ((a.day%7)+7)%7===4
-          ? "Friday weekend credit starts at "+clock(shiftTemplates(data,a.day).Late[0])+" and uses the actual worked times."
+          : source?.kind==="Custom" ? "Weekend credit uses the confirmed duty date and the Friday Late start effective on that date."
           : source?.kind==="Long day" && ((a.day%7)+7)%7===4 ? "Friday Long day · up to "+hours(fridayLongMinutes(data,a.day))+" weekend hours." : weekendShift(a.day, source, data)
           ? "Weekend shift · all worked hours qualify."
           : "Weekday shift.") +
@@ -2789,15 +2784,19 @@ function staffList() {
     "</div>"
   );
 }
-function profileRoleField(person,day) {
+function profileRoleField(person,day,choice) {
   const effective=person && roleOn(data,person,day);
   const options=roleList(data).filter(r=>!r.archived || r.id===effective)
     .map(r=>[r.id,r.name+(r.archived ? " · Archived" : "")]);
-  return alphabeticalSelect("Role","staffRole",options,effective);
+  if (choice && !options.some(([id])=>id===choice)) {
+    options.unshift(["","Choose an active role"]);
+    return alphabeticalSelect("Role","staffRole",options,"");
+  }
+  return alphabeticalSelect("Role","staffRole",options,choice ?? effective);
 }
 function profileForm(id) {
   if(id)auditView("profile",id).catch(e=>toast(e.message));
-  currentProfile = id;
+  let chosenRole;
   const p = getPerson(id),
     m = data.ledger.profiles?.[id] || {};
   decisionForm(
@@ -2834,6 +2833,12 @@ function profileForm(id) {
       contract: p ? undefined : enteredMinutes("baseHours"),
     }),
   );
+  // Follow history while browsing dates, and retain an explicit choice while editing.
+  drawer.querySelector(".drawer-main").addEventListener("change",({target})=>{
+    if (target.id==="staffRole") chosenRole=target.value;
+    if (target.id==="roleDay" && target.value)
+      $("#staffRole").closest("label").outerHTML=profileRoleField(p,readDay("roleDay"),chosenRole);
+  });
 }
 function manageRoles() {
   panel(

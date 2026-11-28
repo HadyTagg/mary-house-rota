@@ -65,10 +65,11 @@ export function addWorkingAssignment(total,duties) {
   if (!duties.length) return;
   total.minutes+=quarter(duties.reduce((sum,[start,end])=>sum+end-start,0));
   total.shifts++;
+  total.days.add(Math.floor(duties[0][0]/1440));
 }
 function proposedWeekLoad(d,shift,duties) {
   const week=Math.floor(duties[0][0]/10080);
-  const total={minutes:0,shifts:0};
+  const total={minutes:0,shifts:0,days:new Set()};
   if (shift.status !== "Requested") addWorkingAssignment(total,duties);
   const records=new Map(d.ledger.actuals.map(r=>[r.id,r]));
   for (const other of d.shifts) {
@@ -122,7 +123,9 @@ export function agreementConflicts(d, shift, duties=ranges(shift), workingWeek) 
       }
     }
     // Weekly limits belong to the first working duty's week, once per assignment.
-    if (a.from <= day && day <= a.to) {
+    // A cap applies to the week when it governs a working assignment in that week,
+    // even if the proposed addition starts before its effective date.
+    if ([...totals.days].some(startDay=>a.from<=startDay && startDay<=a.to)) {
       if (a.limit != null && totals.minutes > a.limit)
         reasons.push("weekly limit is " + hours(a.limit) + " hours");
       if (a.maxShifts != null && totals.shifts > a.maxShifts)
