@@ -5,7 +5,7 @@ import {
   overlaps, learningActivities, checkRestoredWork, checkWeeklyTimeOff, confirmedDuties, coverRanges, timingUnresolved,
   clock, dateLabel, dutyTime,
   hours, quarter,
-  weekendShift,
+  weekendShift, premiumMinutes,
   leaveTypes, roleOn, validDay, validWeek, requireOpenDates, requireOpenPeriod, requireOpenEffective, shiftLockedPeriod,
 } from "./core.js";
 
@@ -59,10 +59,24 @@ function openDay(d, day) {
   if (!validDay(day)) throw Error("Choose a valid rota date.");
   requireOpenDates(d.ledger,day);
 }
-function plannedWeekLoad(d,shift,week) {
-  const others=d.shifts.filter(s=>s.person===shift.person && s.id!==shift.id && s.status==="Confirmed" &&
-    Math.floor(s.day/7)===week);
-  return {minutes:others.reduce((sum,s)=>sum+s.credit,shift.credit),shifts:others.length+1};
+// One assignment can contain several worked intervals but earns one rounded
+// working duration and counts once, in the week of its first working start.
+export function addWorkingAssignment(total,duties) {
+  if (!duties.length) return;
+  total.minutes+=quarter(duties.reduce((sum,[start,end])=>sum+end-start,0));
+  total.shifts++;
+}
+function proposedWeekLoad(d,shift,duties) {
+  const week=Math.floor(duties[0][0]/10080);
+  const total={minutes:0,shifts:0};
+  if (shift.status !== "Requested") addWorkingAssignment(total,duties);
+  const records=new Map(d.ledger.actuals.map(r=>[r.id,r]));
+  for (const other of d.shifts) {
+    if (other.person!==shift.person || other.id===shift.id || other.status!=="Confirmed") continue;
+    const work=coverRanges(other,records.get(other.id));
+    if (work.length && Math.floor(work[0][0]/10080)===week) addWorkingAssignment(total,work);
+  }
+  return total;
 }
 function timeRestriction(agreement, from, to) {
   const {start, end} = agreement;
@@ -82,12 +96,13 @@ function timeRestriction(agreement, from, to) {
 }
 
 export function agreementConflicts(d, shift, duties=ranges(shift), workingWeek) {
+  const agreements=(d.ledger.agreements || []).filter(a=>a.person===shift.person);
+  if (!agreements.length) return [];
   const day = Math.floor(duties[0][0] / 1440);
-  const totals = workingWeek ?? plannedWeekLoad(d,shift,Math.floor(day / 7));
+  const totals = workingWeek ?? proposedWeekLoad(d,shift,duties);
   const overnight = duties.at(-1)[1] >= (day + 1) * 1440;
   const result = [];
-  for (const a of d.ledger.agreements || []) {
-    if (a.person !== shift.person) continue;
+  for (const a of agreements) {
     const reasons = [];
     for (const [from, to, startsOn] of duties) {
       const dutyDay = startsOn ?? Math.floor(from / 1440);
@@ -427,7 +442,7 @@ function setBooking(d, input, actor, stamp) {
         shift.credit>0 && segments(shift,span).some(p=>!p.absent) && defaults.worked===0),
       ...(original?.extraPaid ? {extraPaid:original.extraPaid,extraReason:original.extraReason} : {}),
       weekendShift: qualifies,
-      weekend: qualifies ? earned : 0,
+      weekend: 0,
       absence,
       booking: id,
       pending: false,
@@ -463,9 +478,15 @@ function setBooking(d, input, actor, stamp) {
     : others;
   const proposed={...d,ledger:{...l,actuals,bookings:nextBookings}};
   const linkedIds=new Set([...(old?.rows ?? []),...rows].map(row=>row.shift).filter(Boolean));
-  for (const id of linkedIds) {
-    const shift=d.shifts.find(s=>s.id===id);
-    if (shift) checkRestoredWork(proposed,shift,actuals.find(a=>a.id===id),l.actuals.find(a=>a.id===id));
+  for (const shiftId of linkedIds) {
+    const shift=d.shifts.find(s=>s.id===shiftId);
+    if (!shift) continue;
+    const record=actuals.find(a=>a.id===shiftId);
+    if (record?.booking===id) {
+      record.weekend=premiumMinutes(proposed,shift,record);
+      record.weekendShift ||= record.weekend>0;
+    }
+    checkRestoredWork(proposed,shift,record,l.actuals.find(a=>a.id===shiftId));
   }
   // An hours-only amendment cannot certify previously unlinked work during weekly time off.
   if (weekly && old?.week===input.week && category!=="Annual leave") {
@@ -549,9 +570,12 @@ export function workforceDecision(d, x, actor, stamp) {
       );
     if (!["Not recorded", "Female", "Male", "Other"].includes(sex))
       throw Error("Choose a sex or Not recorded.");
+    const day = x.roleDay ?? 0;
+    if (!validDay(day)) throw Error("Choose a role effective date.");
+    const priorRole = person && roleOn(d,person,day);
     if (
       !roleList(d).some(
-        (r) => r.id === x.role && (!r.archived || person?.role === r.id),
+        (r) => r.id === x.role && (!r.archived || priorRole === r.id),
       )
     )
       throw Error("Choose an active role.");
@@ -570,9 +594,7 @@ export function workforceDecision(d, x, actor, stamp) {
         ))
     )
       throw Error("Enter a unique payroll reference.");
-    const day = x.roleDay ?? 0;
-    if (!validDay(day)) throw Error("Choose a role effective date.");
-    if (person && roleOn(d, person, day) !== x.role) {
+    if (person && priorRole !== x.role) {
       requireOpenEffective(l,day,(l.roleDates?.[id] || []).map(r=>r.day));
       l.shiftRoles ??= {};
       for (const a of d.shifts.filter((a) => a.person === id))
@@ -585,7 +607,10 @@ export function workforceDecision(d, x, actor, stamp) {
         { day, role: x.role },
       ];
     }
-    if (person) Object.assign(person, { name, role: x.role });
+    if (person) {
+      person.name = name;
+      if (priorRole !== x.role) person.role = roleOn(d,person,Infinity);
+    }
     else {
       d.people.push({ id, name, role: x.role, eligible: true });
       l.contracts[id] = quarter(x.contract);

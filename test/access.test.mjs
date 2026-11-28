@@ -201,6 +201,12 @@ test("Server checks roles and session revocation on pages, publications, manager
     assert.equal((await access()).status,200);
     const beforeArchive = await login("test.colleague","Individual-Test-Password");
     const issued = await (await request("/api/planner?week=0",beforeArchive)).json();
+    const own=issued.groups.flatMap(g=>g.staff).filter(row=>row.self);
+    assert.deepEqual(own.map(row=>row.name),[person.name]);
+    const managerIssue=await (await request("/api/planner?week=0",m)).json();
+    assert.ok(managerIssue.groups.every(g=>g.staff.every(row=>!row.self)));
+    delete own[0].self;
+    assert.deepEqual(issued,managerIssue);
     await decide({type:"archiveStaff",person:person.id,archived:true});
     assert.equal((await request("/api/planner?week=0",beforeArchive)).status,401);
     assert.equal((await access()).status,422);

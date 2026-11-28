@@ -44,7 +44,7 @@ const script =
   read("preview-runtime.js") +
   "})();";
 const output =
-  '<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mary House · Simulated account preview</title><style>body{margin:0;display:flex;flex-direction:column;height:100dvh;background:#f3f6f3;font:14px system-ui}.demo{background:#e9f1df;color:#294530;text-align:center;padding:5px}#screen{flex:1;min-height:0}iframe{display:block;width:100%;height:100%;border:0}</style></head><body><div class="demo">Simulated login · Fictional test data · Build 1.19.6-test.1</div><div id="screen"></div>' +
+  '<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mary House · Simulated account preview</title><style>body{margin:0;display:flex;flex-direction:column;height:100dvh;background:#f3f6f3;font:14px system-ui}.demo{background:#e9f1df;color:#294530;text-align:center;padding:5px}#screen{flex:1;min-height:0}iframe{display:block;width:100%;height:100%;border:0}</style></head><body><div class="demo">Simulated login · Fictional test data · Build 1.19.6-test.2</div><div id="screen"></div>' +
   inline(script) +
   "</body></html>";
 writeFileSync(process.argv[2] || "Mary_House_Rota_Preview.html", output);

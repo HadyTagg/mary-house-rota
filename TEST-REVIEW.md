@@ -1,4 +1,19 @@
-# Mary House Rota 1.19.6-test.1
+# Mary House Rota 1.19.6-test.2
+
+The starting TEST trees matched the reviewed GitHub commit `ef1c2abd2c83b434053f6aee9ec28d8c0749bbbf` and packaged source commit `85d8a2fc1e8cda9eeb88ff3c1318e062a532f9fc`. This release uses fictional staff and disposable test databases.
+
+| Finding | Regression and acceptance |
+|---|---|
+| MHR-112 | A Thursday/Friday Split and two separate Custom duties each earn 4 care and 3 weekend hours. With Friday Late starting at 14:15 and half an hour spent in training, each earns 3.5 care and 2.25 weekend hours. Original and corrected signed versions are independently printable. A separate sickness case checks the stored weekend minutes and Sunday Night retains 11.5 weekend hours. |
+| MHR-113 | A profile opened before a dated role change includes the archived RN role effective that day. Changing the email updates only the email in audit. Earlier RN cover, the staff issue and the following Monday’s Support Worker role survive the save. New duties cannot use the archived role. |
+| MHR-114 | Five minutes of full attendance with unknown times blocks sign-off when the attendee has a shift. Confirming 10:00–10:05 removes five minutes of cover. The signed handover pays 7 care hours and zero training. Marking the attendee absent instead pays 7.25 care hours and keeps full cover. |
+| MHR-115 | Three shifts ending at 14:37 earn 21 hours and fit a 21.25-hour limit. Three ending at 14:38 earn 21.75 and breach a 21.5-hour firm limit. Saving and publication agree. The checks cover advisory limits, moves, atomic week copy, separate shift counts, wholly sick assignments and rounding a Split once. |
+| MHR-116 | Two staff accounts named Alex Sample see **You** beside their own Early or Late duty, including after filtering, reopening and a profile rename. Identity comes from the signed-in account. The team payload includes display fields and the viewer’s own marker. Earlier issues keep their frozen names and duties. |
+| MHR-117 | Rounding a 0.4-hour input to 0.50 hours and paying 0.25 hours for a historical 20-minute course are expected. A title-only edit retains all 20 booked minutes, its reconciled attendance and its duration history. A deliberate duration edit to 0.4 hours records the change to 30 minutes. |
+
+Run `npm test`. Run `python test/browser/review22.py --postgres CASE` for `pay`, `profile`, `training`, `limits`, `identity` and `duration`. Repeat with the standalone HTML path in place of `--postgres`. These cases exercise authenticated manager and staff screens, compare rendered Chromium PDF rows and inspect audit detail and downloaded CSV.
+
+# Prior test release 1.19.6-test.1
 
 Reviewed TEST was GitHub commit `bba0c6ff3edd76c9f138062ad062c1ea598b9f97` and packaged commit `b0cf833ad35df2bd39bc488c21a2b08ddc7bbbff`. The reviewed build accepted Monday's restricted Split duty and rejected a permitted Night when the latest finish was blank. The regression cases reproduce both failures before the fix.
 

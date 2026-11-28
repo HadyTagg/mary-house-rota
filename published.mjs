@@ -9,7 +9,7 @@ import {
 } from "./public/core.js";
 
 // Every value in this object is rendered in the published planner.
-export function publishedWeek(data, week, legacyDirectory) {
+export function publishedWeek(data, week, legacyDirectory, viewerPerson) {
   if (!validWeek(week))
     throw Error("Choose a valid rota week.");
   const p = data.ledger.publications.findLast((p) => p.week === week);
@@ -125,12 +125,13 @@ export function publishedWeek(data, week, legacyDirectory) {
   const groups=(p.roleLabels ?? legacyRoles.map(id=>({id,name:id}))).map(role=>{
     const staff=[];
     for (const person of people.values()) {
+      const label={name:person.name,...(viewerPerson===person.id ? {self:true} : {})};
       if (p.intervalsVersion>=14) {
         const days=person.days.map((cell,i)=>cell.filter(entry=>
           (dutyRoles.get(entry) ?? person.dayRoles?.[i] ?? person.role)===role.id));
         if (person.role===role.id || person.dayRoles?.includes(role.id) || days.some(cell=>cell.length))
-          staff.push({name:person.name,days});
-      } else if (person.role===role.id) staff.push({name:person.name,days:person.days});
+          staff.push({...label,days});
+      } else if (person.role===role.id) staff.push({...label,days:person.days});
     }
     return {role:roleTitle(role.name),staff};
   }).filter(group=>group.staff.length).sort((a,b)=>a.role.localeCompare(b.role,"en-GB",{sensitivity:"base"}));

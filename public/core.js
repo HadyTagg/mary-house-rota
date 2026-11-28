@@ -1,7 +1,7 @@
 import {
   roleList, isArchived, visibleInWeek,
   contractAt,
-  agreementConflicts,
+  agreementConflicts, addWorkingAssignment,
   segments, absenceCredit, absenceOutcome, sicknessTiming,
   bookingFor, recordedWorkAfterLeave, attendanceBeforeSickness,
   workforceDecision,
@@ -881,6 +881,8 @@ export function partialTrainingMinutes(event,start,end) {
 
 export function weekendShift(day, shift, data) {
   const team = shift?.kind;
+  if (team === "Split" && shift.parts?.length)
+    return ranges({...shift,day}).some(([lo,hi])=>splitPremiumWindow(data,lo,hi));
   if (team === "Night" && shift?.parts?.length && data) {
     const [priorStart,priorEnd] = shiftTemplates(data,day-1).Night;
     if (priorEnd < priorStart && shift.parts.every(([s,e])=>s<e && e<=priorEnd)) day--;
@@ -901,18 +903,36 @@ export function fridayLongMinutes(data, day) {
 }
 function premiumInterval(data,shift) {
   if (((shift.day % 7)+7)%7 !== 4) return null;
-  if (["Custom","Split"].includes(shift.kind))
+  if (shift.kind==="Custom")
     return [shift.day*1440+shiftTemplates(data,shift.day).Late[0],(shift.day+2)*1440];
   if (shift.kind !== "Long day") return null;
   const finish = ranges({day:shift.day,parts:[shiftTemplates(data,shift.day)["Long day"].slice(0,2)]})[0][1];
   return [finish-fridayLongMinutes(data,shift.day),finish];
 }
-function premiumMinutes(data,shift,record) {
+function splitPremiumWindow(data,start,end) {
+  const day=Math.floor(start/1440), weekday=((day%7)+7)%7;
+  if (weekday===5 || weekday===6) return [start,end];
+  if (weekday!==4) return null;
+  const late=(data ? shiftTemplates(data,day) : templates).Late[0];
+  const from=Math.max(start,day*1440+late);
+  return from<end ? [from,end] : null;
+}
+function premiumWindows(data,shift,record) {
+  if (shift.kind==="Split")
+    return confirmedDuties(data,shift,record).map(([lo,hi])=>splitPremiumWindow(data,lo,hi)).filter(Boolean);
+  const window=premiumInterval(data,shift);
+  return window ? [window] : null;
+}
+function eligibleMinutes(intervals,windows) {
+  if (!windows) return intervals.reduce((sum,[lo,hi])=>sum+hi-lo,0);
+  return intervals.reduce((sum,[lo,hi])=>sum+windows.reduce((n,[s,e])=>
+    n+Math.max(0,Math.min(hi,e)-Math.max(lo,s)),0),0);
+}
+export function premiumMinutes(data,shift,record) {
   if (record.category !== "Care worked") return 0;
-  const window = premiumInterval(data,shift);
-  if (!window) return weekendShift(shift.day,shift,data) ? quarter(record.minutes) : 0;
-  const elapsed=coverRanges(shift,record).reduce((sum,[s,e]) =>
-    sum + Math.max(0,Math.min(e,window[1])-Math.max(s,window[0])),0);
+  const windows = premiumWindows(data,shift,record);
+  if (!windows) return weekendShift(shift.day,shift,data) ? quarter(record.minutes) : 0;
+  const elapsed=eligibleMinutes(coverRanges(shift,record),windows);
   return Math.min(quarter(elapsed),quarter(record.minutes));
 }
 export function upgradeLedger(ledger, shifts) {
@@ -1039,14 +1059,14 @@ function hoursReport(data,weeks,entries,start,planner) {
       if (!entry) continue;
       const w = rows[Math.floor((entry.day ?? s.day) / 7) - start];
       const event = entry.event ?? s;
-      if (entry.attended > 0 && !entry.attendedInterval && unknownLearning(data, event, p.id)) {
+      if (hasAttended(entry) && !entry.attendedInterval && unknownLearning(data, event, p.id)) {
         if (w) {
           w["Training to review"] += quarter(entry.attended);
           if (planner) w["Training paid"] += quarter(entry.attended);
         }
         continue;
       }
-      if (["on","auto"].includes(event.context ?? (planner ? "auto" : "")) && (entry.attended || entry.attendedInterval)) {
+      if (["on","auto"].includes(event.context ?? (planner ? "auto" : "")) && hasAttended(entry)) {
         const times = entry.attendedInterval ?? (event.start != null ? [event.start,event.end] : null);
         if (times) {
           const slot={day:entry.day ?? event.day,start:times[0],end:times[1],people:[p.id]};
@@ -1068,22 +1088,22 @@ function hoursReport(data,weeks,entries,start,planner) {
       const worked = coverRanges(shift,rec);
       const remaining = trainingRelease(worked,trainingSlots,p.id);
       const elapsed = remaining.reduce((sum,[lo,hi])=>sum+hi-lo,0);
-      const window = premiumInterval(data,shift);
+      const windows = premiumWindows(data,shift,rec);
       let partial=0,partialPremium=0;
       for (const slot of legacyPartial) {
         const lo=slot.day*1440+slot.start, hi=slot.day*1440+slot.end;
         const overlap=(a,b)=>quarter(remaining.reduce((sum,[s,e])=>sum+Math.max(0,Math.min(e,b)-Math.max(s,a)),0));
         const deduction=Math.min(slot.remaining,overlap(lo,hi));
         partial+=deduction;
-        partialPremium+=window ? Math.min(deduction,overlap(Math.max(lo,window[0]),Math.min(hi,window[1]))) : deduction;
+        const during=remaining.filter(r=>overlaps(r,[lo,hi])).map(([s,e])=>[Math.max(lo,s),Math.min(hi,e)]);
+        partialPremium+=Math.min(deduction,quarter(eligibleMinutes(during,windows)));
         slot.remaining-=deduction;
       }
       if (!w || (!partial && elapsed === worked.reduce((sum,[lo,hi])=>sum+hi-lo,0))) continue;
       const care = Math.max(0,Math.min(quarter(rec.minutes),quarter(elapsed))-partial);
       w["Care worked"] += care - quarter(rec.minutes);
       if (rec.weekend) {
-        const eligible = window ? remaining.reduce((sum,[lo,hi]) =>
-          sum+Math.max(0,Math.min(hi,window[1])-Math.max(lo,window[0])),0) : elapsed;
+        const eligible = eligibleMinutes(remaining,windows);
         w["Weekend worked"] += Math.max(0,Math.min(care,quarter(eligible)-partialPremium,quarter(rec.weekend)))-quarter(rec.weekend);
       }
     }
@@ -1108,6 +1128,9 @@ function hoursReport(data,weeks,entries,start,planner) {
 }
 function attendanceEvent(session,previous) {
   return previous?.event ?? previous?.history?.find(h=>h.recordedDay===(previous.day ?? session?.day))?.session ?? session;
+}
+export function hasAttended(entry) {
+  return !!(entry && (entry.attended > 0 || entry.fullAttendance || entry.attendedInterval));
 }
 function attendanceTimes(selectedEvent,previous,input) {
   let attendedInterval = null;
@@ -1162,7 +1185,7 @@ export function trainingImpactDays(data, session, person, attempt) {
     if (booked && (!attempt || !entry || entry.review)) include(session,id,eventWindow(session));
     if (entry) {
       days.add(event.day);
-      include(recorded,id,entry.attendedInterval ?? (entry.attended || !attempt ? eventWindow(event) : null));
+      include(recorded,id,entry.attendedInterval ?? (hasAttended(entry) || !attempt ? eventWindow(event) : null));
     }
     if (!attempt) continue;
     const next=attempt.keepDate===false ? session : recorded;
@@ -1196,7 +1219,7 @@ export function canRecordAttendance(data,session,id) {
 export function attendanceNeedsTimes(data,session,person) {
   const entry=data.ledger.attendance[session.id+"-"+person];
   if (!entry || entry.review) return session.people.includes(person) && unknownLearning(data,session,person);
-  return entry.attended > 0 && !entry.attendedInterval && unknownLearning(data,entry.event ?? session,person);
+  return hasAttended(entry) && !entry.attendedInterval && unknownLearning(data,entry.event ?? session,person);
 }
 export function trainingToReconcile(data,start,end) {
   const outstanding = conflictingAttendance(data,{start,end});
@@ -1624,8 +1647,6 @@ export function applyDecision(data, input, actor, stamp) {
       ...(old?.extraPaid != null ? {extraPaid:old.extraPaid,extraReason:old.extraReason} : {}),
       roundedWorkInterval: pay.intervals?.length>0 && !pay.worked,
       category: "Care worked",
-      weekendShift: qualifies,
-      weekend: qualifies ? input.worked : 0,
       actor,
       reason,
       stamp,
@@ -1637,6 +1658,8 @@ export function applyDecision(data, input, actor, stamp) {
         minutes: quarter(input.leave),
       },
     };
+    record.weekend=premiumMinutes(data,shift,record);
+    record.weekendShift=qualifies || record.weekend>0;
     checkRestoredWork(data,shift,record,old);
     l.actuals = l.actuals.filter((a) => a.id !== shift.id).concat(record);
   } else if (input.type === "actual") {
@@ -1956,8 +1979,7 @@ export function issueConflicts(d, week, firstDay=week*7, shifts=weekAssignments(
     if (!duties.length) continue;
     const key=shift.person+"/"+Math.floor(duties[0][0]/10080);
     const total=totals.get(key) ?? {minutes:0,shifts:0};
-    total.minutes+=duties.reduce((sum,[start,end])=>sum+end-start,0);
-    total.shifts++;
+    addWorkingAssignment(total,duties);
     totals.set(key,total);
     working.set(shift.id,{duties,total});
   }
@@ -2111,7 +2133,7 @@ export function learningActivities(data) {
           credit, people:[person.id], status});
       };
       if (booked && (!entry || entry.review)) add(session,null,session.credit,"Booked");
-      if (!entry || (!entry.attended && !entry.attendedInterval && !entry.fullAttendance)) continue;
+      if (!hasAttended(entry)) continue;
       const event=entry.event ?? session;
       add({...event,day:entry.day ?? event.day},entry.attendedInterval,entry.attended,"Attended");
     }

@@ -14,7 +14,7 @@ import {
   reopenedPeriod, payrollOverlap, nextPayrollStart, gapShiftDay, annualPickup,
   floorTraining,
   unknownLearning, attendanceNeedsTimes, conflictingAttendance, withdrawalImpact, shiftStaffingImpact, projectedShift,
-  roleOn,
+  hasAttended, roleOn,
   allocationRole, assignedRole, learningActivities, roleNeedsReview, actualGridDay, separateAbsence, gridAbsenceRanges, absenceDuties, datedWholeAbsence, weekAssignments, weeklyDirectory,
   timingUnresolved,
   dayAssignments,
@@ -835,7 +835,7 @@ function training() {
       const day=record.day ?? event.day;
       if (!inScope(day,trainingScope)) continue;
       const interval=record.attendedInterval ?? (event.start!=null ? [event.start,event.end] : null);
-      const present=record.attended>0 || !!record.attendedInterval;
+      const present=hasAttended(record);
       const time=present && interval ? " · "+interval.map(clock).join("–") : "";
       attendance.push({day,text:person.name+" · "+(present ? "Attended " : "Absent ")+short(day)+time+
         (record.review ? " · Review required" : "")});
@@ -2192,12 +2192,8 @@ document.addEventListener("change", (ev) => {
     content();
   }
 
-  if (ev.target.id === "roleDay" && $("#staffRole") && currentProfile)
-    $("#staffRole").value = roleOn(
-      data,
-      getPerson(currentProfile),
-      readDay("roleDay"),
-    );
+  if (ev.target.id === "roleDay" && $("#staffRole") && currentProfile && ev.target.value)
+    $("#staffRole").closest("label").outerHTML = profileRoleField(getPerson(currentProfile),readDay("roleDay"));
 });
 let currentProfile = null;
 document.addEventListener("click", (e) => {
@@ -2355,6 +2351,7 @@ document.addEventListener("click", async (ev) => {
   }
   if (cmd === "bookTraining" || b.dataset.editsession) {
     const existing = data.sessions.find((s) => s.id === b.dataset.editsession);
+    const originalMode=existing?.mode ?? (existing && existing.start==null ? "direct" : "timed");
     decisionForm(
       existing ? "Amend training" : "Book training",
       weekTitle(),
@@ -2367,7 +2364,7 @@ document.addEventListener("click", async (ev) => {
             ["timed", "Start and finish"],
             ["direct", "Direct hours"],
           ],
-          existing?.mode || "timed",
+          originalMode,
         ) +
         '<div id="timedFields">' +
         field(
@@ -2416,7 +2413,9 @@ document.addEventListener("click", async (ev) => {
         start: minutes($("#trStart").value),
         end: minutes($("#trEnd").value),
         unpaid: 0,
-        credit: enteredMinutes("trHrs"),
+        credit: existing && originalMode === "direct" && $("#trMode").value === "direct" &&
+          $("#trHrs").valueAsNumber === hours(existing.credit)
+          ? existing.credit : enteredMinutes("trHrs"),
       }),
     );
     $("#attendeeSearch").oninput = event => {
@@ -2528,7 +2527,8 @@ document.addEventListener("click", async (ev) => {
             " weekend hours.</p>"
           : "") +
         '<p class="badge-line">' +
-        (["Custom","Split"].includes(source?.kind) && ((a.day%7)+7)%7===4
+        (source?.kind==="Split" ? "Weekend credit is calculated for each worked interval. Friday qualifies from the configured Late start."
+          : source?.kind==="Custom" && ((a.day%7)+7)%7===4
           ? "Friday weekend credit starts at "+clock(shiftTemplates(data,a.day).Late[0])+" and uses the actual worked times."
           : source?.kind==="Long day" && ((a.day%7)+7)%7===4 ? "Friday Long day · up to "+hours(fridayLongMinutes(data,a.day))+" weekend hours." : weekendShift(a.day, source, data)
           ? "Weekend shift · all worked hours qualify."
@@ -2789,6 +2789,12 @@ function staffList() {
     "</div>"
   );
 }
+function profileRoleField(person,day) {
+  const effective=person && roleOn(data,person,day);
+  const options=roleList(data).filter(r=>!r.archived || r.id===effective)
+    .map(r=>[r.id,r.name+(r.archived ? " · Archived" : "")]);
+  return alphabeticalSelect("Role","staffRole",options,effective);
+}
 function profileForm(id) {
   if(id)auditView("profile",id).catch(e=>toast(e.message));
   currentProfile = id;
@@ -2805,14 +2811,7 @@ function profileForm(id) {
         m.sex || "Not recorded",
       ) +
       field("Email address (optional)", "staffEmail", m.email || "", "email") +
-      alphabeticalSelect(
-        "Role",
-        "staffRole",
-        roleList(data)
-          .filter((r) => !r.archived || r.id === p?.role)
-          .map((r) => [r.id, r.name]),
-        p ? roleOn(data, p, week * 7) : undefined,
-      ) +
+      profileRoleField(p,week*7) +
       (p
         ? dateField("Role effective from", "roleDay", week * 7)
         : "") +

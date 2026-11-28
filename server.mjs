@@ -126,9 +126,14 @@ const server = http.createServer(async (req, res) => {
     if (get && ["/api/planner","/api/planner-version"].includes(r)) {
       if (!/^-?\d+$/.test(url.searchParams.get("week") || ""))
         throw denied("Unknown week.", 400);
-      const d = await db.read(guard());
+      let viewerPerson;
+      const d = await db.read(async c=>{
+        const account=await guard()(c);
+        const {rows}=await c.query("SELECT person FROM mh_account WHERE account_id=$1",[account.account_id]);
+        viewerPerson=rows[0]?.person;
+      });
       const week=Number(url.searchParams.get("week"));
-      const published=publishedWeek(d,week,originalDirectory);
+      const published=publishedWeek(d,week,originalDirectory,viewerPerson);
       if(r.endsWith("-version"))return json(200,{week,published:published.published,version:published.version});
       await db.tx(async c=>appendAudit(c,await guard()(c),{action:"View published planner",first:week*7,last:week*7+6}));
       return json(200,published);

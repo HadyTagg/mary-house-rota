@@ -197,7 +197,7 @@ async function previewRequest(raw, init) {
           if (r === "planner-version"){const w=publishedWeek(d,Number(u.searchParams.get("week")));result={week:w.week,published:w.published,version:w.version};}
           else if (r === "planner") {
             const first=7*Number(u.searchParams.get("week"));demoEvent(a,{action:"View published planner",first,last:first+6});save();
-            result = publishedWeek(d, Number(u.searchParams.get("week")));
+            result = publishedWeek(d, Number(u.searchParams.get("week")), undefined, a.person);
           } else {
             if (a.access !== "Manager") reject("Manager access required.", 403);
             const aligned=alignShiftCredits(d.ledger,d.shifts).length;

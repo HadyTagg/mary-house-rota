@@ -152,7 +152,7 @@ function grid() {
                         .join(""),
                     ) +
                     "</span>" +
-                    safe(p.name) +
+                    safe(p.name) + (p.self ? " · You" : "") +
                     "</span></th>" +
                     p.days
                       .map(
