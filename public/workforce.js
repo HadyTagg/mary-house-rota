@@ -278,7 +278,9 @@ export function recordedWorkAfterLeave(shift,original,span,departure=false) {
 export function absenceOutcome(shift,span,original,departure=false,wholeAssignment=false,basis) {
   if (wholeAssignment) return {worked:0,leave:quarter(shift.credit),intervals:[]};
   const pay=absenceCredit(shift,span,basis);
-  const intervals=recordedWorkAfterLeave(shift,original,span,departure);
+  let intervals=recordedWorkAfterLeave(shift,original,span,departure);
+  if (!intervals && !pay.worked)
+    intervals=segments(shift,span,basis).filter(p=>!p.absent).map(p=>[p.s,p.e]);
   if (intervals) pay.worked=quarter(intervals.reduce((sum,[s,e])=>sum+e-s,0));
   return {...pay,intervals};
 }
@@ -291,6 +293,14 @@ export function attendanceBeforeSickness(shift,sick) {
   const restored=prior ?? {id:shift.id,person:shift.person,day:shift.day,category:"Care worked",
     minutes:shift.credit,roleReview:true};
   return {...restored,extraPaid:sick.extraPaid || 0,extraReason:sick.extraReason || ""};
+}
+// A credit-only reference identifies the booking history even after its duty moves.
+export function bookingRowShift(data, person, row) {
+  const shift=data.shifts.find(s=>s.id===(row.shift || row.creditShift));
+  if (!shift || shift.person!==person) return undefined;
+  if (row.shift) return shift;
+  const actual=data.ledger.actuals.find(a=>a.id===shift.id);
+  return shift.status==="Confirmed" && leaveDutyOn(shift,actual,row.day).length ? shift : undefined;
 }
 function setBooking(d, input, actor, stamp) {
   const l = d.ledger,
@@ -328,7 +338,7 @@ function setBooking(d, input, actor, stamp) {
   for (const row of [...(old?.rows || []), ...requested]) {
     openDay(d,row.day);
     if (row.shift || row.creditShift) {
-      const shift = d.shifts.find(s=>s.id===(row.shift || row.creditShift));
+      const shift = bookingRowShift(d,person,row);
       requireOpenPeriod(shiftLockedPeriod(d,shift) || (row.original && shiftLockedPeriod(d,shift,row.original)));
     }
   }
@@ -445,8 +455,7 @@ function setBooking(d, input, actor, stamp) {
       category: "Care worked",
       minutes: earned,
       ...(intervals ? {intervals,reconciledLeave:true,actualDay:original?.actualDay} : {}),
-      roundedWorkInterval: !!shift && !earned && (intervals ? intervals.length>0 :
-        shift.credit>0 && segments(shift,span).some(p=>!p.absent) && defaults.worked===0),
+      roundedWorkInterval: !!intervals?.length && !earned,
       ...(original?.extraPaid ? {extraPaid:original.extraPaid,extraReason:original.extraReason} : {}),
       weekendShift: qualifies,
       weekend: 0,

@@ -7,14 +7,14 @@ import {
   sicknessTiming, weekLeaveDuties, leaveDutyOn, individualLeaveTiming,
   segments,
   absenceCredit, recordedWorkAfterLeave, absenceOutcome,
-  bookingFor, attendanceBeforeSickness,
+  bookingFor, bookingRowShift, attendanceBeforeSickness,
 } from "./workforce.js";
 import {
   applyDecision,
   reopenedPeriod, payrollOverlap, nextPayrollStart, gapShiftDay, annualPickup,
   floorTraining,
   unknownLearning, attendanceNeedsTimes, conflictingAttendance, withdrawalImpact, shiftStaffingImpact, projectedShift,
-  hasAttended, roleOn,
+  hasAttended, attendanceTitle, roleOn,
   allocationRole, assignedRole, learningActivities, roleNeedsReview, actualGridDay, separateAbsence, gridAbsenceRanges, absenceDuties, datedWholeAbsence, weekAssignments, weeklyDirectory,
   timingUnresolved,
   dayAssignments,
@@ -806,7 +806,7 @@ function lockBanner(period) {
 function bookingLock(booking) {
   for (const row of booking.rows) {
     const period = lockedPeriod(data.ledger,row.day) || shiftLockedPeriod(data,
-      data.shifts.find(s=>s.id===(row.shift || row.creditShift)));
+      bookingRowShift(data,booking.person,row));
     if (period) return period;
   }
 }
@@ -837,17 +837,20 @@ function training() {
       const interval=record.attendedInterval ?? (event.start!=null ? [event.start,event.end] : null);
       const present=hasAttended(record);
       const time=present && interval ? " · "+interval.map(clock).join("–") : "";
-      attendance.push({day,text:person.name+" · "+(present ? "Attended " : "Absent ")+short(day)+time+
+      const title=attendanceTitle(session,record);
+      attendance.push({day,title,text:person.name+" · "+(present ? "Attended " : "Absent ")+short(day)+time+
+        (title!==session.title ? " · "+title : "")+
         (record.review ? " · Review required" : "")});
     }
-    if (booked || attendance.length) sessions.push({session,attendance,day:Math.min(booked ? session.day : Infinity,...attendance.map(a=>a.day))});
+    if (booked || attendance.length) sessions.push({session,attendance,booked,day:Math.min(booked ? session.day : Infinity,...attendance.map(a=>a.day))});
   }
   sessions.sort((a,b)=>a.day-b.day || (a.session.start??0)-(b.session.start??0) || a.session.title.localeCompare(b.session.title));
   return managementHeader("Training","Book training","bookTraining","training",trainingScope,trainingPerson,filter) +
     '<p class="leave-total"><strong>' + countLabel(sessions.length,"session","sessions") +
     '</strong> · ' + scopeTitle(trainingScope) + '</p>' +
-    (sessions.map(({session:s,attendance}) => '<div class="listitem flex"><div><strong>' + esc(s.title) +
-      '</strong><div class="sub">Scheduled ' + short(s.day) + ' · ' + sessionTime(s) + '</div>' +
+    (sessions.map(({session:s,attendance,booked}) => '<div class="listitem flex"><div><strong>' + esc(booked ? s.title : [...new Set(attendance.map(a=>a.title))].join(" / ")) +
+      '</strong><div class="sub">Scheduled ' + short(s.day) + ' · ' + sessionTime(s) +
+      (!booked && attendance.some(a=>a.title!==s.title) ? " · "+esc(s.title) : "") + '</div>' +
       attendance.map(a=>'<div class="sub">'+esc(a.text)+'</div>').join("") + '<small>'  + countLabel(s.people.length,"attendee","attendees") + ' · ' + hours(quarter(s.credit)) +
       ' h per person</small></div>' + command("View session","session",s.id) + '</div>').join("") ||
       "<p>No training matches this selection.</p>") + "</div>";
@@ -1449,6 +1452,7 @@ function dayPanel(d) {
 function rulePanel() {
   if (!closePanel()) return;
   active = "rules";
+  targetDrafts = new Map();
   targetForm();
 }
 async function reloadSavedShift(shift) {
@@ -1482,7 +1486,8 @@ async function save(a) {
   if (drawer.dataset.saving) return;
 
   try {
-    if (!retryShift) validate(data, a);
+    // The server checks the current training capacity on submission and audits a payroll refusal.
+    if (!retryShift) validate(data, a, {checkTrainingCapacity:false});
     const pickup = retryShift ? retryShift.pickup : annualPickup(data,a);
     if (!retryShift && pickup && !confirm(getPerson(a.person).name+" already has annual leave booked. Add this "+
       hours(a.credit)+" h shift and keep the booked leave?")) return;
@@ -1946,7 +1951,10 @@ function weekendSettings(day=week*7+4, edits=new Map()) {
     ()=>({type:"fridayLong",day:readDay("premiumDay"),minutes:enteredMinutes("premiumHours")}));
   retainDatedEdits("premiumDay",edits,weekendSettings);
 }
-function targetForm(day = week * 7, band = "Early", edits = new Map()) {
+let targetDrafts=new Map();
+function targetForm(day = week * 7, band = "Early") {
+  const edits=targetDrafts.get(band)?.edits ?? new Map();
+  targetDrafts.set(band,{day,edits});
   const female = femaleTargetFor(data,day,band);
   const list = roleList(data).filter(
     (r) => !r.archived || female.roles.includes(r.id) || targetFor(data, day, band, r.id) > 0 ||
@@ -1993,7 +2001,7 @@ function targetForm(day = week * 7, band = "Early", edits = new Map()) {
       ),
     }),
   );
-  retainDatedEdits("targetDay",edits,(next,fields)=>targetForm(next,band,fields));
+  retainDatedEdits("targetDay",edits,next=>targetForm(next,band));
 }
 const payLabel = (category) =>
   category === "Care worked" ? "Shift hours worked" : category;
@@ -2274,8 +2282,10 @@ document.addEventListener("change", (ev) => {
     $("#timedFields").hidden = ev.target.value === "direct";
     $("#directField").hidden = ev.target.value === "timed";
   }
-  if (ev.target.id==="targetBand")
-    targetForm(readDay("targetDay"), $("#targetBand").value);
+  if (ev.target.id==="targetBand") {
+    const band=ev.target.value, draft=targetDrafts.get(band);
+    targetForm(draft?.edits.size ? draft.day : readDay("targetDay"),band);
+  }
 
   if (ev.target.id === "payPerson") {
     selectedPerson = ev.target.value;
@@ -2627,7 +2637,8 @@ document.addEventListener("click", async (ev) => {
       rememberDecision(null);
       weekMemo = null;
       if (input.type === "target") {
-        formChanged = false;
+        targetDrafts.delete(input.band);
+        formChanged = [...targetDrafts.values()].some(draft=>draft.edits.size);
         render(true);
         targetForm(input.day,input.band);
         toast("Staffing targets saved");
@@ -3390,7 +3401,7 @@ function leaveForm(id, booking, shift) {
       }
     }
   }
-  const assignmentFor = r => data.shifts.find(s=>s.id===(r.shift || r.creditShift));
+  const assignmentFor = r => bookingRowShift(data,id,r);
   const category = () => booking?.category ?? $("#leaveType").value;
   decisionForm(
     booking ? "Amend "+booking.category.toLowerCase() : "Book leave",
@@ -3432,7 +3443,7 @@ function leaveForm(id, booking, shift) {
         {
           day: r.day,
           shift: alongside ? null : a.id,
-          ...(alongside && a ? {creditShift:a.id} : {}),
+          ...(alongside && (a || r.creditShift) ? {creditShift:a?.id ?? r.creditShift} : {}),
           ...(a && !alongside && r.useDutyTimes ? {useDutyTimes:true} : {}),
           start, end,
           leave,
@@ -3464,7 +3475,8 @@ function leaveForm(id, booking, shift) {
       .map(s=>({day,shift:s.id,useDutyTimes:true,skip:shift && s.id!==shift.id}));
   }
   const weekly = () => booking ? booking.week != null : $("#leaveDateMode").value === "week";
-  let shownWeek;
+  let shownWeek, hoursEdited=false, keepEdited=false;
+  $("#weekHours").oninput=()=>{ hoursEdited=true; };
   function weekFields() {
     const selected = Math.floor(readDay("leaveWeekStart")/7);
     const valid = validWeek(selected);
@@ -3472,8 +3484,8 @@ function leaveForm(id, booking, shift) {
     if (!valid) { $("#weekShiftOptions").hidden=true; return; }
     const contract = contractAt(data,id,selected);
     if (shownWeek !== selected) {
-      $("#weekHours").value = hours(booking?.week === selected ? booking.weekMinutes : contract);
-      $("#keepWeekShifts").checked = booking?.week === selected && booking.keepShifts;
+      if (!hoursEdited) $("#weekHours").value = hours(booking?.week === selected ? booking.weekMinutes : contract);
+      if (!keepEdited) $("#keepWeekShifts").checked = !!booking?.keepShifts;
       shownWeek = selected;
     }
     $("#contractHint").textContent = hours(contract)+" contracted hours this week.";
@@ -3601,7 +3613,7 @@ function leaveForm(id, booking, shift) {
   }
   if (!booking) $("#leaveDateMode").onchange = redraw;
   $("#leaveWeekStart").onchange = weekFields;
-  $("#keepWeekShifts").onchange = weekFields;
+  $("#keepWeekShifts").onchange = ()=>{ keepEdited=true; weekFields(); };
   if (!booking) {
     $("#leaveType").onchange=redraw;
     $("#leaveFrom").onchange = () => {

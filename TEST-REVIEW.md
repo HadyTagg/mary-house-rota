@@ -1,3 +1,19 @@
+# Mary House Rota 1.19.6-test.5
+
+Starting TEST commits were `be5a3c6a78fd3f3d29deed38ba730405db73cffe` on GitHub and `7d64bbe2f980cb8d7bd09992264ea3c5ba0d21c1` in the packaged history.
+
+| Finding | Acceptance check |
+|---|---|
+| MHR-129 | Move between Early and Late before saving. Check the RN and female Early shortages at 0 of 1 for 07:30–14:30, the selected counting role, the independent Late RN target and each draft’s effective date. |
+| MHR-130 | Select the annual leave week first and last. Both bookings retain the Early and pay 17.5 leave plus 7 care. Check the destination contract default, amendment, cancellation and original signed report. |
+| MHR-131 | Reject adding 16:00–18:00 care that would leave 360 minutes for 420 minutes of training. Check allocation, editing, payroll adjustment, atomic week copy and leave cancellation. Permit 16:00–17:00. Match the refused submissions to the affected person and both dates in audit detail and CSV. Check 17 care hours in the first signed period and 1 care plus 7 training in the next. |
+| MHR-132 | Compare a corrected Monday/Tuesday Split with a direct booking and a Sunday-start control. Each pays four care hours. Only the genuine weekend start earns four weekend hours. Check the originating payroll week, original issue, open PDF and both signed versions. |
+| MHR-133 | Compare Payroll departure and planner sickness. Confirm 07:30–07:35 and 07:30–07:33 cover, the precise start of each gap, zero paid care and respectively seven or zero sick hours. A whole-shift sickness control supplies zero minutes of cover. |
+| MHR-134 | Move a referenced shift to another person in another period, publish and sign. Amend the original employee’s annual leave from two hours to three, verify their own lock, unlock and cancel. The other employee’s signed report retains seven care hours and zero leave. |
+| MHR-135 | Retain First Aid on 30 November and record Fire Drill on 7 December. Verify the manager grid, Training list, both issued weeks and one training hour for each employee. MHR-035 continues to check spelling corrections and preservation of the earlier issue. |
+
+Run `npm test`. Run `python test/browser/review25.py --postgres CASE` with `bands`, `weeks`, `capacity`, `restoration`, `premium`, `minutes`, `detached` and `titles`. Substitute the standalone HTML path for `--postgres` to repeat the manager and staff workflows at phone width. Use fictional accounts and disposable records.
+
 # Mary House Rota 1.19.6-test.4
 
 Starting TEST commits were `edfb6e80078fd8a7b53c6c49e5d13e54f0478ce2` on GitHub and `6c6535528b92df1441f01e590d9f44fc68e0abeb` in the complete package.

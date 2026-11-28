@@ -214,12 +214,46 @@ function workConflict(data,shift,other,prefix="") {
     scope:{shifts:[shift.id,other.id]}
   }});
 }
+// A neighbouring signature can rely on training fitting around this person's care.
+function checkProtectedCapacity(data,shift,record,added) {
+  const l=data.ledger;
+  if (!added.length || (!l.closed && !l.periods?.length && !l.reservedLocks?.length)) return;
+  const days=new Set();
+  for (const [s,e] of added)
+    for (let day=Math.floor(s/1440);day<Math.ceil(e/1440);day++) days.add(day);
+  const separateAttendance=data.sessions.some(session=>{
+    const entry=l.attendance[session.id+"-"+shift.person];
+    if (!hasAttended(entry) || entry.attendedInterval) return false;
+    const event=attendanceEvent(session,entry);
+    return event.context==="separate" && event.start==null && days.has(entry.day ?? event.day);
+  });
+  if (!separateAttendance) return;
+  const projected={...data,shifts:[...data.shifts.filter(s=>s.id!==shift.id),shift],
+    ledger:{...l,actuals:l.actuals.filter(a=>a.id!==shift.id).concat(record ? [record] : [])}};
+  for (const day of days) for (const conflict of conflictingAttendance(projected,{day,personId:shift.person})) {
+    if (conflict.availableOutsideCare==null) continue;
+    const affected=[...new Set([day,...conflict.dutyDays])].sort((a,b)=>a-b);
+    const period=affected.map(d=>lockedPeriod(l,d)).find(Boolean);
+    if (!period) continue;
+    const message="Payroll is locked for "+dateLabel((period.start ?? 0)*7)+" – "+dateLabel(period.weeks*7-1)+
+      ". "+conflict.person+" · "+conflict.title+" · "+dateLabel(day)+". "+conflict.reason+
+      " Review the working or training times, or unlock the affected handover.";
+    throw Object.assign(Error(message),{conflictExplanation:"Payroll locked",conflictScope:{
+      record:shift.id ?? conflict.session,people:[shift.person],names:[conflict.person],
+      first:affected[0],last:affected.at(-1),spans:affected.map(d=>[d,d]),
+      scope:{session:conflict.session,...(shift.id ? {shifts:[shift.id]} : {})}
+    }});
+  }
+}
+function addedWork(work,prior) {
+  for (const [s,e] of prior) work=subtractInterval(work,s,e);
+  return work;
+}
 // Validate only newly restored time so a manager can reduce an older conflict.
 export function checkRestoredWork(data,shift,proposed,previous) {
-  let added=coverRanges(shift,proposed);
-  for (const [lo,hi] of coverRanges(shift,previous))
-    added=added.flatMap(([start,end])=>[[start,Math.min(end,lo)],[Math.max(start,hi),end]].filter(([s,e])=>s<e));
+  const added=addedWork(coverRanges(shift,proposed),coverRanges(shift,previous));
   if (!added.length) return;
+  checkProtectedCapacity(data,shift,proposed,added);
   checkTimeOff(data,shift,added,confirmedDuties(data,shift,proposed)[0][0]);
   const clash=conflictingShift(data,shift,added,true);
   if (clash) throw workConflict(data,shift,clash,"Restoring work would overlap another booking. ");
@@ -495,6 +529,16 @@ export function alignLeaveAttendance(ledger,shifts) {
     record.weekend=premiumMinutes({ledger},shift,record);
     changed++;
   }
+  for (const rec of ledger.actuals) {
+    if (rec.category!=="Care worked" || rec.minutes!==0 || rec.intervals || rec.review ||
+        rec.absence?.category!=="Sick leave" || !rec.absence.span) continue;
+    const shift=shifts.find(s=>s.id===rec.id);
+    if (!shift || shiftLockedPeriod({ledger},shift)) continue;
+    const work=segments(shift,rec.absence.span).filter(p=>!p.absent).map(p=>[p.s,p.e]);
+    if (!work.length || quarter(work.reduce((sum,[s,e])=>sum+e-s,0))!==0) continue;
+    Object.assign(rec,{intervals:work,reconciledLeave:true,roundedWorkInterval:true});
+    changed++;
+  }
   if(changed) ledger.rev++;
   return changed;
 }
@@ -740,7 +784,7 @@ export function checkPickup(data,a,confirmation) {
   if (annualPickup(data,a) !== (confirmation ?? null))
     throw Object.assign(Error("The annual leave on this date needs review. Refresh and confirm the shift with its leave hours."),{code:"STALE"});
 }
-export function validate(data, a) {
+export function validate(data, a, {checkTrainingCapacity=true}={}) {
   const p = data.people.find((p) => p.id === a.person);
   if (
     !p?.eligible ||
@@ -834,6 +878,9 @@ export function validate(data, a) {
       )
     )
       throw Error("This person already has a shift during that interval.");
+    const priorWork=prior?.person===a.person && prior.status==="Confirmed" ? coverRanges(prior,recorded) : [];
+    const nextRecord=recorded && planTimingChanged(a,prior) ? {...recorded,review:true} : recorded;
+    if (checkTrainingCapacity) checkProtectedCapacity(data,a,nextRecord,addedWork(coverRanges(a,nextRecord),priorWork));
     const activities=learningActivities(data);
     if (
       rs.some(slot=>learningConflict(activities,a.person,slot,null,true))
@@ -927,10 +974,10 @@ function dutyPremiumWindow(data,start,end) {
 }
 function premiumWindows(data,shift,record) {
   if (shift.kind==="Split" || shift.kind==="Custom") {
-    // Weekend-start Split assignments already carry their premium through the overnight duty.
-    const weekday=((shift.day%7)+7)%7;
-    if (shift.kind==="Split" && (weekday===5 || weekday===6)) return null;
-    return confirmedDuties(data,shift,record).map(([lo,hi])=>dutyPremiumWindow(data,lo,hi)).filter(Boolean);
+    const duties=confirmedDuties(data,shift,record);
+    const day=Math.floor(duties[0][0]/1440), weekday=((day%7)+7)%7;
+    if (shift.kind==="Split" && (weekday===5 || weekday===6)) return duties;
+    return duties.map(([lo,hi])=>dutyPremiumWindow(data,lo,hi)).filter(Boolean);
   }
   const window=premiumInterval(data,shift);
   return window ? [window] : null;
@@ -1581,6 +1628,9 @@ export function applyDecision(data, input, actor, stamp) {
           entry.history?.find((h) => h.recordedDay === entry.day)?.session ??
             prior,
         );
+        // Carry any spelling correction made before this occurrence was rescheduled.
+        if (sameCourseTiming(prior,entry.event) && entry.event.title!==prior.title)
+          entry.event={...entry.event,title:prior.title};
         entry.day ??= prior.day;
         entry.review = true;
         (entry.history ??= []).push({
@@ -1669,7 +1719,7 @@ export function applyDecision(data, input, actor, stamp) {
       day: shift.day,
       minutes: pay.worked,
       beforeDeparture:original,
-      ...(pay.intervals ? {intervals:pay.intervals,reconciledLeave:true,actualDay:original.actualDay} : {}),
+      ...(pay.intervals ? {intervals:pay.intervals,reconciledLeave:true,actualDay:original?.actualDay} : {}),
       ...(old?.extraPaid != null ? {extraPaid:old.extraPaid,extraReason:old.extraReason} : {}),
       roundedWorkInterval: pay.intervals?.length>0 && !pay.worked,
       category: "Care worked",
@@ -1751,6 +1801,11 @@ export function applyDecision(data, input, actor, stamp) {
     if (source && input.category==="Care worked" && (input.minutes || intervals) &&
         (intervals ?? ranges(source)).some(slot=>learningConflict(learningActivities(data),source.person,slot,null,true)))
       throw Error("Actual care overlaps separate training. Reconcile the working times first.");
+    if (source && input.category==="Care worked") {
+      const next={id:source.id,category:input.category,intervals,minutes:quarter(input.minutes),
+        roundedWorkInterval:!!intervals && actualDuration>0 && quarter(actualDuration)===0};
+      checkProtectedCapacity(data,source,next,addedWork(coverRanges(source,next),coverRanges(source,fresh ? null : a)));
+    }
     // Capture before clearing attendance, also when amending an existing absence.
     let duties;
     if (source && input.category!=="Care worked") {
@@ -2123,14 +2178,13 @@ export function allocationRole(data,shift,prior) {
   if (prior?.person===shift.person && prior.day===shift.day) return assignedRole(data,prior);
   return roleOn(data,data.people.find(p=>p.id===shift.person),shift.day);
 }
+function planTimingChanged(a,prior) {
+  return prior && (prior.kind!==a.kind || prior.credit!==a.credit ||
+    JSON.stringify(prior.parts)!==JSON.stringify(a.parts));
+}
 export function saveMetadata(d, a, prior, input, actor) {
   (d.ledger.shiftRoles ??= {})[a.id]=allocationRole(d,a,prior);
-  if (
-    prior &&
-    (prior.kind !== a.kind ||
-      prior.credit !== a.credit ||
-      JSON.stringify(prior.parts) !== JSON.stringify(a.parts))
-  ) {
+  if (planTimingChanged(a,prior)) {
     const actual = d.ledger.actuals.find((x) => x.id === a.id);
     if (actual) actual.review = true;
   }
@@ -2153,6 +2207,14 @@ export function unknownLearning(data, event, id) {
   );
 }
 // Operational views and publication share the same per-person activity.
+function sameCourseTiming(a,b) {
+  return a.day===b.day && a.start===b.start && a.end===b.end && a.credit===b.credit && a.context===b.context;
+}
+export function attendanceTitle(session,record) {
+  const event=attendanceEvent(session,record);
+  return sameCourseTiming(session,event) && (record?.day ?? event.day)===session.day ?
+    session.title : event.title ?? session.title;
+}
 export function learningActivities(data) {
   const activities=[];
   for (const session of data.sessions) {
@@ -2160,14 +2222,14 @@ export function learningActivities(data) {
       const entry=data.ledger.attendance[session.id+"-"+person.id];
       const booked=session.people.includes(person.id);
       const add=(event,interval,credit,status)=>{
-        activities.push({id:session.id, day:event.day, title:session.title, context:event.context,
+        activities.push({id:session.id, day:event.day, title:event.title, context:event.context,
           start:interval?.[0] ?? event.start, end:interval?.[1] ?? event.end,
           credit, people:[person.id], status});
       };
       if (booked && (!entry || entry.review)) add(session,null,session.credit,"Booked");
       if (!hasAttended(entry)) continue;
-      const event=entry.event ?? session;
-      add({...event,day:entry.day ?? event.day},entry.attendedInterval,entry.attended,"Attended");
+      const event=attendanceEvent(session,entry);
+      add({...event,title:attendanceTitle(session,entry),day:entry.day ?? event.day},entry.attendedInterval,entry.attended,"Attended");
     }
   }
   return activities;
@@ -2251,7 +2313,7 @@ export function conflictingAttendance(data,{start=-Infinity,end=Infinity,session
         for (const interval of separateCare) free=subtractInterval(free,...interval);
         const outsideCare=free.reduce((total,[lo,hi])=>total+hi-lo,0);
         if (separateAttended>outsideCare) {
-          conflicts.push({...entry,dutyDays:[...new Set([...careDays,...reservations.map(r=>r.originDay)])],reason:"Separate training: "+separateAttended+" minutes attended, "+
+          conflicts.push({...entry,availableOutsideCare:outsideCare,dutyDays:[...new Set([...careDays,...reservations.map(r=>r.originDay)])],reason:"Separate training: "+separateAttended+" minutes attended, "+
             outsideCare+" minutes available outside confirmed care and other reservations. Enter the actual attended times or correct the attendance before signing payroll."});
           continue;
         }

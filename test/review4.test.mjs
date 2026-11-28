@@ -97,7 +97,7 @@ test("MHR-034 an edit receipt binds the assignment, revision, actor and payload"
   assert.throws(()=>existingOperation(d.ledger,input,"another.manager"),/different booking/);
 });
 
-test("MHR-035 issued training titles freeze while retained original-date attendance follows the current title",()=>{
+test("MHR-035 issued training titles freeze and spelling corrections follow the attended occurrence",()=>{
   const d=fixture(),opts={mode:"timed",start:540,end:600,context:"separate"};
   const id=session(d,0,opts);attend(d,id,"full",{paid:90,reason:"Fictional allowance"});
   const issue=()=>decide(d,"publish",{week:0,reason:"Fictional issue"});
@@ -107,8 +107,8 @@ test("MHR-035 issued training titles freeze while retained original-date attenda
   session(d,2,{...opts,id,title:"Moved workshop"});
   attend(d,id,"full",{keepDate:true,paid:90,reason:"Fictional allowance"});
   const a=learningActivities(d)[0],record=d.ledger.attendance[id+"-"+pid];
-  assert.deepEqual([a.title,a.day,a.context,a.start,a.end],["Moved workshop",0,"separate",540,600]);
-  assert.deepEqual([record.event.title,record.day,record.paid,record.history.length],["Example workshop",0,90,1]);
+  assert.deepEqual([a.title,a.day,a.context,a.start,a.end],["Corrected workshop",0,"separate",540,600]);
+  assert.deepEqual([record.event.title,record.day,record.paid,record.history.length],["Corrected workshop",0,90,1]);
   issue();assert.deepEqual(d.ledger.publications[0],first);assert.equal(first.sessions[0].title,"Example workshop");
 });
 
