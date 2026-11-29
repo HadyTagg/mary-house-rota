@@ -1,3 +1,4 @@
+import {weekFromQuery, dayFromDateInput, isoDay, dayOfMinute, lastDutyDay, dutyDates, weekOfDay, minuteOfDay, wholeMinutesFromHours} from "./rota-time.js";
 import {installStaffPickers} from "./staff-picker.js";
 import {
   roleList, roleTitle, isArchived,
@@ -21,13 +22,13 @@ import {
   payrollPeriods,
   payrollIssues,
   periodReport, plannerWeekHours, trainingToReconcile,
-  coverRanges, dutyPlacement, workInCell, dutyTime, absentRanges,
+  clipIntervals, coverRanges, dutyPlacement, workInCell, dutyTime, absentRanges,
   trainingRelease,
   overlaps,
   projectActualAttendance, attendanceLock,
   workedEntries,
   shiftCredit, intervalMinutes, clockMinutes, shiftTemplates, payrollLocked, lockedPeriod, shiftLockedPeriod, validWeek,
-  handoverColumns, handoverRow, trainingFinish, trainingLockedPeriods, trainingBookingLock, canRecordAttendance, hasRoleTarget,
+  sumReportColumns, sessionContext, handoverColumns, handoverRow, trainingFinish, trainingLockedPeriods, trainingBookingLock, canRecordAttendance, hasRoleTarget,
   leaveTypes,
   ranges,
   roles,
@@ -398,7 +399,7 @@ function render(keep = false) {
 }
 let weekTraining = [];
 function absenceChip(shift,record,span) {
-  return '<button class="chip leave-chip" data-edit="'+esc(shift.id)+'" data-dutyday="'+Math.floor(span[0]/1440)+'"><span class="shiftline">'+
+  return '<button class="chip leave-chip" data-edit="'+esc(shift.id)+'" data-dutyday="'+dayOfMinute(span[0])+'"><span class="shiftline">'+
     esc(record.absence?.category ?? record.category)+'</span><span class="time">'+dutyTime(span)+'</span></button>';
 }
 function shiftChip(a, gaps, civilDay, outcome, placement) {
@@ -408,13 +409,13 @@ function shiftChip(a, gaps, civilDay, outcome, placement) {
   const {whole:bookedOff,separate:absence,splitDays:dutyDays,day:workDay,work}=placement;
   if (bookedOff && civilDay!=null) {
     const dayStart=civilDay*1440, dayEnd=dayStart+1440;
-    const pieces=bookedOff.filter(([s,e])=>s<dayEnd && e>dayStart);
-    if (pieces.length) return pieces.map(([s,e])=>absenceChip(a,outcome,[Math.max(s,dayStart),Math.min(e,dayEnd)])).join("");
+    const pieces=clipIntervals(bookedOff,[dayStart,dayEnd]);
+    if (pieces.length) return pieces.map(piece=>absenceChip(a,outcome,piece)).join("");
     // Day view can still open the original plan when the duty moved elsewhere.
     return '<button class="chip" data-edit="'+esc(a.id)+'"><span class="shiftline">Planned '+esc(a.kind)+'</span>'+
-      '<span class="time">Duty on '+esc(short(Math.floor(bookedOff[0][0]/1440)))+'</span></button>';
+      '<span class="time">Duty on '+esc(short(dayOfMinute(bookedOff[0][0])))+'</span></button>';
   }
-  if (absence && !dutyDays && civilDay===Math.floor(absence[0]/1440)) return absenceChip(a,outcome,absence);
+  if (absence && !dutyDays && civilDay===dayOfMinute(absence[0])) return absenceChip(a,outcome,absence);
   const category = outcome?.absence?.category ?? outcome?.category;
   const leaveStyle = leaveStyles[category];
   const away = leaveStyle && !timingUnresolved(a,outcome) && !work.length;
@@ -523,7 +524,7 @@ function content() {
   const g = gaps().filter(x => gridDay(x)>=first && gridDay(x)<week*7+7),
     days = Array.from({ length: 7 }, (_, i) => week * 7 + i),
     sh = weekAssignments(data,week),
-    sess = learningActivities(data).filter(s=>Math.floor(s.day/7)===week);
+    sess = learningActivities(data).filter(s=>weekOfDay(s.day)===week);
   const weekAttendance = new Map(data.ledger.actuals.map(r=>[r.id,r]));
   const placements=new Map(sh.map(s=>[s.id,dutyPlacement(s,weekAttendance.get(s.id))]));
   const shiftCells=new Map(sh.map(shift=>{
@@ -647,7 +648,7 @@ function content() {
         for (const shift of personShifts) {
           const record=weekAttendance.get(shift.id);
           for (const span of placements.get(shift.id).absences)
-            if (Math.floor(span[0]/1440)===d) entries.push(absenceChip(shift,record,span));
+            if (dayOfMinute(span[0])===d) entries.push(absenceChip(shift,record,span));
         }
         for (const b of data.ledger.bookings || [])
           for (const r of b.rows)
@@ -783,7 +784,7 @@ function chosenPeriod() {
 }
 function inScope(day,scope) {
   if (scope === "all") return true;
-  if (scope === "week") return Math.floor(day/7) === week;
+  if (scope === "week") return weekOfDay(day) === week;
   const [start,end] = chosenPeriod();
   return day >= start*7 && day < end*7;
 }
@@ -1105,7 +1106,7 @@ function impact() {
     ? "Credited hours · " + hours(a.credit) + " h" : "Enter start and finish times.";
   try {
     validate(data,{...a,status:"Confirmed"});
-    if (a.kind==="Split") $("#creditHint").textContent+=" · Second interval starts "+long(Math.floor(ranges(a)[1][0]/1440));
+    if (a.kind==="Split") $("#creditHint").textContent+=" · Second interval starts "+long(dayOfMinute(ranges(a)[1][0]));
   } catch (e) {
     box.innerHTML =
       '<div class="impact warn"><div class="impact-title">' +
@@ -1416,7 +1417,7 @@ function attendanceForm(session,person,record) {
     select("Attendance","attMode",choices,initial)+'<div class="pair" id="attTimes">'+
     field("Attendance start","attStart","","time")+field("Attendance finish","attEnd","","time")+'</div>'+
     '<p class="sub" id="attHint" aria-live="polite"></p>'+
-    numHours("Paid hours override (optional)","override",record && record.paid!==record.attended ? hours(record.paid) : "")+
+    numHours("Paid hours override (optional)","override",record && saved.paidMinutes!==quarter(saved.minutes) ? hours(saved.paidMinutes) : "")+
     field("Override reason","paidReason",record?.reason||"")+
     '<p id="attendanceSummary" aria-live="polite"></p>',() => {
       const input=draftAttendance();
@@ -1487,7 +1488,7 @@ async function reloadSavedShift(shift) {
   } catch {
     closePanel(true);
     tab = "rota";
-    week = Math.floor(shift.day / 7);
+    week = weekOfDay(shift.day);
     weekMemo = null;
     panel(
       "Shift saved",
@@ -1550,7 +1551,7 @@ async function save(a) {
     if (role && role !== savedRole) role = "";
     if (!matchesStaff(member, query)) query = "";
     collapsed.delete(savedRole);
-    week = Math.floor(a.day / 7);
+    week = weekOfDay(a.day);
     render(true);
     toast(member.name+" · "+a.kind+" · "+short(a.day)+" saved"+(receipt.rev ? " · Revision "+receipt.rev : ""));
   } catch (e) {
@@ -1734,7 +1735,7 @@ document.addEventListener("change", (ev) => {
     return;
   }
   if (ev.target.id === "jumpWeek" && ev.target.value && closePanel()) {
-    week = Math.floor(readDay("jumpWeek")/7); weekMemo = null; render(); return;
+    week = weekOfDay(readDay("jumpWeek")); weekMemo = null; render(); return;
   }
   if (ev.target.id === "role") {
     role = ev.target.value;
@@ -1785,9 +1786,7 @@ async function start() {
     const routeWeek = new URLSearchParams(
       window.MaryAccess.sim ? window.MARY_SIM.search() : location.search,
     ).get("week");
-    week = /^-?\d+$/.test(routeWeek) && validWeek(Number(routeWeek))
-      ? Number(routeWeek)
-      : window.MaryAccess.currentWeek();
+    week = weekFromQuery(routeWeek);
     try {
       const view = JSON.parse(sessionStorage.getItem("mh-grid-rowan-rota-v3"));
       if (
@@ -1855,7 +1854,7 @@ async function showRecoveredDecision() {
 const numHours = (label, id, n) =>
   field(label, id, n, "number", 'min="0" step="any"');
 const enteredMinutes = (id) =>
-  $("#" + id).value === "" ? NaN : quarter(Number($("#" + id).value) * 60);
+  $("#" + id).value === "" ? NaN : quarter(wholeMinutesFromHours($("#" + id).valueAsNumber));
 function showDecisionLock(period) {
   const error = $("#decisionError");
   const button = drawer.querySelector('[data-action="commitDecision"]');
@@ -2212,9 +2211,7 @@ function payrollView({periods,start,end,locked,openVersion,record}) {
               esc(p.payRef || p.id + " · missing payroll reference") + '</button>',handoverRow(p.total))
       ).join("") + '</tbody><tfoot>' +
     row(selectedPerson ? "Period total" : "All staff total",
-    Object.fromEntries(
-        cols.map((k) => [k, rows.reduce((n, p) => n + handoverRow(p.total)[k], 0)]),
-      ),
+    sumReportColumns(rows.map(p => handoverRow(p.total)), cols),
     ) +
     "</tfoot></table></div>" +
     (selectedPerson && rows[0] ? '<details class="threshold"><summary>Weekly overtime calculation</summary>' +
@@ -2340,7 +2337,7 @@ document.addEventListener("click", async (ev) => {
   if(cmd==="copyWeek"){
     decisionForm("Copy allocated shifts",weekTitle(),dateField("Destination week","copyTo",(week+1)*7)+
       "<p>Copy the planned shifts for the entire team. Leave, sickness and training are entered separately.</p>",
-      ()=>({type:"copyWeek",week,to:Math.floor(readDay("copyTo")/7)}));
+      ()=>({type:"copyWeek",week,to:weekOfDay(readDay("copyTo"))}));
     return;
   }
   if (cmd === "editPeriod") {
@@ -2370,7 +2367,7 @@ document.addEventListener("click", async (ev) => {
       "<p>"+short(session.day)+" · "+sessionTime(session)+" · "+countLabel(session.people.length,"booking","bookings")+
       "</p><p>Remove this session from Training and the working rota. This removes "+
       countLabel(outcomes.length,"attendance record","attendance records")+" and "+
-      hours(outcomes.reduce((sum,a)=>sum+a.paid,0))+" h of training credit. Cover and payroll will be recalculated.</p>",
+      hours(outcomes.reduce((sum,a)=>sum+attendanceFacts(session,a).paidMinutes,0))+" h of training credit. Cover and payroll will be recalculated.</p>",
       () => ({type:"deleteTraining",id:session.id}));
     const confirmButton=drawer.querySelector('[data-action="commitDecision"]');
     confirmButton.textContent="Delete session";
@@ -2470,7 +2467,7 @@ document.addEventListener("click", async (ev) => {
         unpaid: 0,
         credit: existing && originalMode === "direct" && $("#trMode").value === "direct" &&
           $("#trHrs").valueAsNumber === hours(existing.credit)
-          ? existing.credit : Math.round($("#trHrs").valueAsNumber * 60),
+          ? existing.credit : wholeMinutesFromHours($("#trHrs").valueAsNumber),
       }),
     );
     $("#attendeeSearch").oninput = event => {
@@ -2488,7 +2485,7 @@ document.addEventListener("click", async (ev) => {
     $("#trMode").dispatchEvent(new Event("change", { bubbles: true }));
     watchBookingLock(()=>{
       const event=pendingDecision();
-      return trainingBookingLock(data,{...event,context:existing?.context ?? "auto",start:event.mode==="direct"?null:event.start}) ||
+      return trainingBookingLock(data,{...event,context:sessionContext(event,existing),start:event.mode==="direct"?null:event.start}) ||
         (existing && trainingBookingLock(data,existing));
     });
   }
@@ -2569,10 +2566,10 @@ document.addEventListener("click", async (ev) => {
           : numHours("Hours", "actualHours", hours(a.minutes))) +
         (source && ranges(source).at(-1)[1] >= (source.day+1)*1440 ? select(split ? "First interval starts on" : "Actual start date","actualDay",
           [["","Choose the date when work started"],...[a.day,a.day+1].map(d=>[String(d),long(d)])],
-          displayedParts.length ? String(Math.floor(displayedParts[0][0]/1440)-(secondOnly ? a.singleSecondOffset : 0)) : "") : "") +
+          displayedParts.length ? String(dayOfMinute(displayedParts[0][0])-(secondOnly ? a.singleSecondOffset : 0)) : "") : "") +
         (source ? actualPair(0,"actStart","actEnd") : "") +
         (split ? actualPair(1,"actStart2","actEnd2") + splitDateChoice("actualSecondDay",secondOnly ? a.singleSecondOffset : displayedParts.length===2 ?
-          Math.floor(displayedParts[1][0]/1440)-Math.floor(displayedParts[0][0]/1440) : "") + '<p class="sub">If only one interval was worked, leave the other pair empty.</p>' : "") +
+          dayOfMinute(displayedParts[1][0])-dayOfMinute(displayedParts[0][0]) : "") + '<p class="sub">If only one interval was worked, leave the other pair empty.</p>' : "") +
         numHours(
           "Exceptional paid hours (separate from work)",
           "extraPaid",
@@ -2625,7 +2622,7 @@ document.addEventListener("click", async (ev) => {
           proposedAttendance=projectActualAttendance(data,source,previous,readDraft());
           const worked=coverRanges(source,proposedAttendance);
           $("#actualDates").textContent=worked.length ? "Worked "+worked.map(interval=>
-            short(Math.floor(interval[0]/1440))+" "+dutyTime(interval)).join(" / ") : "No worked interval.";
+            short(dayOfMinute(interval[0]))+" "+dutyTime(interval)).join(" / ") : "No worked interval.";
           $("#actualHours").value=hours(proposedAttendance.minutes);
           $("#actualPremium").textContent=hours(proposedAttendance.weekend)+" weekend hours before training deductions.";
         } catch (error) {
@@ -2720,25 +2717,19 @@ document.addEventListener("click", async (ev) => {
     } finally { delete drawer.dataset.saving; }
   }
 });
-function useDutyTimess(duties) {
-  const dates=new Set();
-  for (const [start,end] of duties)
-    for (let day=Math.floor(start/1440);day*1440<end;day++) dates.add(day);
-  return [...dates].sort((a,b)=>a-b);
-}
 function openDeparture(id) {
   const shift = data.shifts.find((s) => s.id === id);
   const actual = data.ledger.actuals.find((a) => a.id === id);
   const before = actual?.absence;
   const original=actual && Object.hasOwn(actual,"beforeDeparture") ? attendanceBeforeSickness(shift,actual) : actual;
   const planned=ranges(shift), worked=original?.intervals ?? planned;
-  const dates=useDutyTimess([...planned,...worked]);
-  const shifted=worked.length && (Math.floor(worked[0][0]/1440)!==shift.day ||
-    Math.floor((worked.at(-1)[1]-1)/1440)!==Math.floor((planned.at(-1)[1]-1)/1440));
-  const defaultDay=before ? before.absenceDay ?? "" : shifted ? Math.floor((worked.at(-1)[1]-1)/1440) : "";
-  const [start,end]=defaultDay==="" || !worked.length ? shift.parts.at(-1) : worked.at(-1).map(t=>((t%1440)+1440)%1440);
+  const dates=[...dutyDates([...planned,...worked])].sort((a,b)=>a-b);
+  const shifted=worked.length && (dayOfMinute(worked[0][0])!==shift.day ||
+    lastDutyDay(worked.at(-1)[1])!==lastDutyDay(planned.at(-1)[1]));
+  const defaultDay=before ? before.absenceDay ?? "" : shifted ? lastDutyDay(worked.at(-1)[1]) : "";
+  const [start,end]=defaultDay==="" || !worked.length ? shift.parts.at(-1) : worked.at(-1).map(minuteOfDay);
   const initial = before
-    ? ((before.cutoff % 1440) + 1440) % 1440
+    ? minuteOfDay(before.cutoff)
     : (start + Math.floor(clockMinutes(start,end) / 2)) % 1440;
   function collect() {
     return {
@@ -2851,9 +2842,8 @@ function sessionTime(s) {
     ? bookedTrainingDuration(s) + " · direct entry"
     : clock(s.start) + "–" + clock(s.end);
 }
-function isoDay(day) { return dateAt(day).toISOString().slice(0,10); }
 function dateField(label,id,day) { return field(label,id,isoDay(day),"date","required"); }
-function readDay(id) { return ($("#"+id).valueAsNumber - dateAt(0).getTime())/86400000; }
+function readDay(id) { return dayFromDateInput($("#"+id).valueAsNumber); }
 const command = (text, attr, id) =>
   '<button class="btn" data-' +
   attr +
@@ -2998,7 +2988,7 @@ function contractForm(id, day=week*7, edits=new Map()) {
         "once",
       ) +
       dateField("Week containing date", "contractWeek", day) +
-      field("Weekly hours", "patternHours", hours(contractAt(data, id, Math.floor(day/7)))) +
+      field("Weekly hours", "patternHours", hours(contractAt(data, id, weekOfDay(day)))) +
       '<p class="sub" id="contractHelp">This change applies to the selected week only.</p>',
     () => {
       const raw = $("#patternHours")
@@ -3009,16 +2999,16 @@ function contractForm(id, day=week*7, edits=new Map()) {
       return {
         type: "contract",
         person: id,
-        week: Math.floor(readDay("contractWeek")/7),
+        week: weekOfDay(readDay("contractWeek")),
         once: $("#contractMode").value === "once",
-        pattern: raw.map((t) => Math.round(Number(t) * 60)),
+        pattern: raw.map((t) => wholeMinutesFromHours(Number(t))),
       };
     },
   );
   retainDatedEdits("contractWeek",edits,(next,fields)=>contractForm(id,next,fields));
   $("#contractMode").onchange = () => {
     const once=$("#contractMode").value==="once";
-    const selectedWeek=Math.floor(day/7);
+    const selectedWeek=weekOfDay(day);
     if (!edits.has("patternHours"))
       $("#patternHours").value=once ? hours(contractAt(data,id,selectedWeek)) :
         contractPatternAt(data,id,selectedWeek).map(hours).join(", ");
@@ -3146,12 +3136,12 @@ function outcomeLines(a, record) {
     return '<span class="segment away">Attendance times unresolved · no confirmed cover</span>';
   else if (record.assumed) return "";
   else if (record.intervals) {
-    const dated=record.intervals.some(([lo])=>Math.floor(lo/1440)!==a.day);
+    const dated=record.intervals.some(([lo])=>dayOfMinute(lo)!==a.day);
     return record.intervals
       .map(
         ([s, e]) =>
           '<span class="segment at-work">Worked ' +
-          (dated ? short(Math.floor(s/1440))+" " : "") +
+          (dated ? short(dayOfMinute(s))+" " : "") +
           clock(s) +
           "–" +
           clock(e) +
@@ -3183,7 +3173,7 @@ function outcomeLines(a, record) {
         clock(part.s) +
         "–" +
         clock(part.e) +
-        (Math.floor(part.s/1440)!==a.day ? " · "+short(Math.floor(part.s/1440)) : "") +
+        (dayOfMinute(part.s)!==a.day ? " · "+short(dayOfMinute(part.s)) : "") +
         "</span>",
     )
     .join("");
@@ -3230,7 +3220,7 @@ function sicknessForm(a, b, initialMode = "left") {
   };
   const prior=b ? b.rows[0].original : legacy && Object.hasOwn(original,"beforeDeparture") ? attendanceBeforeSickness(a,original) : original;
   const duties=ranges(a).concat(prior?.intervals || []);
-  const dates=useDutyTimess(duties);
+  const dates=[...dutyDates(duties)].sort((a,b)=>a-b);
   const chosen=existing?.absenceDay ?? (!existing && dates.includes(editorDutyDay) && editorDutyDay!==a.day ? editorDutyDay : "");
   const selectedDay=()=>$("#sickDate").value!=="" && $("#sickMode").value!=="whole" ? Number($("#sickDate").value) : null;
   const record = () => {
@@ -3312,7 +3302,7 @@ function sicknessForm(a, b, initialMode = "left") {
       const {span,basis}=sicknessTiming(a,prior,...bounded(),selectedDay(),mode==="left");
       const pay=absenceOutcome(a,span,prior,mode==="left",mode==="whole",basis);
       $("#sickPreview").innerHTML = "<strong>"+hours(pay.worked)+" h worked · "+hours(pay.leave)+" h sick</strong>" +
-        (mode!=="whole" ? "<p>Absence starts "+long(Math.floor(span[0]/1440))+" at "+clock(span[0])+".</p>" : "") +
+        (mode!=="whole" ? "<p>Absence starts "+long(dayOfMinute(span[0]))+" at "+clock(span[0])+".</p>" : "") +
         (mode==="whole" && original?.intervals?.length ? "<p>Replaces recorded work "+original.intervals.map(r=>r.map(clock).join("–")).join(" / ")+" with zero care and zero floor cover.</p>" : "")+
         outcomeLines(a,{minutes:pay.worked,intervals:pay.intervals,reconciledLeave:!!pay.intervals,roundedWorkInterval:!!pay.intervals?.length && !pay.worked,absence:{span,duties:pay.duties,category:"Sick leave"}})+creditNote(original);
 
@@ -3360,7 +3350,7 @@ function leaveWindow() {
     if (!leaveTypes.includes(category) || category==="Sick leave") continue;
     const leave = a.absence?.minutes ?? a.minutes;
     const start=absenceDuties(null,a)?.[0]?.[0] ?? a.absence?.span?.[0];
-    const day=start==null ? a.day : Math.floor(start/1440);
+    const day=start==null ? a.day : dayOfMinute(start);
     if (isInView(day))
       entries.push({
         name: getPerson(a.person).name, category,
@@ -3488,7 +3478,7 @@ function leaveForm(id, booking, shift) {
       ? dateField("Add another date", "extraLeaveDay", initial) + '<button class="btn" id="appendLeaveDay">Add date</button>'
       : '<div class="pair">' + dateField("From", "leaveFrom", initial) + dateField("Through", "leaveTo", initial) + '</div>') +
     '</div><div id="leaveWeekRange">'+
-      dateField("Week containing", "leaveWeekStart", Math.floor(initial/7)*7) +
+      dateField("Week containing", "leaveWeekStart", weekOfDay(initial)*7) +
       '<p class="week-leave-range" id="leaveWeekSummary"></p>' +
       field("Leave hours for the week","weekHours","","number",'min="0" max="168" step="0.25"') +
       '<p class="sub" id="contractHint"></p><div id="weekShiftOptions" hidden>'+
@@ -3496,7 +3486,7 @@ function leaveForm(id, booking, shift) {
       '<div id="leaveRows"></div>' +
       (booking ? command("Cancel booking","cancelbooking",booking.id) : ""),
     () => weekly()
-      ? {type:"booking",id:booking?.id,person:id,category:category(),week:Math.floor(readDay("leaveWeekStart")/7),
+      ? {type:"booking",id:booking?.id,person:id,category:category(),week:weekOfDay(readDay("leaveWeekStart")),
          weekMinutes:enteredMinutes("weekHours"),keepShifts:category()==="Annual leave" && $("#keepWeekShifts").checked}
       : {type:"booking",id:booking?.id,person:id,category:category(),rows:collect()},
   );
@@ -3554,7 +3544,7 @@ function leaveForm(id, booking, shift) {
   let shownWeek, hoursEdited=false, keepEdited=false;
   $("#weekHours").oninput=()=>{ hoursEdited=true; };
   function weekFields() {
-    const selected = Math.floor(readDay("leaveWeekStart")/7);
+    const selected = weekOfDay(readDay("leaveWeekStart"));
     const valid = validWeek(selected);
     $("#leaveWeekSummary").textContent = valid ? long(selected*7)+" – "+long(selected*7+6) : "Select a date in the week.";
     if (!valid) { $("#weekShiftOptions").hidden=true; return; }
@@ -3664,7 +3654,7 @@ function leaveForm(id, booking, shift) {
             (remaining.map(([lo,hi])=>clock(lo)+"–"+clock(hi)).join(", ") || "none")+
             " · "+hours(pay.leave)+" h leave." : "Leave replaces work for the selected times.";
           const firstOff=pay.duties[0];
-          const leaveDay=firstOff && Math.floor(firstOff[0]/1440);
+          const leaveDay=firstOff && dayOfMinute(firstOff[0]);
           if (leaveDay!=null && leaveDay!==r.day) effect.textContent+=" Leave begins "+short(leaveDay)+".";
         } catch(error) {
           $("#lh"+i).value="";
@@ -3705,7 +3695,7 @@ function leaveForm(id, booking, shift) {
   redraw();
   watchBookingLock(()=>{
     const existing=booking?.rows ?? [];
-    const week=Math.floor(readDay("leaveWeekStart")/7);
+    const week=weekOfDay(readDay("leaveWeekStart"));
     const selected=weekly()
       ? validWeek(week) ? weekBookingRows(data,id,week,category()==="Annual leave" && $("#keepWeekShifts").checked,booking) : []
       : displayed.filter((row,i)=>$("#inc"+i)?.checked);

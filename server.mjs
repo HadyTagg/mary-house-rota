@@ -1,3 +1,4 @@
+import {sessionLifetimeSeconds} from "./account-lifetimes.mjs";
 import {rejectedWorkforceScope,rejectedConflictScope,bookingRejection,rejectedTrainingScope,rejectedShiftScope} from "./public/audit-model.js";
 import {auditQuery,appendAudit} from "./audit.mjs";
 import { originalDirectory } from "./seed.mjs";
@@ -15,6 +16,7 @@ const db = await database(undefined, drainRequests),
 const publicFiles = {
   "/": "portal.html",
   "/staff-picker.js": "staff-picker.js",
+  "/rota-time.js": "rota-time.js",
   "/access.js": "access.js",
   "/audit-csv.js":"audit-csv.js",
   "/portal.js": "portal.js",
@@ -72,7 +74,7 @@ server = http.createServer(async (req, res) => {
       "mh_test_session=" +
         (t || "") +
         "; Path=/; HttpOnly; SameSite=Strict; Max-Age=" +
-        (t ? 28800 : 0) +
+        (t ? sessionLifetimeSeconds : 0) +
         (req.socket.encrypted ? "; Secure" : ""),
     );
   const guard = (required) => (c) => accounts.session(c, token, required);

@@ -1,3 +1,4 @@
+import {latestEffective, londonDay, dayOfMinute, lastDutyDay, weekOfDay, dayOfWeek, minuteOfDay} from "./rota-time.js";
 import {
   roles,
   templates,
@@ -15,7 +16,7 @@ export function isArchived(d, id) {
 export function visibleInWeek(d, person, week, activities) {
   const archive = d.ledger.archivedStaff?.[person.id];
   if (!archive || week * 7 <= archive.day) return true;
-  const inWeek = (day) => Math.floor(day / 7) === week;
+  const inWeek = (day) => weekOfDay(day) === week;
   return d.shifts.some((s) => s.person === person.id && (inWeek(s.day) ||
     ranges(s).some(([start,end]) => start < (week+1)*10080 && end > week*10080))) ||
     d.sessions.some((s) => s.people.includes(person.id) && inWeek(s.day)) ||
@@ -37,14 +38,9 @@ export function roleName(d, id) {
   return roleList(d).find((r) => r.id === id)?.name || id;
 }
 function contractTerms(d, id, week) {
-  const changes = (d.ledger.contractChanges || []).filter(
-    (c) => c.person === id && c.week <= week,
-  );
-  const override = changes.findLast((c) => c.once && c.week === week);
-  const pattern = changes
-    .filter((c) => !c.once)
-    .sort((a, b) => a.week - b.week)
-    .at(-1);
+  const changes = d.ledger.contractChanges ?? [];
+  const override = changes.findLast(c => c.person === id && c.once && c.week === week);
+  const pattern = latestEffective(changes, week, "week", c => c.person === id && !c.once);
   const values=pattern?.pattern ?? [d.ledger.contracts[id] ?? 0];
   return {values,offset:pattern ? (week-pattern.week)%values.length : 0,override};
 }
@@ -69,23 +65,32 @@ export function addWorkingAssignment(total,duties) {
   if (!duties.length) return;
   total.minutes+=quarter(intervalMinutes(duties));
   total.shifts++;
-  total.days.add(Math.floor(duties[0][0]/1440));
+  total.days.add(dayOfMinute(duties[0][0]));
 }
-function proposedWeekLoad(d,shift,duties) {
-  const week=Math.floor(duties[0][0]/10080);
-  const total={minutes:0,shifts:0,days:new Set()};
-  if (shift.status !== "Requested") addWorkingAssignment(total,duties);
-  const records=new Map(d.ledger.actuals.map(r=>[r.id,r]));
-  for (const other of d.shifts) {
-    if (other.person!==shift.person || other.id===shift.id || other.status!=="Confirmed") continue;
-    const work=coverRanges(other,records.get(other.id));
-    if (work.length && Math.floor(work[0][0]/10080)===week) addWorkingAssignment(total,work);
+// Keep each duty with its confirmed starting week for both allocation and publication.
+export function agreementWorkloads(data, records, proposal) {
+  const weeks = new Map();
+  const assignments = new Map();
+  function include(shift, duties) {
+    if (!duties.length) return;
+    const week = weekOfDay(dayOfMinute(duties[0][0]));
+    const key = shift.person + "/" + week;
+    const total = weeks.get(key) ?? {minutes:0, shifts:0, days:new Set()};
+    if (shift.status !== "Requested") addWorkingAssignment(total, duties);
+    weeks.set(key, total);
+    assignments.set(shift.id, {duties, total});
   }
-  return total;
+  for (const shift of data.shifts) {
+    if (shift.status !== "Confirmed") continue;
+    if (proposal && (shift.person !== proposal.shift.person || shift.id === proposal.shift.id)) continue;
+    include(shift, coverRanges(shift, records.get(shift.id)));
+  }
+  if (proposal) include(proposal.shift, proposal.duties);
+  return assignments;
 }
 function timeRestriction(agreement, from, to) {
   const {start, end} = agreement;
-  const midnight = Math.floor(from / 1440) * 1440;
+  const midnight = dayOfMinute(from) * 1440;
   const begins = from - midnight;
   const finishes = to - midnight;
   if (start != null && end != null) {
@@ -102,18 +107,18 @@ function timeRestriction(agreement, from, to) {
 
 export function agreementConflicts(d, shift, duties=ranges(shift), workingWeek) {
   const agreements=(d.ledger.agreements || []).filter(a=>a.person===shift.person);
-  if (!agreements.length) return [];
-  const day = Math.floor(duties[0][0] / 1440);
-  const totals = workingWeek ?? proposedWeekLoad(d,shift,duties);
+  if (!agreements.length || !duties.length) return [];
+  const day = dayOfMinute(duties[0][0]);
+  const totals = workingWeek ?? agreementWorkloads(d, new Map(d.ledger.actuals.map(r => [r.id,r])), {shift,duties}).get(shift.id).total;
   const overnight = duties.at(-1)[1] >= (day + 1) * 1440;
   const result = [];
   for (const a of agreements) {
     const reasons = [];
     for (const [from, to, startsOn] of duties) {
-      const dutyDay = startsOn ?? Math.floor(from / 1440);
+      const dutyDay = startsOn ?? dayOfMinute(from);
       if (dutyDay < a.from || dutyDay > a.to) continue;
       const restrictions = [];
-      if (!a.days.includes(((dutyDay % 7) + 7) % 7))
+      if (!a.days.includes(dayOfWeek(dutyDay)))
         restrictions.push(dateLabel(dutyDay,{weekday:"long"}) + " is outside the agreed days");
       if (overnight && !a.kinds.includes("Night"))
         restrictions.push("Night shifts are outside the agreement");
@@ -122,7 +127,7 @@ export function agreementConflicts(d, shift, duties=ranges(shift), workingWeek) 
       const timing = timeRestriction(a,from,to);
       if (timing) restrictions.push(timing);
       if (restrictions.length) {
-        const label = dateLabel(Math.floor(from / 1440),{weekday:"short",day:"numeric",month:"short"});
+        const label = dateLabel(dayOfMinute(from),{weekday:"short",day:"numeric",month:"short"});
         reasons.push(label + " " + dutyTime([from,to]) + " · " + restrictions.join(". "));
       }
     }
@@ -147,7 +152,7 @@ export function spanFor(shift, start, end, duty) {
   if (start === null && end === null) return [lo, hi];
   if (!inRange(start, 1439) || !inRange(end, 1439) || start === end)
     throw Error("Enter different start and finish times.");
-  let s = Math.floor(lo/1440) * 1440 + start;
+  let s = dayOfMinute(lo) * 1440 + start;
   if (s < lo) s += 1440;
   const e = s + clockMinutes(start,end);
   if (s < lo || e > hi || !rs.some((r) => overlaps(r, [s, e])))
@@ -166,7 +171,7 @@ function leaveBasis(shift,original) {
 }
 export function leaveDutyOn(shift,original,day) {
   const basis=leaveBasis(shift,original);
-  if (day===Math.floor(basis[0][0]/1440)) return basis;
+  if (day===dayOfMinute(basis[0][0])) return basis;
   const lo=day*1440, hi=lo+1440;
   return basis.filter(r=>overlaps(r,[lo,hi])).map(([s,e])=>[Math.max(lo,s),e]);
 }
@@ -177,7 +182,7 @@ export function individualLeaveTiming(shift,original,day,start,end,useDutyTimes=
     const duty=leaveDutyOn(shift,original,day);
     if (duty.length) {
       const lo=duty[0][0], hi=duty.at(-1)[1];
-      const fullDay=hi-lo===1440 && start===end && start===((lo%1440)+1440)%1440;
+      const fullDay=hi-lo===1440 && start===end && start===minuteOfDay(lo);
       try {
         const span=fullDay ? [lo,hi] : spanFor(shift,start,end,duty);
         return {span,basis:leaveBasis(shift,original)};
@@ -229,7 +234,7 @@ export function absenceCredit(shift, span, basis) {
   return { worked, leave: quarter(credit) - worked };
 }
 export function wholeLeaveWeeks(day,count) {
-  const first = Math.floor(day/7)*7;
+  const first = weekOfDay(day)*7;
   const last = first + count*7 - 1;
   if (!validDay(day) || !Number.isInteger(count) || count < 1 || count > 52 || !validDay(first) || !validDay(last))
     return null;
@@ -244,7 +249,7 @@ export function datedLeaveRows(booking,records) {
     const record=records.get(row.key ?? row.shift);
     const absence=record?.booking===booking.id ? record.absence : null;
     const start=absence?.duties?.[0]?.[0] ?? row.span?.[0] ?? absence?.span?.[0];
-    return {...row, day:start==null ? row.day : Math.floor(start/1440),
+    return {...row, day:start==null ? row.day : dayOfMinute(start),
       leave:absence?.minutes ?? row.leave};
   });
 }
@@ -265,8 +270,8 @@ export function weekLeaveDuties(data,person,week,booking) {
     // An hours-only amendment retains later annual-leave pickups.
     if (booking?.week===week && !booking.keepShifts && !row) continue;
     const attendance=row ? row.original : data.ledger.actuals.find(a=>a.id===shift.id);
-    const day=Math.floor(confirmedDuties(data,shift,attendance)[0][0]/1440);
-    if (Math.floor(day/7)===week) duties.push({day,shift});
+    const day=dayOfMinute(confirmedDuties(data,shift,attendance)[0][0]);
+    if (weekOfDay(day)===week) duties.push({day,shift});
   }
   return duties;
 }
@@ -369,12 +374,12 @@ function setBooking(d, input, actor, stamp) {
   const rows = [];
   const assignments = new Set();
   if (weekly && old?.week !== input.week && (others.some(b => b.person === person &&
-      (b.week!=null ? b.week===input.week : b.rows.some(r=>Math.floor(r.day/7)===input.week))) ||
+      (b.week!=null ? b.week===input.week : b.rows.some(r=>weekOfDay(r.day)===input.week))) ||
       actuals.some(a=>{
         if (a.person!==person || a.booking || !(a.absence || leaveTypes.includes(a.category))) return false;
         const shift=d.shifts.find(s=>s.id===a.id);
-        const day=shift ? Math.floor(confirmedDuties(d,shift,a)[0][0]/1440) : a.day;
-        return Math.floor(day/7)===input.week;
+        const day=shift ? dayOfMinute(confirmedDuties(d,shift,a)[0][0]) : a.day;
+        return weekOfDay(day)===input.week;
       })))
     throw Error("This week already contains recorded leave or sickness. Review it before booking the whole week.");
   for (const row of requested) {
@@ -383,7 +388,7 @@ function setBooking(d, input, actor, stamp) {
       rows.push({day, weekMarker:true, leave:0});
       continue;
     }
-    if (!weekly && category !== "Sick leave" && others.some(b => b.person === person && b.week === Math.floor(day/7)))
+    if (!weekly && category !== "Sick leave" && others.some(b => b.person === person && b.week === weekOfDay(day)))
       throw Error("A whole-week leave booking covers this date. Amend the original booking.");
     const onLeaveDate=s=>s.person===person && s.status==="Confirmed" &&
       leaveDutyOn(s,actuals.find(a=>a.id===s.id),day).length>0;
@@ -438,7 +443,7 @@ function setBooking(d, input, actor, stamp) {
     else if (shift && !weekly) timing=individualLeaveTiming(shift,original,day,row.start,row.end,row.useDutyTimes===true);
     const weeklyDuties=weekly && shift ? leaveBasis(shift,original) : undefined;
     const span=timing?.span ?? (shift ? spanFor(shift,row.start,row.end,weeklyDuties) : null);
-    if (timing) requireOpenDates(l,Math.floor(span[0]/1440),Math.ceil(span[1]/1440)-1);
+    if (timing) requireOpenDates(l,dayOfMinute(span[0]),lastDutyDay(span[1]));
     if (departure && (category!=="Sick leave" || !shift || row.start==null ||
         (row.absenceDay==null && row.end!==shift.parts.at(-1)[1])))
       throw Error("A sickness departure must end at the scheduled finish.");
@@ -536,8 +541,7 @@ export function workforceDecision(d, x, actor, stamp) {
     if (!person || typeof x.archived !== "boolean") throw Error("Choose a staff member.");
     l.archivedStaff ??= {};
     if (x.archived) {
-      const civil = new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/London",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(stamp));
-      const day = Math.floor((Date.parse(civil + "T00:00:00Z") - Date.UTC(2026,10,30))/86400000);
+      const day = londonDay(stamp);
       l.archivedStaff[person.id] ??= {day,actor,stamp};
     } else delete l.archivedStaff[person.id];
   } else if (x.type === "clearSickness") {

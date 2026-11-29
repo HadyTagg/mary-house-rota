@@ -61,3 +61,91 @@ test("older linked leave shows the same rounded balance in the Leave list, plann
   assert.equal(plannerWeekHours(data, 0, entries).get(person).total, 420);
   assert.equal(booking.rows[0].leave, 209);
 });
+
+test("duration-only training on Monday uses the same payroll week and weekend credit in either shift order", () => {
+  const data = demoRota();
+  const person = "MH001";
+  const shift = (id, day, kind, parts) => ({id, day, person, kind, parts,
+    credit:shiftCredit(parts), status:"Confirmed", rev:1});
+  const sunday = shift("sunday", 6, "Night", [[1200,480]]);
+  const monday = shift("monday", 7, "Early", [[480,540]]);
+  const course = {id:"old", title:"Briefing", day:7, start:420, end:540, credit:120, people:[person], context:"on"};
+  data.sessions.push(course);
+  data.ledger.attendance["old-"+person] = {attended:30, paid:30, day:7};
+  for (const shifts of [[monday,sunday], [sunday,monday]]) {
+    data.shifts = shifts;
+    const weeks = payReport(data,2)[0].rows.map(handoverRow);
+    assert.deepEqual(weeks.map(r => [r["Care hours"],r["Weekend hours"],r["Training hours"]]),
+      [[690,690,0],[60,0,30]]);
+    for (const [week,row] of weeks.entries()) {
+      assert.equal(plannerWeekHours(data,week).get(person).total, row["Total hours"]);
+      assert.deepEqual(handoverRow(payReport(data,1,undefined,week)[0].total), row);
+    }
+  }
+});
+
+test("a duration-only record uses its recorded credit when rounded full and partial attendance look alike", () => {
+  const data = demoRota();
+  const person = "MH001";
+  data.shifts = [{id:"duty", day:4, kind:"Late", person, parts:[[840,863]], credit:30, status:"Confirmed", rev:1}];
+  data.sessions = [{id:"old", day:4, title:"Briefing", start:840, end:862, credit:22, people:[person], context:"on"}];
+  data.ledger.attendance["old-"+person] = {attended:15, paid:15};
+  const row = handoverRow(payReport(data,1)[0].total);
+  assert.deepEqual([row["Care hours"],row["Weekend hours"],row["Training hours"]],[15,15,15]);
+  assert.equal(plannerWeekHours(data,0).get(person).total, 30);
+});
+
+test("London civil dates, navigation and exclusive midnight agree before the epoch and across DST", async () => {
+  const {londonDay, dayFromDateInput, isoDay, weekOfDay, dayOfWeek, lastDutyDay, weekFromQuery, currentWeek} =
+    await import("../public/rota-time.js");
+  for (const [stamp, day] of [
+    ["2026-11-29T23:59:59Z",-1], ["2026-11-30T00:00:00Z",0],
+    ["2027-07-04T22:59:59Z",216], ["2027-07-04T23:00:00Z",217],
+  ]) {
+    assert.equal(londonDay(stamp),day);
+    assert.equal(dayFromDateInput(Date.parse(isoDay(day))),day);
+  }
+  assert.deepEqual([-1,0,216,217].map(weekOfDay),[-1,0,30,31]);
+  assert.deepEqual([-1,0,216,217].map(dayOfWeek),[6,0,6,0]);
+  assert.deepEqual([-1440,0,1440,1441].map(lastDutyDay),[-2,-1,0,1]);
+  assert.equal(weekFromQuery("-1"),-1);
+  assert.equal(weekFromQuery("9999999999999"),currentWeek());
+});
+
+test("legacy timed training and explicit separate training protect the same payroll dates", async () => {
+  const {trainingBookingDays, trainingLockedPeriods} = await import("../public/core.js");
+  const person = "MH001";
+  for (const context of [undefined,"separate","auto"]) {
+    const data = demoRota();
+    data.shifts = [{id:"night", day:27, person, kind:"Night", parts:[[1200,480]], credit:720, status:"Confirmed", rev:1}];
+    data.ledger.reservedLocks = [{start:0,weeks:4}];
+    const session = {id:"course", title:"Briefing", day:28, start:420, end:480, credit:60, people:[person], context};
+    data.sessions = [session];
+    assert.deepEqual([...trainingBookingDays(data,session)].sort((a,b)=>a-b),context==="auto" ? [27,28] : [28]);
+    assert.equal(trainingLockedPeriods(data,session,person,{attendanceMode:"full"}).length,context==="auto" ? 1 : 0);
+  }
+});
+
+test("a same-date amendment wins for staffing rules, shift times, Friday premiums and contracts", async () => {
+  const {femaleTargetFor, fridayLongMinutes, roleOn, shiftTemplates, targetFor} = await import("../public/core.js");
+  const {contractAt} = await import("../public/workforce.js");
+  const d = demoRota(), person = d.people[0];
+  const role = person.role;
+  for (const [day, value] of [[7,30], [0,60], [0,90]]) {
+    const week = day / 7;
+    const {ledger} = d;
+    (ledger.fridayLong ??= []).push({day,minutes:value});
+    (ledger.shiftTimes ??= []).push({day,times:{Early:[450,450+value]}});
+    ledger.targets.push({day,band:"Early",counts:{[role]:value},female:{minimum:value,roles:[role]}});
+    ((ledger.roleDates ??= {})[person.id] ??= []).push({day,role:"role-"+value});
+    (ledger.contractChanges ??= []).push({week,person:person.id,pattern:[value],once:false});
+  }
+  for (const [day,value] of [[0,90],[6,90],[7,30]]) {
+    assert.equal(shiftTemplates(d,day).Early[2],value);
+    assert.equal(fridayLongMinutes(d,day),value);
+    assert.equal(targetFor(d,day,"Early",role),value);
+    assert.equal(femaleTargetFor(d,day,"Early").minimum,value);
+    assert.equal(roleOn(d,person,day),"role-"+value);
+    assert.equal(contractAt(d,person.id,Math.floor(day/7)),value);
+  }
+});

@@ -73,3 +73,14 @@ When amending a departure, retain the date and time basis used to record it. A c
 An attendance decision retained on its original course date may be corrected while that period is open. Protect both the old and proposed attendance when a change moves between occurrences. Existing courses whose historical rules require attendance to be separate from work retain that rule during allocation, reconciliation and sign-off.
 
 Payroll-date searches for a refused sign-off, unlock or period configuration cover the dates of the attempted handover.
+
+## Calculation reference
+
+| Question | Calculation used by the application |
+| --- | --- |
+| Which day or week owns this entry? | Both planners use Monday-based rota weeks and London civil dates. For a Sunday duty ending at Monday midnight, Sunday is its last occupied date. Audit searches and payroll locks use the same exclusive finish. Calendar conversions live in `public/rota-time.js`. |
+| Which rule applies today? | Staffing minima, shift templates, Friday premiums, roles and contract patterns use the latest applicable effective date. For equal dates, the last applicable saved value wins. A one-week contract override takes precedence in its own week. |
+| Who supplies cover? | Staffing checks use exact available duty intervals after absence and training. Allocation and publication use the same per-person weekly workload for agreement limits. |
+| How many hours are credited? | Shift entry, attendance and leave sum the working intervals before applying quarter-hour rounding. The planner uses planned or attended training as described above. Payroll uses reconciled paid training. Both use the same care, leave and exceptional-credit components for total hours. |
+| How are older training records handled? | A partial attendance with a duration but no recorded times is capped at its recorded credit. If more than one assignment overlaps the course, both builds distribute that deduction in the PostgreSQL rota order of assignment day and shift ID. |
+| How are payroll totals produced? | Overtime is calculated for each person in each week. The period, all-staff view and printed handover sum the corresponding amounts. Signed versions display the figures recorded at sign-off. |

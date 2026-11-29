@@ -1,3 +1,4 @@
+import {dayOfMinute} from "./public/rota-time.js";
 import {roleTitle} from "./public/workforce.js";
 import {
   clock, validWeek, quarter,
@@ -44,7 +45,7 @@ export function publishedWeek(data, week, legacyDirectory, viewerPerson) {
     const {day,splitDays:dutyDays,absences,whole,work:duties}=p.intervalsVersion>=16 ?
       dutyPlacement(shift,record) : historicalPlacement(p,shift,record);
     for (const [start,end] of absences)
-      addDuty(Math.floor(start/1440),{kind:"Unavailable",time:p.intervalsVersion>=16 ? dutyTime([start,end]) : clock(start)+"–"+clock(end)});
+      addDuty(dayOfMinute(start),{kind:"Unavailable",time:p.intervalsVersion>=16 ? dutyTime([start,end]) : clock(start)+"–"+clock(end)});
     if (whole) continue;
     const cell=person.days[day-week*7];
     if (!cell && !dutyDays) continue;
@@ -64,7 +65,7 @@ export function publishedWeek(data, week, legacyDirectory, viewerPerson) {
       : "";
     if (dutyDays) {
       for (const dutyDay of dutyDays) {
-        const startsOnDay=([start])=>Math.floor(start/1440)===dutyDay;
+        const startsOnDay=([start])=>dayOfMinute(start)===dutyDay;
         // Keep training fragments with their duty when it continues past midnight.
         const work=p.intervalsVersion>=11 ? release(workInCell(duties,dutyDays,dutyDay)) : release(duties).filter(startsOnDay);
         addDuty(dutyDay,work.length ?
@@ -156,8 +157,8 @@ function versionSevenDutyDays(shift,record) {
   if (shift.kind!=="Split" || record?.absence) return null;
   const work=coverRanges(shift,record);
   if (work.length!==2) return null;
-  const secondDay=Math.floor(work[1][0]/1440);
-  return work[0][1]<secondDay*1440 ? [Math.floor(work[0][0]/1440),secondDay] : null;
+  const secondDay=dayOfMinute(work[1][0]);
+  return work[0][1]<secondDay*1440 ? [dayOfMinute(work[0][0]),secondDay] : null;
 }
 export function publishDemo(d) {
   // Leave one future assignment ready for a manager to rehearse a nurse change.

@@ -1,3 +1,4 @@
+import {epoch} from "./public/rota-time.js";
 import {auditSpans,auditContext} from "./public/audit-model.js";
 import {randomUUID} from "node:crypto";
 function rangeValue(spans) {
@@ -73,8 +74,9 @@ export async function auditQuery(c,input,actor){
    action:"event->>'action'="+p,outcome:"event->>'outcome'="+p,id:"id="+p+"::bigint",operation:"event->>'operation'="+p,anchor:"id<="+p+"::bigint",before:"id<"+p+"::bigint"})[key]);
  }
  if(filters.first || filters.last) {
-   const lo=filters.first ? "("+arg(filters.first)+"::date-date '2026-11-30')" : "NULL";
-   const hi=filters.last ? "("+arg(filters.last)+"::date-date '2026-11-30'+1)" : "NULL";
+   const origin=arg(epoch)+"::date";
+   const lo=filters.first ? "("+arg(filters.first)+"::date-"+origin+")" : "NULL";
+   const hi=filters.last ? "("+arg(filters.last)+"::date-"+origin+"+1)" : "NULL";
    where.push("days && int4range("+lo+","+hi+",'[)')::int4multirange");
  }
  const anchor=input.anchor || (await c.query("SELECT max(id) AS id FROM mh_history")).rows[0].id;

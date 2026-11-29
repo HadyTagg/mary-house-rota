@@ -1,4 +1,5 @@
-import {affectedDutyRanges,attendanceChangeRanges,payrollLocked,ranges,validDay,validWeek,copySourceShifts,absenceDuties,leaveTypes,payrollPeriods,trainingImpactDays,trainingBookingDays,trainingFinish} from "./core.js";
+import {dayOfMinute, lastDutyDay} from "./rota-time.js";
+import {sessionContext,clockMinutes,affectedDutyRanges,attendanceChangeRanges,payrollLocked,ranges,validDay,validWeek,copySourceShifts,absenceDuties,leaveTypes,payrollPeriods,trainingImpactDays,trainingBookingDays,trainingFinish} from "./core.js";
 import {bookingRowShift,roleList,spanFor,individualLeaveTiming,sicknessTiming,attendanceBeforeSickness} from "./workforce.js";
 // Build audit records from committed domain objects. Unlisted fields never leave this projection.
 const fields = "departure duties absenceDay context actualDay roleDay id person day week start end from to weeks title name role sex email payRef archived contract pattern once days kinds limit maxShifts firm kind parts credit status category minutes attended paid attendedInterval fullAttendance review weekMinutes keepShifts duration mode people version length minimum roles band nurse senior support chef counts times female rows shift creditShift leave worked span cutoff absence intervals extraPaid eligible".split(" ");
@@ -60,7 +61,7 @@ function shiftAuditSpan(day,parts) {
 }
 function civilSpan(interval) {
   if (!Array.isArray(interval) || interval.length!==2 || !interval.every(Number.isInteger) || interval[1]<=interval[0]) return [];
-  return [[Math.floor(interval[0]/1440),Math.ceil(interval[1]/1440)-1]];
+  return [[dayOfMinute(interval[0]),lastDutyDay(interval[1])]];
 }
 // Use the same overnight interpretation as the booking form, including for a rejected save.
 export function rejectedBookingScope(rows,shifts,storedRows=[],actuals=[],weeks=[]) {
@@ -93,7 +94,7 @@ export function rejectedBookingScope(rows,shifts,storedRows=[],actuals=[],weeks=
       }
       if (validDay(row.absenceDay) && Number.isInteger(row.start) && Number.isInteger(row.end)) {
         const lo=row.absenceDay*1440+row.start;
-        spans.push(...civilSpan([lo,lo+(row.end-row.start+1440)%1440]));
+        spans.push(...civilSpan([lo,lo+clockMinutes(row.start,row.end)]));
         continue;
       }
       try {
@@ -245,7 +246,7 @@ export function rejectedTrainingScope(data,input) {
     if (session) for (const day of trainingBookingDays(data,session)) days.add(day);
     if (validDay(input.day) && Array.isArray(input.people)) {
       const timed=input.mode==="timed";
-      const proposed={id,day:input.day,people:input.people,context:input.context ?? session?.context ?? "auto",
+      const proposed={id,day:input.day,people:input.people,context:sessionContext(input,session),
         start:timed ? input.start : null,end:timed ? trainingFinish(input.start,input.end) : null};
       for (const day of trainingBookingDays(data,proposed)) days.add(day);
     }
@@ -275,7 +276,7 @@ function bookingDays(rows,partsFor,outcomeSpans) {
     if (parts?.length) {
       if (row.start==null) return result.concat(shiftAuditSpan(row.day,parts));
       const lo=validDay(row.absenceDay) ? row.absenceDay*1440+row.start : row.day*1440+row.start+(row.start<parts[0][0]?1440:0);
-      return result.concat(civilSpan([lo,lo+(row.end-row.start+1440)%1440]));
+      return result.concat(civilSpan([lo,lo+clockMinutes(row.start,row.end)]));
     }
     return result.concat(outcomeSpans?.get(row.shift)||[]);
   });
@@ -317,7 +318,7 @@ export function auditSnapshot(d) {
     records.set(type+"/"+id,{type,id:String(id),people,names:people.map(id=>d.people.find(p=>p.id===id)?.name||id),
       first,last,spans:type==="shift" ? shiftAuditSpan(first,value.parts) :
         type==="leave" ? mergeAuditSpans(bookingDays(value.rows,partsFor)) :
-        mergeAuditSpans([[first,last ?? first],...civilSpan(value.absence?.span),...(absenceDuties(null,value) || []).flatMap(civilSpan),...(value.intervals||[]).map(([s,e])=>[Math.floor(s/1440),Math.floor((e-1)/1440)])]),
+        mergeAuditSpans([[first,last ?? first],...civilSpan(value.absence?.span),...(absenceDuties(null,value) || []).flatMap(civilSpan),...(value.intervals||[]).flatMap(civilSpan)]),
       value:pickAudit(value),privateNotes:value.notes,privateReason:value.reason,privateExtraReason:type==="outcome" ? value.extraReason || undefined : undefined});
   };
   for(const s of d.shifts)add("shift",s.id,s,s.person,s.day);

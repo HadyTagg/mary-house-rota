@@ -1,3 +1,4 @@
+import {sessionLifetimeSeconds, temporaryPasswordLifetimeSeconds} from "./account-lifetimes.mjs";
 import {appendAudit} from "./audit.mjs";
 import { randomBytes, scrypt, timingSafeEqual, createHash } from "node:crypto";
 import { promisify } from "node:util";
@@ -79,8 +80,8 @@ export async function accountStore(db) {
     const token = randomBytes(32).toString("hex");
     await c.query("DELETE FROM mh_login WHERE expires<=now()");
     await c.query(
-      "INSERT INTO mh_login VALUES($1,$2,now()+interval '8 hours')",
-      [digest(token), username],
+      "INSERT INTO mh_login VALUES($1,$2,now()+make_interval(secs => $3))",
+      [digest(token), username, sessionLifetimeSeconds],
     );
     return token;
   }
@@ -218,13 +219,14 @@ export async function accountStore(db) {
             );
           temporaryPassword = passcode();
           await c.query(
-            "INSERT INTO mh_account(username,person,label,access,secret,temporary,deadline) VALUES ($1,$2,$3,$4,$5,true,now()+interval '24 hours')",
+            "INSERT INTO mh_account(username,person,label,access,secret,temporary,deadline) VALUES ($1,$2,$3,$4,$5,true,now()+make_interval(secs => $6))",
             [
               username,
               person.id,
               person.name,
               access,
               await encode(temporaryPassword),
+              temporaryPasswordLifetimeSeconds,
             ],
           );
         } else {
@@ -232,8 +234,8 @@ export async function accountStore(db) {
           if (x.action === "reset") {
             temporaryPassword = passcode();
             await c.query(
-              "UPDATE mh_account SET secret=$1,temporary=true,deadline=now()+interval '24 hours' WHERE username=$2",
-              [await encode(temporaryPassword), username],
+              "UPDATE mh_account SET secret=$1,temporary=true,deadline=now()+make_interval(secs => $3) WHERE username=$2",
+              [await encode(temporaryPassword), username, temporaryPasswordLifetimeSeconds],
             );
           } else if (x.action === "access" && typeof x.active === "boolean") {
             if (

@@ -1,3 +1,4 @@
+import {dateLabel, dayFromDateInput, isoDay, weekFromQuery, weekOfDay, clock} from "./rota-time.js";
 import {auditCsv} from "./audit-csv.js";
 import {installStaffPickers} from "./staff-picker.js";
 installStaffPickers();
@@ -23,13 +24,6 @@ const shiftStyle = {
   Custom: "custom",
   Unavailable: "custom",
 };
-const epoch = Date.UTC(2026, 10, 30),
-  dayMs = 86400000;
-const date = (day, options) =>
-  new Date(epoch + day * dayMs).toLocaleDateString("en-GB", {
-    timeZone: "UTC",
-    ...options,
-  });
 let me,
   listing,
   filter = "",
@@ -39,7 +33,7 @@ let me,
 const param = new URLSearchParams(
   A.sim ? window.MARY_SIM.search() : location.search,
 ).get("week");
-let week = /^-?\d+$/.test(param) ? Number(param) : A.currentWeek(),
+let week = weekFromQuery(param),
   directory;
 function header() {
   A.header(mast,me,week,A.path()==="/audit" ? "audit" : A.path()==="/accounts" ? "settings" : "planner");
@@ -119,9 +113,9 @@ function grid() {
           '<th scope="col" class="' +
           (i > 4 ? "weekend" : "") +
           '"><span class="dow">' +
-          date(d, { weekday: "short" }) +
+          dateLabel(d, { weekday: "short" }) +
           '</span><span class="daynum">' +
-          date(d, { day: "numeric" }) +
+          dateLabel(d, { day: "numeric" }) +
           "</span></th>",
       )
       .join("") +
@@ -208,9 +202,9 @@ async function planner() {
   if (!listing.groups?.some(group=>group.role===filter)) filter="";
   if (!A.sim) history.replaceState(null, "", "/planner?week=" + week);
   const title =
-    date(week * 7, { day: "numeric", month: "short" }) +
+    dateLabel(week * 7, { day: "numeric", month: "short" }) +
     " – " +
-    date(week * 7 + 6, { day: "numeric", month: "short", year: "numeric" });
+    dateLabel(week * 7 + 6, { day: "numeric", month: "short", year: "numeric" });
   main.innerHTML =
     '<div class="intro"><div><div class="headingline"><h1>Weekly rota</h1>' +
     (listing.published
@@ -223,7 +217,7 @@ async function planner() {
     "" +
     '>‹</button><button class="arrowbtn" id="next" aria-label="Next week" ' +
     "" +
-    '>›</button></div><input type="date" id="jumpWeek" class="jump-date" aria-label="Go to week containing date" value="' + new Date(epoch+week*7*dayMs).toISOString().slice(0,10) + '"></div>' +
+    '>›</button></div><input type="date" id="jumpWeek" class="jump-date" aria-label="Go to week containing date" value="' + isoDay(week*7) + '"></div>' +
     (listing.published
       ? '<div class="filters"><label class="searchbox"><input id="find" aria-label="Find staff" placeholder="Find staff" value="' +
         safe(search) +
@@ -243,7 +237,7 @@ async function planner() {
     '</div><div id="publishedGrid">' +
     grid() +
     "</div></section>";
-  dollar("#jumpWeek").onchange = (e) => { if(e.target.value){ week=Math.floor((e.target.valueAsNumber-epoch)/(7*dayMs)); collapsed.clear(); planner().catch(fail); } };
+  dollar("#jumpWeek").onchange = (e) => { if(e.target.value){ week=weekOfDay(dayFromDateInput(e.target.valueAsNumber)); collapsed.clear(); planner().catch(fail); } };
   for (const [id, n] of [
     ["prev", -1],
     ["next", 1],
@@ -391,8 +385,8 @@ function accountForm(a) {
   dollar("#cancel").onclick = () => accounts().catch(fail);
 }
 const auditTime=value=>new Intl.DateTimeFormat("en-GB",{dateStyle:"medium",timeStyle:"long",timeZone:"Europe/London"}).format(new Date(value));
-const auditDay=n=>Number.isInteger(n)?date(n,{day:"numeric",month:"short",year:"numeric"}):"";
-function shiftTimes(parts){return (parts||[]).map(pair=>pair.map(m=>String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0")).join("–")).join(", ");}
+const auditDay=n=>Number.isInteger(n)?dateLabel(n,{day:"numeric",month:"short",year:"numeric"}):"";
+function shiftTimes(parts){return (parts||[]).map(pair=>pair.map(clock).join("–")).join(", ");}
 function auditSummary(e){
  const who=e.actor?.name||e.attemptedUsername||e.source||"System";
  const what=[e.names?.join(", "),e.kind,e.type,e.record,auditDay(e.first)].filter(Boolean).join(" · ");
