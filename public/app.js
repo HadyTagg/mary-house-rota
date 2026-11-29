@@ -28,7 +28,7 @@ import {
   premiumMinutes,
   workedEntries,
   durationOf, shiftTemplates, payrollLocked, lockedPeriod, shiftLockedPeriod, validWeek,
-  handoverColumns, handoverRow, partialTrainingMinutes, trainingFinish, trainingLockedPeriods, canRecordAttendance, hasRoleTarget,
+  handoverColumns, handoverRow, partialTrainingMinutes, trainingFinish, trainingLockedPeriods, trainingBookingLock, canRecordAttendance, hasRoleTarget,
   leaveTypes,
   ranges,
   roles,
@@ -1292,7 +1292,8 @@ function sessionPanel(id) {
   if (!s || !closePanel()) return;
   active = "session";
   auditView("session",null,s.day,s.day,s.id).catch(e=>toast(e.message));
-  const period = trainingLockedPeriods(data,s)[0];
+  const period = trainingBookingLock(data,s);
+  const deletionLock = period || trainingLockedPeriods(data,s)[0];
   const conflicts=conflictingAttendance(data,{session:id});
   const needTimes=data.people.filter(p=>attendanceNeedsTimes(data,s,p.id));
   panel(
@@ -1308,7 +1309,9 @@ function sessionPanel(id) {
         ? '<p class="impact">Training timing unresolved. Enter attendance times or record absence for '+needTimes.map(p=>esc(p.name)).join(", ")+'.</p>'
         : "") +
       (period ? lockBanner(period) : '<div class="actions">' + command("Amend training session", "editsession", s.id) +
-      command("Delete training session","deletesession",s.id) + "</div>") +
+      (deletionLock ? "" : command("Delete training session","deletesession",s.id)) + "</div>") +
+      (!period && deletionLock ? '<p class="sub">Deleting this session would remove attendance from the signed handover for '+
+        periodLabel(deletionLock.start??0,deletionLock.weeks)+'.</p>' : "") +
       [
         ...new Set([
           ...s.people,
@@ -1404,7 +1407,10 @@ function attendanceForm(session,person,record) {
         attendEnd:mode==="partial" ? minutes($("#attEnd").value) : null, reason:$("#paidReason").value};
     });
   times(record?.attendedInterval ?? [event().start,event().end]);
-  $("#attDate")?.addEventListener("change",()=>{ $("#attMode").value="full"; times([event().start,event().end]); update(); });
+  $("#attDate")?.addEventListener("change",()=>{
+    if ($("#attMode").value==="full") times([event().start,event().end]);
+    update();
+  });
   $("#attMode").onchange=()=>{ if ($("#attMode").value==="full") times([event().start,event().end]); update(); };
   for (const id of ["attStart","attEnd"]) $("#"+id).oninput=()=>{ $("#attMode").value="partial"; update(); };
   update();
@@ -1429,15 +1435,16 @@ function dayPanel(d) {
       " scheduled shifts</h3>" +
       sh
         .map(
-          ({ shift: a, available }) =>
+          ({ shift: a, available, work, carryIn }) =>
             '<div class="dayline"><span>' +
             esc(getPerson(a.person).name+" ("+roleText(assignedRole(data,a))+")") +
             " · " +
-            (a.day < d ? "Carry-in · " : "") +
+            (carryIn ? "Carry-in · " : "") +
             (a.status === "Requested" ? "Legacy request · " : "") +
             (available.length
               ? available.map(([s, e]) => clock(s) + "–" + clock(e)).join(" / ")
-              : "No confirmed interval") +
+              : work.length ? "No confirmed interval of floor cover · Duty "+work.map(([s,e])=>clock(s)+"–"+clock(e)).join(" / ")+" affected by training"
+                : "No confirmed interval") +
             "</span>" +
             shiftChip(
               a,
@@ -2456,8 +2463,8 @@ document.addEventListener("click", async (ev) => {
     $("#trMode").dispatchEvent(new Event("change", { bubbles: true }));
     watchBookingLock(()=>{
       const event=pendingDecision();
-      return trainingLockedPeriods(data,{...event,start:event.mode==="direct"?null:event.start})[0] ||
-        (existing && trainingLockedPeriods(data,existing)[0]);
+      return trainingBookingLock(data,{...event,context:existing?.context ?? "auto",start:event.mode==="direct"?null:event.start}) ||
+        (existing && trainingBookingLock(data,existing));
     });
   }
   if (cmd === "closePay") {
@@ -3299,10 +3306,11 @@ function leaveWindow() {
     )
       continue;
     const category = a.absence?.category ?? a.category;
-    const leave = leaveTypes.includes(category) && category !== "Sick leave" ? (a.absence?.minutes ?? a.minutes) : 0;
+    if (!leaveTypes.includes(category) || category==="Sick leave") continue;
+    const leave = a.absence?.minutes ?? a.minutes;
     const start=absenceDuties(null,a)?.[0]?.[0] ?? a.absence?.span?.[0];
     const day=start==null ? a.day : Math.floor(start/1440);
-    if (leave > 0 && isInView(day))
+    if (isInView(day))
       entries.push({
         name: getPerson(a.person).name, category,
         rows: [{ day, leave }],

@@ -1,4 +1,4 @@
-# Mary House test rules, version 1.19.6-test.6
+# Mary House test rules, version 1.19.6-test.7
 
 ## Rota and staffing
 
@@ -55,3 +55,7 @@ A shift change, copy or restoration must leave room for confirmed separate train
 Annual leave credited alongside work remains payable to the employee for whom it was booked. A referenced shift moved to another employee does not lock that leave.
 
 Training attendance retained at an earlier occurrence keeps its course title. Returning a rescheduled group to its former time slot preserves the earlier attendee’s recorded course. A spelling correction to the same occurrence appears on the next issue. Previously issued rotas retain the names originally published.
+
+Changing the posting date of reviewed training attendance keeps the selected outcome, exact partial interval and any authorised payment. A partial interval must fit the selected occurrence. A group amendment protects the current and proposed bookings. Deleting a course also protects attendance previously retained by former attendees. The amendment form applies the existing course context when checking whether the change reaches a signed duty.
+
+Agreement checks for publication apply when a confirmed working interval reaches the week being issued. Its original payroll attribution stays with the assignment. Day view includes a corrected duty even when training occupies all its floor time. The Leave list includes recorded time off that rounds to zero payable minutes.

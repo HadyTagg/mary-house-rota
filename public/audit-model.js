@@ -1,4 +1,4 @@
-import {ranges,validDay,validWeek,copySourceShifts,absenceDuties,leaveTypes,trainingImpactDays} from "./core.js";
+import {ranges,validDay,validWeek,copySourceShifts,absenceDuties,leaveTypes,trainingImpactDays,trainingBookingDays,trainingFinish} from "./core.js";
 import {roleList,spanFor,individualLeaveTiming,sicknessTiming,attendanceBeforeSickness} from "./workforce.js";
 // Build audit records from committed domain objects. Unlisted fields never leave this projection.
 const fields = "departure duties absenceDay context actualDay roleDay id person day week start end from to weeks title name role sex email payRef archived contract pattern once days kinds limit maxShifts firm kind parts credit status category minutes attended paid attendedInterval fullAttendance review weekMinutes keepShifts duration mode people version length minimum roles band nurse senior support chef counts times female rows shift creditShift leave worked span cutoff absence intervals extraPaid eligible".split(" ");
@@ -179,10 +179,20 @@ export function rejectedTrainingScope(data,input) {
   const people=new Set(attendance ? [input.person] : [...(session?.people || []),
     ...(Array.isArray(input.people) ? input.people : [])]);
   const days=new Set([session?.day,input.day].filter(validDay));
-  if (session) for (const day of trainingImpactDays(data,session,attendance ? input.person : undefined,attendance ? input : undefined)) days.add(day);
+  if (input.type==="session") {
+    if (session) for (const day of trainingBookingDays(data,session)) days.add(day);
+    if (validDay(input.day) && Array.isArray(input.people)) {
+      const timed=input.mode==="timed";
+      const proposed={id,day:input.day,people:input.people,context:input.context ?? session?.context ?? "auto",
+        start:timed ? input.start : null,end:timed ? trainingFinish(input.start,input.end) : null};
+      for (const day of trainingBookingDays(data,proposed)) days.add(day);
+    }
+  } else if (session) {
+    for (const day of trainingImpactDays(data,session,attendance ? input.person : undefined,attendance ? input : undefined)) days.add(day);
+  }
   for (const p of data.people) {
     const entry=session && data.ledger.attendance[session.id+"-"+p.id];
-    if (entry && (!attendance || p.id===input.person)) {
+    if (entry && (input.type==="deleteTraining" || people.has(p.id))) {
       people.add(p.id);
       days.add(entry.day ?? entry.event?.day ?? session.day);
     }

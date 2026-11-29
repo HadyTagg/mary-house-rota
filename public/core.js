@@ -1344,6 +1344,23 @@ export function trainingLockedPeriods(data, session, person, attempt) {
   }
   return [...periods];
 }
+// An amendment changes current bookings. Deletion also removes attendance
+// retained by people who are no longer on the course.
+export function trainingBookingDays(data,session) {
+  const days=new Set([session.day]);
+  for (const id of session.people) {
+    for (const day of trainingImpactDays(data,session,id)) days.add(day);
+  }
+  return days;
+}
+export function trainingBookingLock(data,session) {
+  const l=data.ledger;
+  if (!l.closed && !l.periods?.length && !l.reservedLocks?.length) return;
+  for (const day of trainingBookingDays(data,session)) {
+    const period=lockedPeriod(l,day);
+    if (period) return period;
+  }
+}
 function deleteTraining(data,input) {
   const session = data.sessions.find(s => s.id === input.id);
   if (!session) throw Error("This training session no longer exists.");
@@ -1554,7 +1571,7 @@ export function applyDecision(data, input, actor, stamp) {
       ? data.sessions.find((s) => s.id === input.id)
       : null;
     if (input.id && !prior) throw Error("Session no longer exists.");
-    if (prior) requireOpenPeriod(trainingLockedPeriods(data,prior)[0]);
+    if (prior) requireOpenPeriod(trainingBookingLock(data,prior));
     const { day, mode, start, credit } = input;
     const end=trainingFinish(start,input.end);
     const unpaid = 0;
@@ -1646,7 +1663,7 @@ export function applyDecision(data, input, actor, stamp) {
       credit: duration,
       people,
     };
-    requireOpenPeriod(trainingLockedPeriods(data,session)[0]);
+    requireOpenPeriod(trainingBookingLock(data,session));
     if (prior) {
       for (const [key, entry] of Object.entries(l.attendance)) {
         if (!key.startsWith(prior.id + "-")) continue;
@@ -2094,6 +2111,7 @@ export function weekAssignments(data,week,firstDay=week*7) {
   });
 }
 export function issueConflicts(d, week, firstDay=week*7, shifts=weekAssignments(d,week,firstDay)) {
+  const window=[Math.max(firstDay,week*7)*1440,(week+1)*7*1440];
   const actuals=new Map(d.ledger.actuals.map(record=>[record.id,record]));
   const working=new Map(), totals=new Map();
   for (const shift of d.shifts) {
@@ -2108,7 +2126,7 @@ export function issueConflicts(d, week, firstDay=week*7, shifts=weekAssignments(
   }
   return shifts.flatMap(shift=>{
     const assignment=working.get(shift.id);
-    if (!assignment) return [];
+    if (!assignment || !assignment.duties.some(interval=>overlaps(interval,window))) return [];
     const {duties,total}=assignment;
     const day=Math.floor(duties[0][0]/1440);
     const label=d.people.find(p=>p.id===shift.person).name+" · "+
@@ -2153,19 +2171,14 @@ export function dayAssignments(d, day) {
     records = new Map(d.ledger.actuals.map((r) => [r.id, r]));
   const training = floorTraining(d);
   return d.shifts.flatMap((a) => {
-    const r = records.get(a.id),
-      plan = ranges(a),
-      actual = a.status==="Confirmed" ? trainingRelease(coverRanges(a,r),training,a.person) : [];
-    if (![...plan, ...actual, ...(absenceDuties(a,r) ?? [])].some((x) => overlaps(x, [lo, hi]))) return [];
-    return [
-      {
-        shift: a,
-        plan: plan.filter((x) => overlaps(x, [lo, hi])),
-        available: actual
-          .filter((x) => overlaps(x, [lo, hi]))
-          .map(([s, e]) => [Math.max(s, lo), Math.min(e, hi)]),
-      },
-    ];
+    const r=records.get(a.id);
+    const onDate=interval=>overlaps(interval,[lo,hi]);
+    const plan=ranges(a).filter(onDate);
+    const work=a.status==="Confirmed" ? coverRanges(a,r).filter(onDate)
+      .map(([s,e])=>[Math.max(s,lo),Math.min(e,hi)]) : [];
+    if (!plan.length && !work.length && !absenceDuties(a,r)?.some(onDate)) return [];
+    const carryIn=confirmedDuties(d,a,r).some(([s,e])=>s<lo && lo<e);
+    return [{shift:a,plan,work,carryIn,available:trainingRelease(work,training,a.person)}];
   });
 }
 export function payrollPeriods(l) {
