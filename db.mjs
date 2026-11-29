@@ -1,5 +1,5 @@
 import {initAudit,appendAudit} from "./audit.mjs";
-import {recoverPayrollDuties,auditSnapshot,auditChanges,rejectedShiftScope,rejectedTrainingScope,bookingRejection} from "./public/audit-model.js";
+import {recoverPayrollDuties,auditSnapshot,auditChanges,rejectedWorkforceScope,rejectedShiftScope,rejectedTrainingScope,bookingRejection} from "./public/audit-model.js";
 import { Pool } from "pg";
 import {fork} from "node:child_process";
 import {once} from "node:events";
@@ -305,6 +305,7 @@ export async function database(initialRota = demoRota, beforeClose) {
           applyDecision(d,input,actor,new Date().toISOString());
         } catch (error) {
           if (["attendance","session","deleteTraining"].includes(input.type)) error.trainingAuditScope=rejectedTrainingScope(d,input);
+          if (["contract","agreement"].includes(input.type)) error.workforceAuditScope=rejectedWorkforceScope(d,input);
           if (input.type==="booking") error.bookingAuditScope=bookingRejection(d,input);
           if (["actual","departure","withdraw","copyWeek"].includes(input.type)) error.shiftAuditScope=rejectedShiftScope(d,"decision",input);
           throw error;

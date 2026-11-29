@@ -308,9 +308,9 @@ export function actualGridDay(shift,record) {
   if (record?.reconciledLeave && record.absence?.span && !record.intervals?.length) return Math.floor(record.absence.span[0]/1440);
   return record?.actualDay ?? shift.day;
 }
-export function separateAbsence(shift,record) {
+export function separateAbsence(shift,record,includeRostered=true) {
   const span=record?.absence?.span;
-  if (!span || !record.intervals?.length) return null;
+  if (!span || !(record.intervals?.length || (includeRostered && coverRanges(shift,record).length))) return null;
   return actualGridDay(shift,record)!==Math.floor(span[0]/1440) ? span : null;
 }
 // Payroll keeps whole-absence credit in the category itself. Planner bookings
@@ -337,7 +337,7 @@ export function wholeSplitAbsence(shift,record,includeLeave=true) {
   if (!duties || duties.length<2) return null;
   return Math.floor(duties[0][0]/1440)!==Math.floor(duties.at(-1)[0]/1440) ? duties : null;
 }
-export function gridAbsenceRanges(shift,record,dated=true,includeLeave=true,dutyDays=splitDutyDays(shift,record),corrected=true) {
+export function gridAbsenceRanges(shift,record,dated=true,includeLeave=true,dutyDays=splitDutyDays(shift,record),corrected=true,includeRostered=true) {
   if (dated) {
     const whole=datedWholeAbsence(shift,record,includeLeave,corrected);
     if (whole) return whole;
@@ -346,7 +346,7 @@ export function gridAbsenceRanges(shift,record,dated=true,includeLeave=true,duty
   if (record?.absence?.span && dutyDays) {
     return segments(shift,record.absence.span).filter(piece=>piece.absent).map(piece=>[piece.s,piece.e]);
   }
-  const span=separateAbsence(shift,record);
+  const span=separateAbsence(shift,record,includeRostered);
   return span ? [span] : [];
 }
 export function occupiedRanges(shift,record) {
@@ -1246,7 +1246,7 @@ function trainingDutyRanges(data,event,person) {
     if (shift.person!==person || shift.status!=="Confirmed") continue;
     const actual=data.ledger.actuals.find(a=>a.id===shift.id);
     const intervals=[...reservedLeaveRanges(shift,actual)];
-    if (onDuty) intervals.push(...ranges(shift),...(actual?.intervals || []));
+    if (onDuty) intervals.push(...coverRanges(shift,actual));
     for (const interval of intervals) duty.push({day:shift.day,interval});
   }
   return duty;
@@ -1986,7 +1986,7 @@ export function applyDecision(data, input, actor, stamp) {
       reason,
       gaps,
       dailyMet,
-      intervalsVersion: 14,
+      intervalsVersion: 15,
       trainingBlocks: structuredClone(
         floorTraining(data).filter(
           (s) => s.day >= input.week * 7 && s.day <= input.week * 7 + 7,

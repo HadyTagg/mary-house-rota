@@ -34,9 +34,9 @@ export function publishedWeek(data, week, legacyDirectory, viewerPerson) {
       dutyRoles.set(entry,p.shiftRoles?.[shift.id] ?? person.role);
     };
     const day=p.intervalsVersion>=6 ? actualGridDay(shift,record) : p.intervalsVersion===5 ? record?.actualDay ?? shift.day : shift.day;
-    const span=p.intervalsVersion>=6 && separateAbsence(shift,record);
+    const span=p.intervalsVersion>=6 && separateAbsence(shift,record,p.intervalsVersion>=15);
     const dutyDays=p.intervalsVersion>=8 ? splitDutyDays(shift,record,p.intervalsVersion>=11) : p.intervalsVersion===7 && versionSevenDutyDays(shift,record);
-    const absences=p.intervalsVersion>=8 ? gridAbsenceRanges(shift,record,p.intervalsVersion>=9,p.intervalsVersion>=10,dutyDays,p.intervalsVersion>=12) : (span ? [span] : []);
+    const absences=p.intervalsVersion>=8 ? gridAbsenceRanges(shift,record,p.intervalsVersion>=9,p.intervalsVersion>=10,dutyDays,p.intervalsVersion>=12,p.intervalsVersion>=15) : (span ? [span] : []);
     for (const [start,end] of absences)
       addDuty(Math.floor(start/1440),{kind:"Unavailable",time:clock(start)+"–"+clock(end)});
     if (p.intervalsVersion>=9 && datedWholeAbsence(shift,record,p.intervalsVersion>=10,p.intervalsVersion>=12)) continue;

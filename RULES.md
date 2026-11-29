@@ -1,4 +1,4 @@
-# Mary House test rules, version 1.19.6-test.7
+# Mary House test rules, version 1.19.6-test.8
 
 ## Rota and staffing
 
@@ -59,3 +59,9 @@ Training attendance retained at an earlier occurrence keeps its course title. Re
 Changing the posting date of reviewed training attendance keeps the selected outcome, exact partial interval and any authorised payment. A partial interval must fit the selected occurrence. A group amendment protects the current and proposed bookings. Deleting a course also protects attendance previously retained by former attendees. The amendment form applies the existing course context when checking whether the change reaches a signed duty.
 
 Agreement checks for publication apply when a confirmed working interval reaches the week being issued. Its original payroll attribution stays with the assignment. Day view includes a corrected duty even when training occupies all its floor time. The Leave list includes recorded time off that rounds to zero payable minutes.
+
+For individual time off linked to a Night, show the absence against the date when the employee actually goes off duty. Its payroll credit stays with the originating assignment. A newly issued rota shows the dated period of unavailability with the same timing for rostered work and explicitly confirmed attendance.
+
+A training change reaches a signed neighbouring duty through confirmed working time or reserved absence. A corrected earlier finish releases the later time. The weekly planner puts staffing warnings on the date of the shortfall. During payroll review, the previous weekend credit is the amount saved with the attendance decision, before training deductions.
+
+Rejected changes to a one-week contract can be found under each date of the proposed week. For a rejected change to a dated working agreement, searches include both the stored and proposed date ranges.

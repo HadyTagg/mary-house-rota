@@ -171,6 +171,26 @@ export function rejectedShiftScope(data,route,input) {
     scope:{original:{person:originalPerson,spans:original},proposed:{person:profiles.find(p=>p.id===proposedPerson)?.id,spans:proposed}},
     spans,first:spans[0]?.[0],last:spans.at(-1)?.[1],people:profiles.map(p=>p.id),names:profiles.map(p=>p.name)};
 }
+// A one-week contract and a dated agreement use the same civil dates on a
+// refused change as on a completed one. An agreement move can reach two ranges.
+export function rejectedWorkforceScope(data,input) {
+  let spans,record;
+  if (input.type==="contract" && validWeek(input.week)) {
+    const start=input.week*7;
+    spans=[[start,start+(input.once ? 6 : 0)]];
+    if (data.people.some(p=>p.id===input.person)) record=[input.person,input.week,!!input.once].join("/");
+  } else if (input.type==="agreement") {
+    const old=data.ledger.agreements?.find(a=>a.id===input.id && a.person===input.person);
+    record=old?.id;
+    const proposed=[input.from,input.to];
+    spans=mergeAuditSpans([
+      ...(old ? [[old.from,old.to]] : []),
+      ...(proposed.every(validDay) && input.from<=input.to ? [proposed] : proposed.filter(validDay).map(day=>[day,day])),
+    ]);
+  }
+  if (!spans?.length) return {};
+  return {type:input.type,record,spans,first:spans[0][0],last:spans.at(-1)[1]};
+}
 export function rejectedTrainingScope(data,input) {
   const attendance=input.type==="attendance";
   const id=attendance ? input.session : input.id;

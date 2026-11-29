@@ -348,11 +348,12 @@ async function previewRequest(raw, init) {
           const x=init.body?JSON.parse(init.body):{};
           const scope=r==="decision" && x.type==="booking" ? bookingRejection(backing.rota,x) : {};
           const person=x.person;
+          const workforceScope=r==="decision" ? rejectedWorkforceScope(backing.rota,x) : {};
           const trainingScope=r==="decision" && ["attendance","session","deleteTraining"].includes(x.type) ? rejectedTrainingScope(backing.rota,x) : {};
           const shiftScope=rejectedShiftScope(backing.rota,r,x);
           demoEvent(r==="login"?null:identity(),{action:r==="decision"?x.type:r==="shift"?(x.id?"Edit shift":"Add shift"):r,
             ...(typeof x.operation==="string" && /^[\w-]{1,100}$/.test(x.operation) ? {operation:x.operation} : {}),attemptedUsername:r==="login"?x.username:undefined,
-            outcome:r==="login" || e.status>=500 ? "failed" : "blocked",first:x.day,last:x.day,explanation:e.conflictScope?(e.conflictExplanation ?? "Overlapping duties"):/lock/i.test(e.message)?"Payroll locked":e.code==="STALE" || e.status===409?"Stale revision":undefined,people:[person].filter(Boolean),names:backing.rota.people.filter(p=>p.id===person).map(p=>p.name),...scope,...trainingScope,...shiftScope,...rejectedConflictScope(e.conflictScope,shiftScope.spans ? shiftScope : scope)});save();}
+            outcome:r==="login" || e.status>=500 ? "failed" : "blocked",first:x.day,last:x.day,explanation:e.conflictScope?(e.conflictExplanation ?? "Overlapping duties"):/lock/i.test(e.message)?"Payroll locked":e.code==="STALE" || e.status===409?"Stale revision":undefined,people:[person].filter(Boolean),names:backing.rota.people.filter(p=>p.id===person).map(p=>p.name),...scope,...workforceScope,...trainingScope,...shiftScope,...rejectedConflictScope(e.conflictScope,shiftScope.spans ? shiftScope : scope)});save();}
       }catch{}
       return {
         ok: false,

@@ -1,3 +1,18 @@
+# Mary House Rota 1.19.6-test.8
+
+Starting TEST was `1.19.6-test.7`, GitHub commit `42634058c0840fabc8fc045912593899cf3f1072`, packaged commit `0c568b32ae9873c82167740292bc9eec0908f455`, with a shared tree of `54598559b6011e47b2048ac876823fa363ae8f8e`.
+
+| Finding | Reproduce and verify |
+|---|---|
+| MHR-147 | Book Monday 02:00–04:00 off on a Sunday Night, once from each date. Compare the dated Leave list, profile, staff issue, origin-week credit and signed PDF. A single two-hour entry belongs on Monday in Leave. |
+| MHR-148 | Correct a Sunday Night to finish at midnight. Sign 3.5 Sunday care hours and book Monday 07:00–08:00 training. Try booking before signing too. Check 06:59, 07:00 and 07:01 finishes. One minute of genuine overlap protects the signed duty. |
+| MHR-149 | Move all of a Monday Night's actual work to Tuesday 11:00–15:00. The working grid must put the Daily shortage on Monday. For a separately starting Split, check both Monday shortages appear on Monday and Tuesday's cell carries neither. Compare Day view, Staffing checks, staff and payroll. |
+| MHR-150 | Confirm a Friday 14:00–18:00 duty and attend an hour of training. Sign, unlock and change the plan to finish at 17:45. The attendance review should show four previously recorded weekend hours before training. Reconfirm the shorter time and compare the original 3 weekend hours with 2.75 on the re-signed PDF. |
+| MHR-151 | Open a one-week contract, sign from another manager's screen, then submit. Compare the stale refusal with a locked refusal. Search all seven dates and adjacent dates, then move an agreement between disjoint periods. Match the dates, person and record in audit detail and CSV. Check the signed 30-hour contract, 3.75 care hours and the original staff issue. |
+| MHR-152 | On a continuous Sunday Night, book Monday 02:00–04:00 off with assumed and explicitly confirmed attendance. Both new staff issues should show Unavailable at those Monday times. Keep the private category in the manager's view and preserve the earlier issues and the original payroll week. |
+
+Run `npm test`. The Chromium cases are in `test/browser/review28_leave.py`, `review28_training.py`, `review28_staffing.py`, `payroll_review28.py` and `review28_audit.py`. Use disposable PostgreSQL and the standalone HTML for the corresponding workflows.
+
 # Mary House Rota 1.19.6-test.7
 
 Starting TEST was `1.19.6-test.6`. GitHub commit `a34b33f119dda30d080cc7d7e23505b94160c693` and packaged commit `44fd7147efe43c4da16b9a85c2130d81222f5bbf` have the same source tree. The cases below also reproduced on the previous TEST package, `1.19.6-test.5`.

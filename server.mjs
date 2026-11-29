@@ -1,4 +1,4 @@
-import {rejectedConflictScope,bookingRejection,rejectedTrainingScope,rejectedShiftScope} from "./public/audit-model.js";
+import {rejectedWorkforceScope,rejectedConflictScope,bookingRejection,rejectedTrainingScope,rejectedShiftScope} from "./public/audit-model.js";
 import {auditQuery,appendAudit} from "./audit.mjs";
 import { originalDirectory } from "./seed.mjs";
 import http from "node:http";
@@ -222,13 +222,15 @@ server = http.createServer(async (req, res) => {
         const shift=d?.rows[0], pid=input.person??shift?.person??(Array.isArray(input.people)?input.people[0]:null);
         const person=typeof pid==="string"?(await c.query("SELECT id,name FROM mh_person WHERE id=$1",[pid])).rows[0]:null;
         const day=[input.day,input.rows?.[0]?.day,shift?.day,Number.isInteger(input.week)?input.week*7:null,Number.isInteger(input.start)&&["close","payrollWindow"].includes(input.type)?input.start*7:null].find(Number.isInteger);
+        const workforceScope=r==="/api/decision" && ["contract","agreement"].includes(input.type)
+          ? e.workforceAuditScope ?? rejectedWorkforceScope(await db.readRota(c),input) : {};
         const trainingScope=r==="/api/decision" && ["attendance","session","deleteTraining"].includes(input.type)
           ? e.trainingAuditScope ?? rejectedTrainingScope(await db.readRota(c),input) : {};
         const shiftScope=e.shiftAuditScope ?? (r==="/api/shift" || (r==="/api/decision" && ["actual","departure","withdraw","copyWeek"].includes(input.type))
           ? rejectedShiftScope(await db.readRota(c),r.slice(5),input) : {});
         const action=r==="/api/login"?"Sign in":r==="/api/shift"?(input.id?"Edit shift":"Add shift"):r==="/api/decision"&&/^[A-Za-z]{1,32}$/.test(input.type)?input.type:r.startsWith("/api/audit")||r==="/audit"?"Audit access":"Request";
         await appendAudit(c,actor,{action,source:actor?"account":"anonymous",...(typeof input.operation==="string" && /^[\w-]{1,100}$/.test(input.operation)?{operation:input.operation}:{}),outcome:status>=500||r==="/api/login"?"failed":"blocked",
-          route:["/api/login","/api/password","/api/accounts","/api/shift","/api/decision","/api/audit"].includes(r)?r:"page",status,first:day,last:day,record:shift?.id,people:person?[person.id]:[],names:person?[person.name]:[],...bookingScope,...trainingScope,...shiftScope,...rejectedConflictScope(e.conflictScope,shiftScope.spans ? shiftScope : bookingScope),
+          route:["/api/login","/api/password","/api/accounts","/api/shift","/api/decision","/api/audit"].includes(r)?r:"page",status,first:day,last:day,record:shift?.id,people:person?[person.id]:[],names:person?[person.name]:[],...bookingScope,...workforceScope,...trainingScope,...shiftScope,...rejectedConflictScope(e.conflictScope,shiftScope.spans ? shiftScope : bookingScope),
           attemptedUsername:r==="/api/login"?String(input.username||"").slice(0,64):undefined,
           explanation:e.conflictScope?(e.conflictExplanation ?? "Overlapping duties"):/lock/i.test(e.message)?"Payroll locked":status===409?"Stale revision":status>=500?"Save failed":"Request rejected"});
       });
