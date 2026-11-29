@@ -149,3 +149,97 @@ test("a same-date amendment wins for staffing rules, shift times, Friday premium
     assert.equal(contractAt(d,person.id,Math.floor(day/7)),value);
   }
 });
+
+test("effective staffing targets in older ledgers count in checks and publication without seeded minima", async () => {
+  const {staffing,targetFor} = await import("../public/core.js");
+  const d=demoRota();
+  assert.deepEqual(d.minima,[]);
+  decide(d,"target",{day:0,band:"Early",nurse:2,senior:1,support:3});
+  decide(d,"target",{day:0,band:"Daily",chef:1});
+  decide(d,"target",{day:1,band:"Early",counts:{"Registered nurse":0}});
+  const gaps=staffing(d,0);
+  for (const [band,role] of [["Early","Registered nurse"],["Early","Senior support"],["Early","Support worker"],["Daily","Chef"]]) {
+    for (const day of [0,1]) {
+      const need=targetFor(d,day,band,role);
+      assert.equal(gaps.find(g=>g.band===band && g.role===role && g.day===day)?.need ?? 0,need);
+    }
+  }
+  applyDecision(d,{type:"publish",week:0,reason:"Review legacy targets",rev:d.ledger.rev},"manager","2026-11-30T00:00:00Z");
+  assert.deepEqual(d.ledger.publications.at(-1).gaps,gaps);
+});
+
+test("recovered payroll week reservations agree between the date picker and sign-off", async () => {
+  const {payrollOverlap,nextPayrollStart} = await import("../public/core.js");
+  const d=demoRota();
+  const lock={start:0,weeks:4,missingReport:true};
+  d.ledger.reservedLocks=[lock];
+  assert.equal(nextPayrollStart(d.ledger,-3,4),4);
+  assert.equal(nextPayrollStart(d.ledger,-4,4),-4);
+  assert.equal(payrollOverlap(d.ledger,0,4,true),lock);
+  assert.throws(()=>decide(d,"payrollWindow",{start:-1,length:4}),/overlaps/);
+  assert.throws(()=>decide(d,"close",{start:0,weeks:4}),/overlaps/);
+});
+
+test("an existing allocation and publication check the same confirmed hours and weekly cap", async () => {
+  const {agreementConflicts} = await import("../public/workforce.js");
+  const {issueConflicts} = await import("../public/core.js");
+  const d=demoRota(), person=d.people[0].id;
+  const shift={id:"early",person,day:0,kind:"Early",parts:[[450,870]],credit:420,status:"Confirmed",rev:1};
+  d.shifts=[shift];
+  d.ledger.agreements=[{person,from:0,to:6,days:[0],kinds:["Early"],limit:180,firm:true}];
+  decide(d,"actual",{id:shift.id,category:"Care worked",start:450,end:600,minutes:150,reason:"Confirmed earlier finish"});
+  assert.deepEqual(agreementConflicts(d,{...shift}),[]);
+  assert.deepEqual(issueConflicts(d,0),[]);
+  assert.match(agreementConflicts(d,{...shift,parts:[[450,750]],credit:300})[0].text,/weekly limit/);
+  d.ledger.agreements[0].limit=120;
+  assert.ok(issueConflicts(d,0)[0].text.endsWith(agreementConflicts(d,{...shift})[0].text));
+});
+
+test("multi-record and unchanged shift audit entries keep exactly their occupied dates", async () => {
+  const {operationAuditEvent,savedShiftEvents,auditSpans} = await import("../public/audit-model.js");
+  const summary=operationAuditEvent("copyWeek","copy",[{spans:[[6,7]]},{spans:[[14,14]]}]);
+  assert.deepEqual([summary.count,summary.first,summary.last,summary.spans],[2,6,14,[[6,7],[14,14]]]);
+  for (const [end,last] of [[0,6],[480,7]]) {
+    const shift={id:"overnight",person:"MH001",day:6,parts:[[1230,end]]};
+    const [event]=savedShiftEvents(new Map(),new Map(),shift,shift,"save");
+    assert.deepEqual(auditSpans(event),[[6,last]]);
+  }
+});
+
+test("exact floor minutes, planner credit and payroll agree with independently calculated boundary cases", async () => {
+  const {dayAssignments,shiftTemplates} = await import("../public/core.js");
+  for (const week of [-1,0]) for (let weekday=0;weekday<7;weekday++) for (const duration of [7,8,15,22,23,68]) {
+    const d=demoRota();
+    d.people=d.people.slice(0,1);
+    const person=d.people[0].id, day=week*7+weekday;
+    d.ledger.contracts[person]=15;
+    const start=shiftTemplates(d,day).Late[0]-4, end=start+duration;
+    const shift={id:"boundary",person,day,parts:[[start,end]],kind:"Custom",credit:shiftCredit([[start,end]]),status:"Confirmed",rev:1};
+    d.shifts=[shift];
+    decide(d,"actual",{id:shift.id,category:"Care worked",minutes:shift.credit,noWork:false,reason:"Confirmed duty",
+      extraPaid:15,extraReason:"Approved allowance"});
+    decide(d,"session",{title:"Briefing",day,mode:"timed",start,end:start+3,context:"on",people:[person]});
+    decide(d,"attendance",{session:d.sessions[0].id,person,attendanceMode:"full",paid:15,reason:"Approved training payment"});
+    const round=m=>15*Math.floor((m+7)/15);
+    const care=round(duration-3);
+    const premium=weekday===4 ? round(duration-4) : weekday>=5 ? care : 0;
+    const row=handoverRow(payReport(d,1,undefined,week)[0].total);
+    assert.deepEqual(dayAssignments(d,day)[0].available,[[day*1440+start+3,day*1440+end]]);
+    assert.deepEqual([row["Care hours"],row["Weekend hours"],row["Training hours"],row["Exceptional hours"],
+      row["Total hours"],row["Overtime hours"],row.Variance],[care,premium,15,15,care+30,care,care+15]);
+    const planner=plannerWeekHours(d,week).get(person);
+    assert.deepEqual([planner.total,planner.training],[care+15,0]);
+    decide(d,"close",{start:week,weeks:week+4});
+    assert.deepEqual(handoverRow(d.ledger.closed.report[0].rows[0]),row);
+  }
+});
+
+test("audit date inputs round-trip London rota dates, reject impossible dates and keep open bounds", async () => {
+  const {auditDateBounds}=await import("../public/audit-model.js");
+  const {isoDay}=await import("../public/rota-time.js");
+  assert.deepEqual(auditDateBounds({first:"2026-11-29"}),{first:-1,last:null});
+  assert.deepEqual(auditDateBounds({last:"2026-11-30"}),{first:null,last:0});
+  for (const civil of ["2028-02-29","10000-01-01"]) assert.equal(isoDay(auditDateBounds({first:civil}).first),civil);
+  assert.throws(()=>auditDateBounds({first:"2027-02-29"}),/valid rota/);
+  assert.throws(()=>auditDateBounds({first:"2027-02-02",last:"2027-02-01"}),/end date/);
+});

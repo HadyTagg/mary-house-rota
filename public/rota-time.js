@@ -8,7 +8,18 @@ const londonDate = new Intl.DateTimeFormat("en-CA", {
 
 export const dateAt = day => new Date(epochMs + day * dayMs);
 export const dayFromDateInput = utcMilliseconds => (utcMilliseconds - epochMs) / dayMs;
-export const isoDay = day => dateAt(day).toISOString().slice(0,10);
+export function isoDay(day) {
+  const civil=dateAt(day).toISOString().split("T")[0];
+  return civil.startsWith("+") ? civil.slice(1).replace(/^0+/, "") : civil;
+}
+export function rotaDateInput(value) {
+  if (!/^\d{4,6}-\d{2}-\d{2}$/.test(value)) return NaN;
+  const [year,month,day]=value.split("-").map(Number);
+  const date=new Date(0);
+  date.setUTCFullYear(year,month-1,day);
+  return year>0 && date.getUTCFullYear()===year && date.getUTCMonth()===month-1 && date.getUTCDate()===day
+    ? dayFromDateInput(date.getTime()) : NaN;
+}
 export const dateLabel = (day, options) => dateAt(day).toLocaleDateString("en-GB", {timeZone:"UTC", ...options});
 export const weekOfDay = day => Math.floor(day / 7);
 export const dayOfWeek = day => ((day % 7) + 7) % 7;

@@ -158,6 +158,8 @@ test("MHR-007/008 PostgreSQL indexes legacy scopes without changing events; fail
     for(const e of legacy) ids.push((await db.pool.query("INSERT INTO mh_history(event) VALUES($1) RETURNING id",[JSON.stringify({...e,outcome:"completed"})])).rows[0].id);
     await db.tx(initAudit);
     const search=input=>db.tx(c=>auditQuery(c,input,null));
+    assert.deepEqual((await search({q:"fixture HISTORY",action:"Edit shift"})).rows.map(r=>r.id),[ids[2]]);
+    assert.deepEqual((await search({q:"fixt",action:"Edit shift"})).rows,[]);
     const restored=(await search({id:ids[2]})).rows[0];
     assert.deepEqual(restored.spans,[[-2,-1],[7,8]]);assert.equal(restored.lastUnlock,ids[0]);
     assert.equal((await search({id:ids[0]})).rows[0].last,-1);

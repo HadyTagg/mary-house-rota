@@ -617,8 +617,11 @@ export function staffing(data, week, describeGap) {
     targets.get(name).add(role);
   }
   for (const b of data.minima) addTarget(b.name,b.role);
-  for (const t of data.ledger?.targets || [])
-    for (const role of Object.keys(t.counts || {})) addTarget(t.band,role);
+  for (const target of data.ledger?.targets || []) {
+    for (const role of Object.keys(target.counts ?? {})) addTarget(target.band,role);
+    for (const [role,key] of Object.entries(targetKeys))
+      if (Number.isInteger(target[key])) addTarget(target.band,role);
+  }
 
   const staff = new Map(data.people.map(p => [p.id,p]));
   const actuals = new Map((data.ledger?.actuals || []).map(a => [a.id,a]));
@@ -1266,6 +1269,9 @@ export function effectiveTrainingContext(event) {
 export function hasAttended(entry) {
   return !!(entry && (entry.attended > 0 || entry.fullAttendance || entry.attendedInterval));
 }
+export function paidTrainingMinutes(entry) {
+  return quarter(entry?.paid ?? entry?.attended ?? 0);
+}
 // An older partial decision may retain a duration but no factual start or finish.
 // Keep the occurrence available for reservation checks without inventing an interval.
 export function attendanceFacts(session,entry) {
@@ -1276,7 +1282,7 @@ export function attendanceFacts(session,entry) {
   const interval=entry?.attendedInterval ?? (full && event.start!=null ? [event.start,event.end] : null);
   const minutes=interval ? interval[1]-interval[0] : full ? event.credit : entry?.attended ?? 0;
   const recordedOnly=minutes>0 && !interval && !full;
-  return {event,day,interval,minutes,recordedOnly,paidMinutes:quarter(entry?.paid ?? entry?.attended ?? 0)};
+  return {event,day,interval,minutes,recordedOnly,paidMinutes:paidTrainingMinutes(entry)};
 }
 function attendanceTimes(selectedEvent,previous,input) {
   let attendedInterval = null;
@@ -1818,7 +1824,7 @@ export function applyDecision(data, input, actor, stamp) {
           recordedDay: entry.day,
           attended: entry.attended,
           ...(facts.recordedOnly ? {} : {attendanceMinutes:facts.minutes}),
-          paid: entry.paid,
+          paid: facts.paidMinutes,
           reason: entry.reason,
           actor: entry.actor,
           stamp: entry.stamp,
@@ -2169,23 +2175,8 @@ export function issueConflicts(d, week, firstDay=week*7, shifts=weekAssignments(
     const label=d.people.find(p=>p.id===shift.person).name+" · "+
       dateLabel(day,{weekday:"short",day:"numeric",month:"short"})+" · "+shift.kind+" "+
       duties.map(pair=>pair.map(clock).join("–")).join(" / ");
-    const record=actuals.get(shift.id);
-    const checks=record?.absence ? agreementDutyRanges(d,shift,record,duties) : duties;
-    return agreementConflicts(d,shift,checks,total).map(c=>({...c,text:label+" · "+c.text}));
+    return agreementConflicts(d,shift,duties,total,actuals.get(shift.id)).map(c=>({...c,text:label+" · "+c.text}));
   });
-}
-// Keep a return from absence under its duty's agreement. Weekly hours above
-// still sum only the minutes worked. Unmatched historical work keeps its own dates.
-function agreementDutyRanges(data,shift,record,work) {
-  const duties=confirmedDuties(data,shift,record);
-  const groups=new Map();
-  for (const [start,end] of work) {
-    const owner=duties.find(([lo,hi])=>lo<=start && end<=hi)?.[0] ?? start;
-    const existing=groups.get(owner);
-    if (existing) existing[1]=Math.max(existing[1],end);
-    else groups.set(owner,[start,end,dayOfMinute(owner)]);
-  }
-  return [...groups.values()];
 }
 function subtractInterval(intervals,lo,hi) {
   return intervals.flatMap(([start,end]) => !overlaps([start,end],[lo,hi]) ? [[start,end]] :
@@ -2225,7 +2216,8 @@ export function payrollPeriods(l) {
   return [...versions,last];
 }
 export function payrollOverlap(ledger,start,end,resigning=false) {
-  return payrollPeriods(ledger).findLast(p => (p.start ?? 0) < end && start < p.weeks &&
+  const overlapsWeeks = period => (period.start ?? 0) < end && start < period.weeks;
+  return ledger.reservedLocks?.find(overlapsWeeks) || payrollPeriods(ledger).findLast(p => overlapsWeeks(p) &&
     !(resigning && (p.start ?? 0) === start && p.weeks === end && reopenedPeriod(ledger,end)));
 }
 export function payrollOverlapError(start,end) {
@@ -2242,7 +2234,7 @@ function checkPayrollOverlap(ledger,start,end,resigning=false) {
 }
 export function nextPayrollStart(ledger,start,length) {
   // A period ending on this Monday does not occupy the coming week.
-  for (const p of [...payrollPeriods(ledger)].sort((a,b)=>(a.start ?? 0)-(b.start ?? 0))) {
+  for (const p of [...payrollPeriods(ledger), ...(ledger.reservedLocks ?? [])].sort((a,b)=>(a.start ?? 0)-(b.start ?? 0))) {
     if ((p.start ?? 0) < start+length && start < p.weeks) start = p.weeks;
   }
   return start;

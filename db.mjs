@@ -1,5 +1,5 @@
 import {initAudit,appendAudit} from "./audit.mjs";
-import {recoverPayrollDuties,auditSnapshot,auditChanges,rejectedWorkforceScope,rejectedShiftScope,rejectedTrainingScope,bookingRejection} from "./public/audit-model.js";
+import {recoverPayrollDuties,auditSnapshot,auditChanges,operationAuditEvent,savedShiftEvents,rejectedWorkforceScope,rejectedShiftScope,rejectedTrainingScope,bookingRejection} from "./public/audit-model.js";
 import { Pool } from "pg";
 import {fork} from "node:child_process";
 import {once} from "node:events";
@@ -352,7 +352,7 @@ export async function database(initialRota = demoRota, beforeClose) {
           ledgerJSON(d.ledger),
         ]);
         const changes=auditChanges(before,auditSnapshot(d),input.type,operation,input.type==="unlock"?String(input.reason).trim().slice(0,500):undefined);
-        if(changes.length!==1 || input.type==="copyWeek")await appendAudit(c,identity,{action:input.type,operation,type:"operation",count:changes.length,first:changes[0]?.first,last:changes[0]?.last});
+        if(changes.length!==1 || input.type==="copyWeek")await appendAudit(c,identity,operationAuditEvent(input.type,operation,changes));
         for(const event of changes)await appendAudit(c,identity,event);
         const result=decisionReceipt(d,input);
         if (input.operation) await c.query("INSERT INTO mh_decision_receipt VALUES($1,$2,sha256(convert_to($3::jsonb::text,'UTF8')),$4)",[...params,result]);
@@ -426,8 +426,7 @@ export async function database(initialRota = demoRota, beforeClose) {
         ]);
         const after=auditSnapshot(d);
         const operation=/^[a-zA-Z0-9_-]{1,100}$/.test(input.operation||"")?input.operation:randomUUID();
-        const events=auditChanges(before,after,prior?"Edit shift":"Add shift",operation);
-        if (!events.length) events.push({action:"Save shift",record:a.id,type:"shift",operation,people:[a.person],first:a.day,last:a.day});
+        const events=savedShiftEvents(before,after,a,prior,operation);
         for (const event of events) await appendAudit(c,identity,event);
         return a;
       }),

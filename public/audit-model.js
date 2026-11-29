@@ -1,4 +1,4 @@
-import {dayOfMinute, lastDutyDay} from "./rota-time.js";
+import {dayOfMinute, lastDutyDay, rotaDateInput} from "./rota-time.js";
 import {sessionContext,clockMinutes,affectedDutyRanges,attendanceChangeRanges,payrollLocked,ranges,validDay,validWeek,copySourceShifts,absenceDuties,leaveTypes,payrollPeriods,trainingImpactDays,trainingBookingDays,trainingFinish} from "./core.js";
 import {bookingRowShift,roleList,spanFor,individualLeaveTiming,sicknessTiming,attendanceBeforeSickness} from "./workforce.js";
 // Build audit records from committed domain objects. Unlisted fields never leave this projection.
@@ -38,6 +38,26 @@ export function recoverPayrollDuties(ledger,events) {
     missing.delete(event.record);
   }
   return changed;
+}
+// Full-text audit searches require each whole word, in any order.
+export function auditSearchTerms(text) {
+  return [...new Set(text.normalize("NFC").toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? [])];
+}
+export function auditEventTerms(event) {
+  // Row IDs and timestamps have their own filters. Only the event document is indexed.
+  const {id,stamp,...document}=event;
+  return auditSearchTerms(JSON.stringify(document));
+}
+export function auditFilters(input) {
+  const fields=["q","actor","person","since","until","first","last","action","outcome","id","operation","anchor","before"];
+  return Object.fromEntries(fields.filter(key=>input[key]).map(key=>[key,String(input[key]).slice(0,200)]));
+}
+export function auditDateBounds(filters) {
+  const first=filters.first ? rotaDateInput(filters.first) : null;
+  const last=filters.last ? rotaDateInput(filters.last) : null;
+  if (Number.isNaN(first) || Number.isNaN(last)) throw Error("Enter a valid rota or payroll date.");
+  if (first!=null && last!=null && last<first) throw Error("The end date must be on or after the start date.");
+  return {first,last};
 }
 function mergeAuditSpans(spans) {
   const result=[];
@@ -340,6 +360,19 @@ export function auditSnapshot(d) {
     for(const a of l[key]||[])add(type,[a.week??a.start??0,a.version].join("/"),a,null,(a.week??a.start??0)*7,a.weeks!=null?a.weeks*7-1:a.week*7+6);
   }
   return records;
+}
+// Keep disjoint affected dates when one decision changes multiple records.
+export function operationAuditEvent(action,operation,changes) {
+  const spans=mergeAuditSpans(changes.flatMap(event=>auditSpans(event)));
+  return {action,operation,type:"operation",count:changes.length,spans,first:spans[0]?.[0],last:spans.at(-1)?.[1]};
+}
+
+export function savedShiftEvents(before,after,shift,prior,operation) {
+  const events=auditChanges(before,after,prior ? "Edit shift" : "Add shift",operation);
+  if (events.length) return events;
+  const spans=shiftAuditSpan(shift.day,shift.parts);
+  return [{action:"Save shift",record:shift.id,type:"shift",operation,people:[shift.person],
+    spans,first:spans[0][0],last:spans.at(-1)[1]}];
 }
 export function auditChanges(before,after,action,operation,unlockReason) {
   const events=[];

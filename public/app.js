@@ -14,7 +14,7 @@ import {
   reopenedPeriod, payrollOverlap, nextPayrollStart, gapShiftDay, annualPickup,
   floorTraining,
   unknownLearning, attendanceNeedsTimes, conflictingAttendance, withdrawalImpact, shiftStaffingImpact, projectedShift,
-  hasAttended, attendanceEvent, attendanceFacts, attendanceTitle, projectTrainingAttendance, roleOn,
+  hasAttended, attendanceEvent, attendanceFacts, paidTrainingMinutes, attendanceTitle, projectTrainingAttendance, roleOn,
   allocationRole, assignedRole, learningActivities, roleNeedsReview, actualGridDay, absenceDuties, weekAssignments, weeklyDirectory,
   timingUnresolved,
   dayAssignments,
@@ -1350,7 +1350,7 @@ function sessionPanel(id) {
                       " · " +
                       esc(h.session.title) +
                       " · " +
-                      attendanceSummary({minutes:h.attendanceMinutes ?? h.attended, paidMinutes:h.paid, recordedOnly:h.attendanceMinutes==null}) + " · " +
+                      attendanceSummary({minutes:h.attendanceMinutes ?? h.attended, paidMinutes:paidTrainingMinutes(h), recordedOnly:h.attendanceMinutes==null}) + " · " +
                       esc(h.reason) +
                       "</p>",
                   )
@@ -2033,6 +2033,8 @@ const payLabel = (category) =>
   category === "Care worked" ? "Shift hours worked" : category;
 function entrySummary(record) {
   if (!record) return "Withdrawn";
+  if (record.rows && record.week != null)
+    return esc(record.category)+" · "+periodLabel(record.week,record.week+1)+" · "+hours(record.weekMinutes)+" h";
   if (record.rows)
     return (
       esc(record.category) +
@@ -2045,7 +2047,7 @@ function entrySummary(record) {
     const event=attendanceEvent(null,record);
     return attendanceSummary(event || record.attendedInterval
       ? attendanceFacts(event ?? {day:record.day},record)
-      : {minutes:record.attended, paidMinutes:record.paid, recordedOnly:true});
+      : {minutes:record.attended, paidMinutes:paidTrainingMinutes(record), recordedOnly:true});
   }
   return (
     esc(record.category || record.kind) +

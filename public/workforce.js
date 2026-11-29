@@ -105,16 +105,38 @@ function timeRestriction(agreement, from, to) {
   }
 }
 
-export function agreementConflicts(d, shift, duties=ranges(shift), workingWeek) {
+// Keep a return from absence under its duty's agreement. Weekly hours above
+// still sum only the minutes worked. Unmatched historical work keeps its own dates.
+function agreementDutyRanges(data,shift,record,work) {
+  const duties=confirmedDuties(data,shift,record);
+  const groups=new Map();
+  for (const [start,end] of work) {
+    const owner=duties.find(([lo,hi])=>lo<=start && end<=hi)?.[0] ?? start;
+    const existing=groups.get(owner);
+    if (existing) existing[1]=Math.max(existing[1],end);
+    else groups.set(owner,[start,end,dayOfMinute(owner)]);
+  }
+  return [...groups.values()];
+}
+export function agreementConflicts(d, shift, duties, workingWeek, record) {
   const agreements=(d.ledger.agreements || []).filter(a=>a.person===shift.person);
-  if (!agreements.length || !duties.length) return [];
+  if (!agreements.length) return [];
+  if (!duties) {
+    const saved=d.shifts.find(s=>s.id===shift.id);
+    const sameDuty=saved && saved.person===shift.person && saved.day===shift.day &&
+      saved.status===shift.status && saved.kind===shift.kind && JSON.stringify(saved.parts)===JSON.stringify(shift.parts);
+    if (sameDuty) record=d.ledger.actuals.find(a=>a.id===shift.id);
+    duties=coverRanges(shift,record);
+  }
+  if (!duties.length) return [];
   const day = dayOfMinute(duties[0][0]);
   const totals = workingWeek ?? agreementWorkloads(d, new Map(d.ledger.actuals.map(r => [r.id,r])), {shift,duties}).get(shift.id).total;
+  const checks = record?.absence ? agreementDutyRanges(d,shift,record,duties) : duties;
   const overnight = duties.at(-1)[1] >= (day + 1) * 1440;
   const result = [];
   for (const a of agreements) {
     const reasons = [];
-    for (const [from, to, startsOn] of duties) {
+    for (const [from, to, startsOn] of checks) {
       const dutyDay = startsOn ?? dayOfMinute(from);
       if (dutyDay < a.from || dutyDay > a.to) continue;
       const restrictions = [];

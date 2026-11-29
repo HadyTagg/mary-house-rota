@@ -108,33 +108,42 @@ const simulator = (window.MarySimulator = {
 });
 function demoEvent(a,event){
   const list=(backing.audit??=[]);
+  if (event.record && (!event.outcome || event.outcome==="completed")) {
+    const previous=list.findLast(e=>e.type===event.type && e.record===event.record && e.outcome==="completed");
+    if (previous) event.related=previous.id;
+  }
   const spans=auditSpans(event);
   if (spans.length && event.action!=="unlock" && (!event.outcome || event.outcome==="completed")) {
-    const unlock=list.findLast(e=>e.type==="payroll unlock" && auditSpans(e).some(([lo,hi])=>spans.some(([a,b])=>a<=hi && b>=lo)));
+    const unlock=list.findLast(e=>e.type==="payroll unlock" && e.outcome==="completed" && auditSpans(e).some(([lo,hi])=>spans.some(([a,b])=>a<=hi && b>=lo)));
     if (unlock) event.lastUnlock=unlock.id;
   }
   const person=backing.rota.people.find(p=>p.id===a?.person);
   list.push({id:String(list.length+1),stamp:new Date().toISOString(),operation:crypto.randomUUID(),source:"browser demo",outcome:"completed",
     actor:a?{id:a.auditId??(a.auditId=crypto.randomUUID()),username:a.username,name:person?.name||a.name,role:a.access}:null,...event});
 }
-function demoSearch(x,a){
+function demoSearch(input,a){
+  const x=auditFilters(input), exportAll=input.export===true;
+  const words=x.q && auditSearchTerms(x.q);
   const all=backing.audit||[],anchor=Number(x.anchor||all.length);
   const contains=(v,q)=>JSON.stringify(v??"").toLowerCase().includes(q.toLowerCase());
-  const first = dayFromDateInput(Date.parse(x.first));
-  const last = dayFromDateInput(Date.parse(x.last));
+  const {first,last}=auditDateBounds(x);
   const parts=new Map(), outcomes=auditContext(all);
   const projected=all.map(e=>{
     const spans=auditSpans(e,parts.get(e.record),parts,outcomes);
     if(e.type==="shift" && e.changes?.parts) parts.set(e.record,e.changes.parts.after);
+    if (words) {
+      const terms=new Set(auditEventTerms(e));
+      if (!words.length || !words.every(word=>terms.has(word))) return null;
+    }
     return {...e,spans,...(["contract","payroll unlock"].includes(e.type) && spans.length ? {last:spans.at(-1)[1]} : {})};
   });
-  const hits=projected.filter(e=>+e.id<=anchor&&(!x.before||+e.id<+x.before)&&(!x.id||e.id===String(x.id))&&(!x.operation||e.operation===x.operation)&&
-    (!x.actor||contains(e.actor,x.actor))&&(!x.person||contains([e.people,e.names],x.person))&&(!x.q||contains(e,x.q))&&
+  const hits=projected.filter(e=>e && +e.id<=anchor&&(!x.before||+e.id<+x.before)&&(!x.id||e.id===String(x.id))&&(!x.operation||e.operation===x.operation)&&
+    (!x.actor||contains(e.actor,x.actor))&&(!x.person||e.people?.includes(x.person)||contains(e.names,x.person))&&
     (!x.action||e.action===x.action)&&(!x.outcome||e.outcome===x.outcome)&&(!x.since||Date.parse(e.stamp)>=Date.parse(x.since))&&
     (!x.until||Date.parse(e.stamp)<=Date.parse(x.until))&&((!x.first&&!x.last)||e.spans.some(([lo,hi])=>(!x.first||hi>=first)&&(!x.last||lo<=last)))).reverse();
-  const rows=x.export?hits:hits.slice(0,25);
-  demoEvent(a,{action:x.export?"Export audit CSV":x.id?"View audit event":"Search audit",count:rows.length});
-  return {rows,anchor,more:!x.export&&hits.length>25,coverage:backing.audit[0].stamp};
+  const rows=exportAll?hits:hits.slice(0,25);
+  demoEvent(a,{scope:x,action:exportAll?"Export audit CSV":x.id?"View audit event":"Search audit",count:rows.length});
+  return {rows,anchor,more:!exportAll&&hits.length>25,coverage:backing.audit[0].stamp};
 }
 async function previewRequest(raw, init) {
     try {
@@ -206,10 +215,11 @@ async function previewRequest(raw, init) {
           } else {
             if (a.access !== "Manager") reject("Manager access required.", 403);
             const aligned=alignShiftCredits(d.ledger,d.shifts).length;
+            const changedLeave=alignLeaveAttendance(d.ledger,d.shifts);
             const recovered=d.ledger.actuals.some(r=>r.wholeShiftAbsent && !r.duties && !r.beforeDeparture?.intervals) &&
               recoverPayrollDuties(d.ledger,[...backing.audit].reverse());
             if (recovered) d.ledger.rev++;
-            if (alignLeaveAttendance(d.ledger,d.shifts) || aligned || recovered) save();
+            if (upgradeLedger(d.ledger,d.shifts) || aligned || changedLeave || recovered) save();
             if(r==="audit"){result=demoSearch(x,a);save();}
             else if(r==="view"){if (!x.operation || !backing.audit.some(e=>e.operation===x.operation && e.actor?.id===a.auditId && e.action==="View "+x.view && e.outcome==="completed")) demoEvent(a,{...(x.operation?{operation:x.operation}:{}),action:"View "+x.view,first:x.first,last:x.last,people:[x.person].filter(Boolean),record:typeof x.record==="string" ? x.record.slice(0,100) : undefined});save();}
             else if (r === "rota") result = { ...d, actor: a.username };
@@ -232,7 +242,7 @@ async function previewRequest(raw, init) {
               }
               const op=x.operation || crypto.randomUUID();
               const changes=auditChanges(auditSnapshot(d),auditSnapshot(next),x.type,op,x.type==="unlock"?x.reason:undefined);
-              if(changes.length!==1 || x.type==="copyWeek")demoEvent(a,{action:x.type,operation:op,count:changes.length});
+              if(changes.length!==1 || x.type==="copyWeek")demoEvent(a,operationAuditEvent(x.type,op,changes));
               for(const change of changes)demoEvent(a,change);
               result=decisionReceipt(next,x);
               if (x.operation) (backing.receipts??={})[key]={signature,result};
@@ -258,7 +268,7 @@ async function previewRequest(raw, init) {
               saveMetadata(d, s, prior, x, a.username);
               d.shifts = d.shifts.filter((v) => v.id !== s.id).concat(s);
               d.ledger.rev++;
-              for(const event of auditChanges(before,auditSnapshot(d),prior?"Edit shift":"Add shift",x.operation||crypto.randomUUID()))demoEvent(a,event);
+              for(const event of savedShiftEvents(before,auditSnapshot(d),s,prior,x.operation||crypto.randomUUID()))demoEvent(a,event);
               save();result = s;
             } else if (r === "accounts" && !init.body) {
               result = {
