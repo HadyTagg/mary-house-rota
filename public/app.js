@@ -6,7 +6,7 @@ import {
   agreementConflicts,
   sicknessTiming, weekLeaveDuties, leaveDutyOn, individualLeaveTiming,
   absenceOutcome,
-  bookingFor, bookingRowShift, bookingLockedPeriod, weekBookingRows, attendanceBeforeSickness,
+  datedLeaveRows, bookingFor, bookingRowShift, bookingLockedPeriod, weekBookingRows, attendanceBeforeSickness,
 } from "./workforce.js";
 import {
   applyDecision,
@@ -26,7 +26,7 @@ import {
   overlaps,
   projectActualAttendance, attendanceLock,
   workedEntries,
-  durationOf, shiftTemplates, payrollLocked, lockedPeriod, shiftLockedPeriod, validWeek,
+  shiftCredit, intervalMinutes, clockMinutes, shiftTemplates, payrollLocked, lockedPeriod, shiftLockedPeriod, validWeek,
   handoverColumns, handoverRow, trainingFinish, trainingLockedPeriods, trainingBookingLock, canRecordAttendance, hasRoleTarget,
   leaveTypes,
   ranges,
@@ -125,10 +125,6 @@ let data,
   weekMemo = null;
 const activeStaff = () => data.people.filter((p) => !isArchived(data,p.id));
 const getPerson = (id) => data.people.find((p) => p.id === id);
-const weekShifts = () =>
-  data.shifts.filter((a) => a.day >= week * 7 && a.day < week * 7 + 7);
-const weekSessions = () =>
-  data.sessions.filter((s) => s.day >= week * 7 && s.day < week * 7 + 7);
 let coverDetails = [], lastCheckDay;
 function gaps() {
   const today=londonDay();
@@ -292,8 +288,8 @@ function render(keep = false) {
     gridScroll = [$(".scroller").scrollLeft, $(".scroller").scrollTop];
   weekTraining = floorTraining(data);
   const g = gaps(),
-    sessions = weekSessions(),
-    sh = weekShifts();
+    sessions = trainingSessionRows("week").filter(row => !row.session.individual),
+    sh = weekAssignments(data,week);
   const period = lockedPeriod(data.ledger,week*7);
   main.innerHTML =
     '<div class="intro"><div><div class="headingline"><h1>Weekly rota</h1><span class="pill draft">' + (period ? "Payroll locked" : "Working rota") + '</span></div><p class="sub">Mary House, Hastings <span aria-hidden="true">·</span> ' +
@@ -322,12 +318,12 @@ function render(keep = false) {
     metric(
       "book",
       "train",
-      sessions.filter((s) => !s.individual).length,
+      sessions.length,
       "Group training " + (sessions.length === 1 ? "session" : "sessions"),
       "training",
       (sessions.length === 1 ? esc(sessions[0].title) + "<br>" : "") +
         countLabel(
-          sessions.reduce((s, x) => s + x.people.length, 0),
+          sessions.reduce((sum, row) => sum + (row.booked ? row.session.people.length : 0), 0),
           "booking",
           "bookings",
         ),
@@ -816,18 +812,17 @@ function managementHeader(title, label, action, prefix, scope, person, filter) {
     select("Show",prefix+"Scope",[["week","Selected week"],["period","Current payroll period"],["all","All dates"]],scope) +
     staffSelect(prefix+"Staff",[["",filter.allLabel],...filter.people.map(p=>[p.id,p.name])],person) + '</div>';
 }
-function training() {
-  const filter = bookingStaffFilter("training", trainingPerson);
+function trainingSessionRows(scope, filter = {people:data.people, ids:null}) {
   const sessions = [];
   for (const session of data.sessions) {
-    const booked = inScope(session.day,trainingScope) && (!filter.ids || session.people.some(id=>filter.ids.has(id)));
+    const booked = inScope(session.day,scope) && (!filter.ids || session.people.some(id=>filter.ids.has(id)));
     const attendance = [];
     for (const person of filter.people) {
       if (filter.ids && !filter.ids.has(person.id)) continue;
       const record=data.ledger.attendance[session.id+"-"+person.id];
       if (!record) continue;
       const {day,interval}=attendanceFacts(session,record);
-      if (!inScope(day,trainingScope)) continue;
+      if (!inScope(day,scope)) continue;
       const present=hasAttended(record);
       const time=present && interval ? " · "+interval.map(clock).join("–") : "";
       const title=attendanceTitle(session,record,person.id);
@@ -835,13 +830,21 @@ function training() {
         (title!==session.title ? " · "+title : "")+
         (record.review ? " · Review required" : "")});
     }
-    if (booked || attendance.length) sessions.push({session,attendance,booked,day:Math.min(booked ? session.day : Infinity,...attendance.map(a=>a.day))});
+    if (booked || attendance.length) {
+      const title = booked ? session.title : [...new Set(attendance.map(a => a.title))].join(" / ");
+      sessions.push({session, attendance, booked, title, day:Math.min(booked ? session.day : Infinity, ...attendance.map(a=>a.day))});
+    }
   }
   sessions.sort((a,b)=>a.day-b.day || (a.session.start??0)-(b.session.start??0) || a.session.title.localeCompare(b.session.title));
+  return sessions;
+}
+function training() {
+  const filter = bookingStaffFilter("training", trainingPerson);
+  const sessions = trainingSessionRows(trainingScope,filter);
   return managementHeader("Training","Book training","bookTraining","training",trainingScope,trainingPerson,filter) +
     '<p class="leave-total"><strong>' + countLabel(sessions.length,"session","sessions") +
     '</strong> · ' + scopeTitle(trainingScope) + '</p>' +
-    (sessions.map(({session:s,attendance,booked}) => '<div class="listitem flex"><div><strong>' + esc(booked ? s.title : [...new Set(attendance.map(a=>a.title))].join(" / ")) +
+    (sessions.map(({session:s,attendance,booked,title}) => '<div class="listitem flex"><div><strong>' + esc(title) +
       '</strong><div class="sub">Scheduled ' + short(s.day) + ' · ' + sessionTime(s) +
       (!booked && attendance.some(a=>a.title!==s.title) ? " · "+esc(s.title) : "") + '</div>' +
       attendance.map(a=>'<div class="sub">'+esc(a.text)+'</div>').join("") + '<small>'  + countLabel(s.people.length,"attendee","attendees") + ' · ' + bookedTrainingDuration(s) +
@@ -1086,7 +1089,11 @@ function sync() {
   });
   if (draft.kind==="Split" && $("#secondDayOffset")?.value) draft.secondDayOffset=Number($("#secondDayOffset").value);
   else delete draft.secondDayOffset;
-  draft.credit = quarter(durationOf(draft.parts));
+  try {
+    draft.credit = shiftCredit(draft.parts);
+  } catch {
+    draft.credit = NaN;
+  }
 }
 let reviewedStaffing, staffingIntent;
 function impact() {
@@ -1645,7 +1652,7 @@ document.addEventListener("click", async (ev) => {
       return;
     }
     const parts = [[gap.start,gap.end % 1440]];
-    const patch = {kind:gap.band, parts, credit:quarter(durationOf(parts))};
+    const patch = {kind:gap.band, parts, credit:shiftCredit(parts)};
     const available = activeStaff().find(p => {
       const role = roleOn(data,p,gap.day);
       if (!matchesStaffingGap(data,gap,p.id,role)) return false;
@@ -1750,7 +1757,7 @@ document.addEventListener("change", (ev) => {
             ]
           : [[s, e]],
     });
-    draft.credit = quarter(durationOf(draft.parts));
+    draft.credit = shiftCredit(draft.parts);
     editorForm(false);
     $("#kind").focus();
   }
@@ -2732,7 +2739,7 @@ function openDeparture(id) {
   const [start,end]=defaultDay==="" || !worked.length ? shift.parts.at(-1) : worked.at(-1).map(t=>((t%1440)+1440)%1440);
   const initial = before
     ? ((before.cutoff % 1440) + 1440) % 1440
-    : (start + Math.floor(((end - start + 1440) % 1440) / 2)) % 1440;
+    : (start + Math.floor(clockMinutes(start,end) / 2)) % 1440;
   function collect() {
     return {
       type: "departure",
@@ -3320,23 +3327,11 @@ function sicknessForm(a, b, initialMode = "left") {
 }
 let leaveStaff = "",
   leaveScope = "week";
-// Booking rows keep the duty or credit date used by the booking editor.
-// Show time taken off under its first absent interval, as for Payroll entries.
-function datedLeaveRows(booking,records) {
-  if (booking.week!=null) return booking.rows;
-  return booking.rows.map(row=>{
-    if (!row.shift) return row;
-    const record=records.get(row.key ?? row.shift);
-    const absence=record?.booking===booking.id ? record.absence : null;
-    const start=absence?.duties?.[0]?.[0] ?? row.span?.[0] ?? absence?.span?.[0];
-    return start==null ? row : {...row,day:Math.floor(start/1440)};
-  });
-}
 function leaveWindow() {
   const filter = bookingStaffFilter("leave", leaveStaff);
   const isInView = (day) => inScope(day,leaveScope);
   const entries = [];
-  const records=new Map(data.ledger.actuals.map(a=>[a.id,a]));
+  const records=workedEntries(data);
   for (const b of data.ledger.bookings || []) {
     if (
       b.category === "Sick leave" ||
@@ -3355,7 +3350,7 @@ function leaveWindow() {
         locked: bookingLockedPeriod(data,b.person,b.rows),
       });
   }
-  for (const a of data.ledger.actuals) {
+  for (const a of records.values()) {
     if (
       a.booking ||
       (filter.ids && !filter.ids.has(a.person))
@@ -3437,7 +3432,7 @@ function teamLeave() {
 }
 
 function leaveHome(id) {
-  const records=new Map(data.ledger.actuals.map(a=>[a.id,a]));
+  const records=workedEntries(data);
   const bookings = (data.ledger.bookings || []).filter(
     (b) => b.person === id && b.category !== "Sick leave",
   );
@@ -3630,7 +3625,7 @@ function leaveForm(id, booking, shift) {
             numHours(
               "Leave hours",
               "lh" + i,
-              r.leave != null ? hours(quarter(r.leave)) : a ? hours(quarter(duty.reduce((sum,[s,e])=>sum+e-s,0))) : "",
+              r.leave != null ? hours(quarter(r.leave)) : a ? hours(quarter(intervalMinutes(duty))) : "",
             ) +
             "</fieldset>"
           );
@@ -3737,7 +3732,7 @@ function cancelBooking(b) {
     esc(getPerson(b.person).name),
     (b.week != null ? "<p>Cancel "+hours(b.weekMinutes)+" hours of leave for "+short(b.week*7)+" – "+short(b.week*7+6)+
       " and restore the shifts booked off?</p>" : "<p>Remove " +
-      datedLeaveRows(b,new Map(data.ledger.actuals.map(a=>[a.id,a])))
+      datedLeaveRows(b,workedEntries(data))
         .map((r) => short(r.day) + " (" + hours(quarter(r.leave)) + " h)")
         .join(", ") +
       " and restore the previous attendance records?</p>"),

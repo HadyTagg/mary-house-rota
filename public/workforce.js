@@ -4,8 +4,8 @@ import {
   ranges, departureRanges, absenceDuties,
   overlaps, learningActivities, checkRestoredWork, checkWeeklyTimeOff, confirmedDuties, coverRanges, timingUnresolved,
   clock, dateLabel, dutyTime,
-  hours, quarter,
-  weekendDuty, premiumMinutes, checkReservedCapacity,
+  hours, quarter, intervalMinutes, clockMinutes,
+  weekendCredit, checkReservedCapacity,
   leaveTypes, roleOn, validDay, validWeek, requireOpenDates, requireOpenPeriod, requireOpenEffective, attendanceLock,
 } from "./core.js";
 
@@ -67,7 +67,7 @@ function openDay(d, day) {
 // working duration and counts once, in the week of its first working start.
 export function addWorkingAssignment(total,duties) {
   if (!duties.length) return;
-  total.minutes+=quarter(duties.reduce((sum,[start,end])=>sum+end-start,0));
+  total.minutes+=quarter(intervalMinutes(duties));
   total.shifts++;
   total.days.add(Math.floor(duties[0][0]/1440));
 }
@@ -149,7 +149,7 @@ export function spanFor(shift, start, end, duty) {
     throw Error("Enter different start and finish times.");
   let s = Math.floor(lo/1440) * 1440 + start;
   if (s < lo) s += 1440;
-  const e = s + ((end - start + 1440) % 1440);
+  const e = s + clockMinutes(start,end);
   if (s < lo || e > hi || !rs.some((r) => overlaps(r, [s, e])))
     throw Error("The absence must fall within the "+(duty ? "selected duty." : "planned shift."));
   return [s, e];
@@ -202,7 +202,7 @@ export function sicknessTiming(shift,original,start,end,civilDay,departure=false
   const lo=civilDay*1440+start;
   for (const basis of [worked,plan]) {
     if (!basis.length) continue;
-    const hi=departure ? basis.at(-1)[1] : lo+(end-start+1440)%1440;
+    const hi=departure ? basis.at(-1)[1] : lo+clockMinutes(start,end);
     if (lo>=basis[0][0] && lo<hi && hi<=basis.at(-1)[1] && basis.some(r=>overlaps(r,[lo,hi])))
       return {span:[lo,hi],basis};
   }
@@ -220,7 +220,7 @@ export function segments(shift, span, duties=ranges(shift)) {
   return rows;
 }
 export function absenceCredit(shift, span, basis) {
-  const credit=basis ? quarter(basis.reduce((total,[s,e])=>total+e-s,0)) : shift.credit;
+  const credit=basis ? quarter(intervalMinutes(basis)) : shift.credit;
   const pieces = segments(shift, span,basis),
     elapsed = pieces
       .filter((x) => !x.absent)
@@ -234,6 +234,19 @@ export function wholeLeaveWeeks(day,count) {
   if (!validDay(day) || !Number.isInteger(count) || count < 1 || count > 52 || !validDay(first) || !validDay(last))
     return null;
   return [first,last];
+}
+// Booking rows keep the duty or credit date used by the booking editor.
+// Show time taken off under its first absent interval, as for Payroll entries.
+export function datedLeaveRows(booking,records) {
+  if (booking.week!=null) return booking.rows;
+  return booking.rows.map(row=>{
+    if (!row.shift) return row;
+    const record=records.get(row.key ?? row.shift);
+    const absence=record?.booking===booking.id ? record.absence : null;
+    const start=absence?.duties?.[0]?.[0] ?? row.span?.[0] ?? absence?.span?.[0];
+    return {...row, day:start==null ? row.day : Math.floor(start/1440),
+      leave:absence?.minutes ?? row.leave};
+  });
 }
 export function bookingFor(d, shiftId) {
   if (!shiftId) return;
@@ -281,7 +294,7 @@ export function absenceOutcome(shift,span,original,departure=false,wholeAssignme
   let intervals=recordedWorkAfterLeave(shift,original,span,departure);
   if (!intervals && !pay.worked)
     intervals=segments(shift,span,basis).filter(p=>!p.absent).map(p=>[p.s,p.e]);
-  if (intervals) pay.worked=quarter(intervals.reduce((sum,[s,e])=>sum+e-s,0));
+  if (intervals) pay.worked=quarter(intervalMinutes(intervals));
   const duties=segments(shift,span,basis).filter(piece=>piece.absent).map(piece=>[piece.s,piece.e]);
   return {...pay,intervals,duties};
 }
@@ -501,8 +514,7 @@ function setBooking(d, input, actor, stamp) {
     if (!shift) continue;
     const record=actuals.find(a=>a.id===shiftId);
     if (record?.booking===id) {
-      record.weekend=premiumMinutes(proposed,shift,record);
-      record.weekendShift=weekendDuty(proposed,shift,record);
+      Object.assign(record, weekendCredit(proposed,shift,record));
     }
     checkRestoredWork(proposed,shift,record,l.actuals.find(a=>a.id===shiftId));
   }

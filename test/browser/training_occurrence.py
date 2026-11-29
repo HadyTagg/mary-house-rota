@@ -121,6 +121,10 @@ def journey(database, case, before):
             original = entry["history"][0]["session"]
             assert "event" not in entry and (original["day"],original["start"],original["end"]) == (0,540,600)
             manager()
+            if not before:
+                metric = v.locator('.metric[data-action="training"]')
+                expect(metric.locator(".metric-value")).to_have_text("1")
+                expect(metric).to_contain_text("0 bookings")
             tab(v, "training")
             for i, person in enumerate(people):
                 displayed = "15:00–16:00" if before and i == 0 else "09:00–10:00"

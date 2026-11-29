@@ -29,18 +29,13 @@ export const groups = [
   "Activity coordinators",
   "Therapy leads",
 ];
-export const templates = {
-  Early: [450, 870, 420],
-  Late: [840, 1260, 420],
-  "Long day": [450, 1260, 810],
-  Night: [1230, 480, 690],
-  Custom: [540, 1020, 480],
-  Split: [450, 750, 300],
-};
 export const validDay = (day) => Number.isInteger(day) && Number.isFinite(dateAt(day).getTime());
 export const validWeek = (week) => Number.isInteger(week) && validDay(week * 7 + 6) && validDay(week * 7);
 export const quarter = minutes => Math.round(minutes / 15) * 15;
-export const durationOf = (parts) => parts.reduce((n, [s,e]) => n + (e-s+1440)%1440, 0);
+export function clockMinutes(start, end) {
+  return end - start + (end < start ? 1440 : 0);
+}
+export const durationOf = parts => parts.reduce((total, [start,end]) => total + clockMinutes(start,end), 0);
 export function shiftCredit(parts) {
   if (!Array.isArray(parts) || !parts.length || parts.some(pair => !Array.isArray(pair) ||
       pair.length !== 2 || pair.some(t => !Number.isInteger(t) || t < 0 || t >= 1440) || pair[0] === pair[1]))
@@ -49,11 +44,27 @@ export function shiftCredit(parts) {
   if (elapsed > 1440) throw Error("Shift intervals exceed 24 hours.");
   return quarter(elapsed);
 }
+// Clock pairs can cross midnight. Resolved duty intervals already include their dates.
+export function intervalMinutes(intervals) {
+  return intervals.reduce((total, [start, end]) => total + end - start, 0);
+}
+
+function shiftTemplate(start, end) {
+  return [start, end, shiftCredit([[start, end]])];
+}
+export const templates = {
+  Early: shiftTemplate(450, 870),
+  Late: shiftTemplate(840, 1260),
+  "Long day": shiftTemplate(450, 1260),
+  Night: shiftTemplate(1230, 480),
+  Custom: shiftTemplate(540, 1020),
+  Split: shiftTemplate(450, 750),
+};
 export function shiftTemplates(data, day) {
   const saved = (data.ledger.shiftTimes || []).filter((r) => r.day <= day).sort((a,b) => b.day-a.day)[0];
   const values = { ...templates };
   for (const [kind, pair] of Object.entries(saved?.times || {}))
-    values[kind] = [...pair, quarter(durationOf([pair]))];
+    values[kind] = shiftTemplate(...pair);
   return values;
 }
 export function lockedPeriod(ledger, first, last = first) {
@@ -115,7 +126,7 @@ export function ranges(shift) {
     // Within a 24-hour assignment the two clock pairs identify a unique valid ordering.
     const nextDay=index===1 && (shift.parts[0][1]<firstStart || start<firstStart);
     const base=(shift.day+Number(nextDay))*1440;
-    return [base+start,base+end+(end<start ? 1440 : 0)];
+    return [base+start, base+start+clockMinutes(start,end)];
   });
 }
 function validateSplitOrder(intervals,secondDayOffset) {
@@ -443,7 +454,7 @@ function staffingWindows(data, first, last) {
     for (const name of shiftBands) {
       const [s,e] = times[name];
       const start = day * 1440 + s;
-      windows.push({ name, day, start, end: start + durationOf([[s,e]]) });
+      windows.push({ name, day, start, end: start + clockMinutes(s,e) });
     }
   }
   return windows;
@@ -557,10 +568,10 @@ export function alignLeaveAttendance(ledger,shifts) {
       const intervals=recordedWorkAfterLeave(shift,row.original,record.absence.span);
       if (!intervals) { if (restoreCredit) changed++; continue; }
       record.intervals=intervals;
-      record.minutes=row.worked=quarter(intervals.reduce((sum,[s,e])=>sum+e-s,0));
+      record.minutes=row.worked=quarter(intervalMinutes(intervals));
       record.roundedWorkInterval=intervals.length>0 && !record.minutes;
       record.reconciledLeave=true;
-      record.weekend=premiumMinutes({ledger},shift,record);
+      Object.assign(record, weekendCredit({ledger},shift,record));
     } catch(error) {
       if (!timingUnresolved(shift,row.original)) throw error;
       record.review=true;
@@ -578,7 +589,7 @@ export function alignLeaveAttendance(ledger,shifts) {
     record.intervals=pay.intervals;
     record.minutes=pay.worked;
     record.roundedWorkInterval=!!pay.intervals.length && !pay.worked;
-    record.weekend=premiumMinutes({ledger},shift,record);
+    Object.assign(record, weekendCredit({ledger},shift,record));
     changed++;
   }
   for (const rec of ledger.actuals) {
@@ -587,7 +598,7 @@ export function alignLeaveAttendance(ledger,shifts) {
     const shift=shifts.find(s=>s.id===rec.id);
     if (!shift || shiftLockedPeriod({ledger},shift)) continue;
     const work=segments(shift,rec.absence.span).filter(p=>!p.absent).map(p=>[p.s,p.e]);
-    if (!work.length || quarter(work.reduce((sum,[s,e])=>sum+e-s,0))!==0) continue;
+    if (!work.length || quarter(intervalMinutes(work))!==0) continue;
     Object.assign(rec,{intervals:work,reconciledLeave:true,roundedWorkInterval:true});
     changed++;
   }
@@ -1030,21 +1041,27 @@ function premiumWindows(data,shift,record) {
   if (window) return [window];
   return weekendShift(day,effective,data) ? null : [];
 }
-export function weekendDuty(data,shift,record) {
-  const windows=premiumWindows(data,shift,record);
-  return windows==null || windows.some(([lo,hi])=>hi>lo);
-}
 function eligibleMinutes(intervals,windows) {
-  if (!windows) return intervals.reduce((sum,[lo,hi])=>sum+hi-lo,0);
+  if (!windows) return intervalMinutes(intervals);
   return intervals.reduce((sum,[lo,hi])=>sum+windows.reduce((n,[s,e])=>
     n+Math.max(0,Math.min(hi,e)-Math.max(lo,s)),0),0);
 }
-export function premiumMinutes(data,shift,record) {
-  if (record.category !== "Care worked") return 0;
-  const windows = premiumWindows(data,shift,record);
-  if (!windows) return quarter(record.minutes);
-  const elapsed=eligibleMinutes(coverRanges(shift,record),windows);
-  return Math.min(quarter(elapsed),quarter(record.minutes));
+export function weekendCredit(data, shift, record) {
+  const windows = premiumWindows(data, shift, record);
+  const weekendShift = windows == null || windows.some(([start, end]) => end > start);
+  let weekend = 0;
+  if (record.category === "Care worked") {
+    const worked = quarter(record.minutes);
+    weekend = windows == null ? worked :
+      Math.min(worked, quarter(eligibleMinutes(coverRanges(shift, record), windows)));
+  }
+  return {weekendShift, weekend};
+}
+export function premiumMinutes(data, shift, record) {
+  return weekendCredit(data, shift, record).weekend;
+}
+export function weekendDuty(data, shift, record) {
+  return weekendCredit(data, shift, record ?? {}).weekendShift;
 }
 export function upgradeLedger(ledger, shifts) {
   if (ledger.payRules === 2) return false;
@@ -1052,6 +1069,11 @@ export function upgradeLedger(ledger, shifts) {
   for (const a of ledger.actuals) {
     const shift = byId.get(a.id);
     if (payrollLocked(ledger,a.day) || (shift?.parts && shiftLockedPeriod({ledger},shift,a))) continue;
+    if (shift?.parts?.length) {
+      Object.assign(a, weekendCredit({ledger}, shift, a));
+      continue;
+    }
+    // Some early pay entries retain only the shift kind and credited minutes.
     a.weekendShift = weekendShift(a.day, shift, {ledger});
     a.weekend = shift?.kind === "Long day" && ((a.day%7)+7)%7===4
       ? Math.min(a.minutes,fridayLongMinutes({ledger},a.day)) * Number(a.category==="Care worked")
@@ -1069,16 +1091,14 @@ export function initialLedger(fixture) {
         !x.id.startsWith("anc-") && i % 97 === 0
           ? leaveTypes[Math.floor(i / 97) % 4]
           : "Care worked";
-      const qualifies = weekendShift(x.day, x);
-      return {
+      const record = {
         id: x.id,
         person: x.person,
         day: x.day,
         minutes: x.credit,
-        weekendShift: qualifies,
-        weekend: category === "Care worked" && qualifies ? x.credit : 0,
         category,
       };
+      return {...record, ...weekendCredit({ledger:{}}, x, record)};
     });
   return {
     rev: 1,
@@ -1107,8 +1127,7 @@ export function workedEntries(data) {
     const recorded = entries.get(shift.id);
     if (recorded && !recorded.pending) {
       const worked = quarter(recorded.minutes);
-      const outcome = {...recorded, minutes:worked, weekend:premiumMinutes(data,shift,recorded)};
-      outcome.weekendShift=weekendDuty(data,shift,recorded);
+      const outcome = {...recorded, minutes:worked, ...weekendCredit(data,shift,recorded)};
       if (recorded.minutes > 0 && !worked && (recorded.intervals || recorded.absence)) outcome.roundedWorkInterval = true;
       if (recorded.absence && recorded.minutes+recorded.absence.minutes===shift.credit)
         outcome.absence = {...recorded.absence, minutes:quarter(shift.credit)-worked};
@@ -1122,10 +1141,9 @@ export function workedEntries(data) {
       if (!row || !recorded.absence || recorded.review) continue;
       minutes = row.worked;
     }
-    const weekend = weekendShift(shift.day, shift, data);
-    entries.set(shift.id, { ...recorded, id: shift.id, person: shift.person,
-      day: shift.day, category: "Care worked", minutes, weekendShift: weekend,
-      weekend: premiumMinutes(data,shift,{...recorded,category:"Care worked",minutes,assumed:true,intervals}), intervals, pending: false, assumed: true });
+    const outcome = {...recorded, id:shift.id, person:shift.person, day:shift.day,
+      category:"Care worked", minutes, intervals, pending:false, assumed:true};
+    entries.set(shift.id, {...outcome, ...weekendCredit(data, shift, outcome)});
   }
   return entries;
 }
@@ -1204,7 +1222,7 @@ function hoursReport(data,weeks,entries,start,planner) {
       if (!rec || rec.category !== "Care worked") continue;
       const worked = coverRanges(shift,rec);
       const remaining = trainingRelease(worked,trainingSlots,p.id);
-      const elapsed = remaining.reduce((sum,[lo,hi])=>sum+hi-lo,0);
+      const elapsed = intervalMinutes(remaining);
       const windows = premiumWindows(data,shift,rec);
       let partial=0,partialPremium=0;
       for (const slot of legacyPartial) {
@@ -1216,7 +1234,7 @@ function hoursReport(data,weeks,entries,start,planner) {
         partialPremium+=Math.min(deduction,quarter(eligibleMinutes(during,windows)));
         slot.remaining-=deduction;
       }
-      if (!w || (!partial && elapsed === worked.reduce((sum,[lo,hi])=>sum+hi-lo,0))) continue;
+      if (!w || (!partial && elapsed === intervalMinutes(worked))) continue;
       const care = Math.max(0,Math.min(quarter(rec.minutes),quarter(elapsed))-partial);
       w["Care worked"] += care - quarter(rec.minutes);
       if (rec.weekend) {
@@ -1536,7 +1554,7 @@ export function projectActualAttendance(data,source,previous,input) {
     intervals=ranges({day,parts});
     validateSplitOrder(intervals,input.secondDayOffset);
   }
-  const actualDuration = source ? (intervals || ranges(source)).reduce((sum,[s,e]) => sum+e-s,0) : 0;
+  const actualDuration = source ? intervalMinutes(intervals || ranges(source)) : 0;
   if (input.noWork===true && input.category==="Care worked" && (intervals || (input.minutes!=null && input.minutes!==0)))
     throw Error("Choose no work or enter the worked interval.");
   // An explicitly confirmed short duty keeps its factual intervals even when care pay rounds to zero.
@@ -1577,8 +1595,7 @@ export function projectActualAttendance(data,source,previous,input) {
     minutes: paid,
     category: input.category,
   });
-  a.weekend=source ? premiumMinutes(data,source,a) : 0;
-  a.weekendShift=!!source && weekendDuty(data,source,a);
+  Object.assign(a, source ? weekendCredit(data,source,a) : {weekend:0, weekendShift:false});
   return a;
 }
 export function applyDecision(data, input, actor, stamp) {
@@ -1901,8 +1918,7 @@ export function applyDecision(data, input, actor, stamp) {
         minutes: quarter(input.leave),
       },
     };
-    record.weekend=premiumMinutes(data,shift,record);
-    record.weekendShift=weekendDuty(data,shift,record);
+    Object.assign(record, weekendCredit(data,shift,record));
     checkRestoredWork(data,shift,record,old);
     l.actuals = l.actuals.filter((a) => a.id !== shift.id).concat(record);
   } else if (input.type === "actual") {
@@ -2413,10 +2429,10 @@ export function conflictingAttendance(data,{start=-Infinity,end=Infinity,session
           if (other.context==="separate") separateAttended+=other.credit;
         }
       }
-      const available=free.reduce((total,[lo,hi])=>total+hi-lo,0);
+      const available=intervalMinutes(free);
       if (separateCare.length) {
         for (const interval of separateCare) free=subtractInterval(free,...interval);
-        const outsideCare=free.reduce((total,[lo,hi])=>total+hi-lo,0);
+        const outsideCare=intervalMinutes(free);
         if (separateAttended>outsideCare) {
           conflicts.push({...entry,availableOutsideCare:outsideCare,shortfallMinutes:separateAttended-outsideCare,dutyDays:[...new Set([...careDays,...reservations.map(r=>r.originDay)])],reason:"Separate training: "+separateAttended+" minutes attended, "+
             outsideCare+" minutes available outside confirmed care and other reservations. Enter the actual attended times or correct the attendance before signing payroll."});
