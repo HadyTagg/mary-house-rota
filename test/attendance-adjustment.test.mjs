@@ -104,3 +104,25 @@ test("a reopened corrected Split and its second-only correction keep their dated
   assert.equal(pay[0]["Care worked"],120);
   assert.equal(pay[1]["Care worked"],0);
 });
+
+test("the departure lock follows the corrected Split across payroll periods and preserves its signed version",()=>{
+  const d=demoRota();
+  const parts=[[1230,1410],[60,480]];
+  const split=allocate(d,"MH033",61,"Split",parts);
+  const midnight=allocate(d,"MH034",62,"Night",[[1230,0]]);
+  decide(d,"actual",{id:split.id,category:"Care worked",actualDay:62,parts,minutes:600,reason:"Working dates confirmed"});
+  decide(d,"close",{start:9,weeks:13});
+  const frozen=structuredClone(d.ledger.closed);
+  assert.equal(attendanceLock(d,split.day,split).start,9);
+  assert.equal(attendanceLock(d,midnight.day,midnight),undefined);
+  const departure={id:split.id,absenceDay:63,finish:240,category:"Sick leave",worked:360,leave:240,reason:"Fictional early departure"};
+  const before=structuredClone(d);
+  assert.throws(()=>decide(d,"departure",departure),/01\/02\/2027.*28\/02\/2027/);
+  assert.deepEqual(d,before);
+  decide(d,"unlock",{weeks:13,version:1,reason:"Authorised review"});
+  assert.equal(attendanceLock(d,split.day,split),undefined);
+  decide(d,"departure",departure);
+  const report=periodReport(d,5,9).find(p=>p.id===split.person).rows[3];
+  assert.deepEqual([report["Care worked"],report["Sick leave"]],[360,240]);
+  assert.deepEqual(d.ledger.periods.find(p=>p.weeks===13 && p.version===1),frozen);
+});

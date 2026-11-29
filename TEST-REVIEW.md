@@ -1,3 +1,15 @@
+# Mary House Rota 1.19.6-test.12
+
+The starting TEST commit was `0e2beaf08dfc31abab988120e6b6caa4744f4e5e`.
+
+- Move a default-context 09:00–10:00 course to the following Monday at 15:00–16:00. Keep two nurses’ original attendance. Reconstruct one historical record whose only copy of the original session is in attendance history. Day view should show both nurses available either side of training. Their open and signed handovers should each show three care hours and one paid training hour for the four-hour duty. Check the earlier staff issue and signed version.
+- Record five minutes of training at 10:00 during a 07:30–14:40 duty. The attendance editor and reopened detail should show five minutes attended and zero paid hours. Cover should resume at 10:05. After training, 425 care minutes round to seven hours. Absence leaves 7.25 care hours. An authorised half-hour payment for an absent attendee should leave factual attendance at zero.
+- Correct the Split starting on 30 January 2027 to 31 January evening and 1 February morning. Sign February from a second session. Verify the pre-existing lock, the stale form, direct refusal and filtered audit CSV. Unlock and record a 04:00 departure. Six care and four sick hours should appear in the originating week.
+
+New publications also show the factual duration of a direct course shorter than a quarter hour. Check that a five-minute attendance on a free date reads “5 minutes” for staff and that an earlier issue still displays its stored version’s wording.
+
+Run `npm test`. Run `python test/browser/training_occurrence.py --postgres retained`, repeat with `short`, and run `python test/browser/departure_lock.py --postgres`. Repeat these three cases with the standalone HTML path in place of `--postgres`.
+
 # Mary House Rota 1.19.6-test.11
 
 The starting TEST commit was `f8d2dd6768b7831a6166513075bbeacdcfb30374`. In PostgreSQL and the standalone preview, the Leave list offered to edit a Payroll-origin Sunday Night absence after the following Monday's period was signed. Save rejected the change. The planner-origin entry already showed the lock. A rejected cancellation of annual leave paid alongside an overnight duty was indexed only on Sunday. Searching either affected date now finds the same audit event while the duty belongs to the employee.

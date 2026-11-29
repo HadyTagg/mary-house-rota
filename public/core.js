@@ -1180,27 +1180,28 @@ function hoursReport(data,weeks,entries,start,planner) {
         entry = {attended:s.credit};
       }
       if (!entry) continue;
-      const w = rows[Math.floor((entry.day ?? s.day) / 7) - start];
-      const event = entry.event ?? s;
-      if (hasAttended(entry) && !entry.attendedInterval && unknownLearning(data, event, p.id)) {
+      const {event,day,interval,minutes,paidMinutes}=attendanceFacts(s,entry);
+      const attendedCredit=quarter(minutes);
+      const w = rows[Math.floor(day / 7) - start];
+      if (minutes>0 && !interval && unknownLearning(data, event, p.id)) {
         if (w) {
-          w["Training to review"] += quarter(entry.attended);
-          if (planner) w["Training paid"] += quarter(entry.attended);
+          w["Training to review"] += attendedCredit;
+          if (planner) w["Training paid"] += attendedCredit;
         }
         continue;
       }
-      if (effectiveTrainingContext(event)!=="separate" && hasAttended(entry)) {
-        const times = entry.attendedInterval ?? (event.start != null ? [event.start,event.end] : null);
+      if (effectiveTrainingContext(event)!=="separate" && minutes>0) {
+        const times = interval ?? (event.start != null ? [event.start,event.end] : null);
         if (times) {
-          const slot={day:entry.day ?? event.day,start:times[0],end:times[1],people:[p.id]};
-          if (!entry.attendedInterval && quarter(entry.attended)<quarter(event.credit))
-            legacyPartial.push({...slot,remaining:quarter(entry.attended)});
+          const slot={day,start:times[0],end:times[1],people:[p.id]};
+          if (!interval && attendedCredit<quarter(event.credit))
+            legacyPartial.push({...slot,remaining:attendedCredit});
           else trainingSlots.push(slot);
         }
       }
       if (w) {
-        w["Training attended"] += quarter(entry.attended);
-        w["Training paid"] += quarter(planner ? entry.attended : entry.paid);
+        w["Training attended"] += attendedCredit;
+        w["Training paid"] += planner ? attendedCredit : paidMinutes;
       }
     }
     if (trainingSlots.length || legacyPartial.length) for (const shift of data.shifts) {
@@ -1249,8 +1250,8 @@ function hoursReport(data,weeks,entries,start,planner) {
     };
   });
 }
-function attendanceEvent(session,previous) {
-  return previous?.event ?? previous?.history?.find(h=>h.recordedDay===(previous.day ?? session?.day))?.session ?? session;
+export function attendanceEvent(session,previous) {
+  return previous?.event ?? previous?.history?.find(h=>h.session && h.recordedDay===(previous.day ?? session?.day))?.session ?? session;
 }
 // Original timed course rows predate the context field and reserve their
 // interval against care allocations. Apply the same rule to factual attendance.
@@ -1259,6 +1260,18 @@ function effectiveTrainingContext(event) {
 }
 export function hasAttended(entry) {
   return !!(entry && (entry.attended > 0 || entry.fullAttendance || entry.attendedInterval));
+}
+// An older partial decision may retain a duration but no factual start or finish.
+// Keep the occurrence available for reservation checks without inventing an interval.
+export function attendanceFacts(session,entry) {
+  const occurrence=attendanceEvent(session,entry);
+  const day=entry?.day ?? occurrence.day;
+  const event=day===occurrence.day ? occurrence : {...occurrence,day};
+  const full=entry?.fullAttendance ?? (entry?.attended>0 && entry.attended===event.credit);
+  const interval=entry?.attendedInterval ?? (full && event.start!=null ? [event.start,event.end] : null);
+  const minutes=interval ? interval[1]-interval[0] : full ? event.credit : entry?.attended ?? 0;
+  const recordedOnly=minutes>0 && !interval && !full;
+  return {event,day,interval,minutes,recordedOnly,paidMinutes:quarter(entry?.paid ?? entry?.attended ?? 0)};
 }
 function attendanceTimes(selectedEvent,previous,input) {
   let attendedInterval = null;
@@ -1278,6 +1291,14 @@ function attendanceTimes(selectedEvent,previous,input) {
   if (fullAttendance && selectedEvent.start!=null && quarter(attended)===0)
     attendedInterval = [selectedEvent.start,selectedEvent.end];
   return {attendedInterval,attended,fullAttendance};
+}
+export function projectTrainingAttendance(session,previous,input) {
+  const retain=input.keepDate!==false;
+  const event=attendanceEvent(session,retain ? previous : null);
+  if (!event) throw Error("Check the attendee and minutes.");
+  const times=attendanceTimes(event,previous,input);
+  const day=retain ? previous?.day ?? event.day : event.day;
+  return {...attendanceFacts(event,{...times,day,paid:input.paid}),...times};
 }
 // A course amendment affects its booking. An attendance decision replaces one person's
 // previous factual interval, or the provisional booking while attendance is outstanding.
@@ -1310,18 +1331,17 @@ export function trainingImpactDays(data, session, person, attempt) {
     const booked=session.people.includes(id);
     const entry=data.ledger.attendance[session.id+"-"+id];
     if (!booked && !entry) continue;
-    const event=attendanceEvent(session,entry);
-    const recorded={...event,day:entry?.day ?? event.day};
+    const {event:recorded}=attendanceFacts(session,entry);
     if (booked && (!attempt || !entry || entry.review)) include(session,id,eventWindow(session));
     if (entry) {
-      days.add(event.day);
-      include(recorded,id,entry.attendedInterval ?? (hasAttended(entry) || !attempt ? eventWindow(event) : null));
+      days.add(attendanceEvent(session,entry).day);
+      include(recorded,id,entry.attendedInterval ?? (hasAttended(entry) || !attempt ? eventWindow(recorded) : null));
     }
     if (!attempt) continue;
     const next=attempt.keepDate===false ? session : recorded;
     let window=eventWindow(next), outcome;
     try {
-      outcome=attendanceTimes(next,entry,attempt);
+      outcome=projectTrainingAttendance(session,entry,attempt);
     } catch {
       // Invalid attempts can still be indexed by the established course dates.
     }
@@ -1331,7 +1351,7 @@ export function trainingImpactDays(data, session, person, attempt) {
       if (attended>0 || attendedInterval) {
         // All courses on this date share capacity. A timed attendance can also
         // leave too little room for another course with separate untimed hours.
-        const attendance={...data.ledger.attendance,[session.id+"-"+id]:{...outcome,day:next.day,event:next}};
+        const attendance={...data.ledger.attendance,[session.id+"-"+id]:outcome};
         const projected={...data,ledger:{...data.ledger,attendance}};
         for (const conflict of conflictingAttendance(projected,{day:next.day,personId:id}))
           for (const origin of conflict.dutyDays ?? []) days.add(origin);
@@ -1360,7 +1380,8 @@ export function canRecordAttendance(data,session,id) {
 export function attendanceNeedsTimes(data,session,person) {
   const entry=data.ledger.attendance[session.id+"-"+person];
   if (!entry || entry.review) return session.people.includes(person) && unknownLearning(data,session,person);
-  return hasAttended(entry) && !entry.attendedInterval && unknownLearning(data,entry.event ?? session,person);
+  const {event,interval,minutes}=attendanceFacts(session,entry);
+  return minutes>0 && !interval && unknownLearning(data,event,person);
 }
 export function trainingToReconcile(data,start,end) {
   const outstanding = conflictingAttendance(data,{start,end});
@@ -1369,11 +1390,11 @@ export function trainingToReconcile(data,start,end) {
       const booked = session.people.includes(person.id);
       const entry = data.ledger.attendance[session.id+"-"+person.id];
       if (!booked && !entry) continue;
-      const event = entry?.event ?? session;
+      const {day}=attendanceFacts(session,entry);
       const needsTimes=attendanceNeedsTimes(data,session,person.id);
       const unresolved = !entry || entry.review || needsTimes;
       if (unresolved && [...trainingImpactDays(data,session,person.id)].some(day=>day>=start*7 && day<end*7))
-        outstanding.push({session:session.id,title:session.title,person:person.name,day:event.day,
+        outstanding.push({session:session.id,title:attendanceTitle(session,entry,person.id),person:person.name,day,
           ...(needsTimes ? {reason:"Enter attendance start and finish times to reconcile training with care before sign-off."} : {})});
     }
   }
@@ -1793,10 +1814,8 @@ export function applyDecision(data, input, actor, stamp) {
         const id=key.slice(prior.id.length+1);
         const wasBooked=prior.people.includes(id), booked=people.includes(id);
         if ((!wasBooked && !booked) || (sameSchedule && wasBooked===booked)) continue;
-        entry.event ??= structuredClone(
-          entry.history?.find((h) => h.recordedDay === entry.day)?.session ??
-            prior,
-        );
+        const facts=attendanceFacts(prior,entry);
+        entry.event ??= structuredClone(attendanceEvent(prior,entry));
         // Carry any spelling correction made before this occurrence was rescheduled.
         if (sameOccurrence(prior,entry,id) && entry.event.title!==prior.title)
           entry.event={...entry.event,title:prior.title};
@@ -1806,6 +1825,7 @@ export function applyDecision(data, input, actor, stamp) {
           session: structuredClone(prior),
           recordedDay: entry.day,
           attended: entry.attended,
+          ...(facts.recordedOnly ? {} : {attendanceMinutes:facts.minutes}),
           paid: entry.paid,
           reason: entry.reason,
           actor: entry.actor,
@@ -1822,8 +1842,7 @@ export function applyDecision(data, input, actor, stamp) {
   } else if (input.type === "attendance") {
     const s = data.sessions.find((s) => s.id === input.session);
     const previous = l.attendance[input.session + "-" + input.person];
-    const selectedEvent=attendanceEvent(s,input.keepDate===false ? null : previous);
-    const {attendedInterval,attended,fullAttendance}=attendanceTimes(selectedEvent,previous,input);
+    const {event:selectedEvent,day,attendedInterval,attended,fullAttendance,paidMinutes}=projectTrainingAttendance(s,previous,input);
     const paid = input.paid ?? attended;
     if (
       !s ||
@@ -1835,7 +1854,6 @@ export function applyDecision(data, input, actor, stamp) {
     requireOpenPeriod(trainingLockedPeriods(data,s,input.person,input)[0]);
     if (quarter(attended) !== quarter(paid) && !reason)
       throw Error("Give a reason for the paid-hours override.");
-    const day=input.keepDate !== false ? (previous?.day ?? selectedEvent.day) : s.day;
     if (payrollLocked(l, day))
       throw Error("This handover is locked.");
     const interval=attendedInterval ?? (selectedEvent.start == null ? null : [selectedEvent.start,selectedEvent.end]);
@@ -1854,7 +1872,7 @@ export function applyDecision(data, input, actor, stamp) {
       review: false,
       history: previous?.history || [],
       attended:quarter(attended),
-      paid:quarter(paid),
+      paid:paidMinutes,
       reason,
       actor,
       stamp,
@@ -1871,13 +1889,12 @@ export function applyDecision(data, input, actor, stamp) {
       !reason
     )
       throw Error("Enter the worked hours, leave hours, category and reason.");
-    requireOpenPeriod(shiftLockedPeriod(data,shift));
+    requireOpenPeriod(attendanceLock(data,shift.day,shift));
     if (bookingFor(data, input.id))
       throw Error("Amend or cancel the linked absence booking first.");
     const old=l.actuals.find(a=>a.id===shift.id);
     const original=old && Object.hasOwn(old,"beforeDeparture") ? attendanceBeforeSickness(shift,old) : old ?? null;
     const {span,basis}=sicknessTiming(shift,original,input.finish,shift.parts.at(-1)[1],input.absenceDay,true);
-    requireOpenPeriod(lockedIntervals(l,basis));
     const pay=absenceOutcome(shift,span,original,true,false,basis);
     if (quarter(input.worked)!==pay.worked || quarter(input.leave)!==pay.leave)
       throw Error("Worked and leave hours must match recorded attendance and the departure time.");
@@ -2030,7 +2047,7 @@ export function applyDecision(data, input, actor, stamp) {
       reason,
       gaps,
       dailyMet,
-      intervalsVersion: 16,
+      intervalsVersion: 17,
       trainingBlocks: structuredClone(
         floorTraining(data).filter(
           (s) => s.day >= input.week * 7 && s.day <= input.week * 7 + 7,
@@ -2336,8 +2353,8 @@ export function learningActivities(data) {
       };
       if (booked && (!entry || entry.review)) add(session,null,session.credit,"Booked");
       if (!hasAttended(entry)) continue;
-      const event=attendanceEvent(session,entry);
-      add({...event,title:attendanceTitle(session,entry,person.id),day:entry.day ?? event.day},entry.attendedInterval,entry.attended,"Attended");
+      const {event,interval,minutes}=attendanceFacts(session,entry);
+      add({...event,title:attendanceTitle(session,entry,person.id)},interval,minutes,"Attended");
     }
   }
   return activities;
@@ -2410,10 +2427,8 @@ export function conflictingAttendance(data,{start=-Infinity,end=Infinity,session
         const interval=learningInterval(other);
         if (interval) free=subtractInterval(free,...interval);
         else {
-          const record=data.ledger.attendance[other.id+"-"+person];
-          const duration=record.fullAttendance ? (record.event?.credit ?? other.credit) : other.credit;
-          attended+=duration;
-          if (other.context==="separate") separateAttended+=duration;
+          attended+=other.credit;
+          if (other.context==="separate") separateAttended+=other.credit;
         }
       }
       const available=free.reduce((total,[lo,hi])=>total+hi-lo,0);

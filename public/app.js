@@ -13,7 +13,7 @@ import {
   reopenedPeriod, payrollOverlap, nextPayrollStart, gapShiftDay, annualPickup,
   floorTraining,
   unknownLearning, attendanceNeedsTimes, conflictingAttendance, withdrawalImpact, shiftStaffingImpact, projectedShift,
-  hasAttended, attendanceTitle, roleOn,
+  hasAttended, attendanceEvent, attendanceFacts, attendanceTitle, projectTrainingAttendance, roleOn,
   allocationRole, assignedRole, learningActivities, roleNeedsReview, actualGridDay, absenceDuties, weekAssignments, weeklyDirectory,
   timingUnresolved,
   dayAssignments,
@@ -27,7 +27,7 @@ import {
   projectActualAttendance, attendanceLock,
   workedEntries,
   durationOf, shiftTemplates, payrollLocked, lockedPeriod, shiftLockedPeriod, validWeek,
-  handoverColumns, handoverRow, partialTrainingMinutes, trainingFinish, trainingLockedPeriods, trainingBookingLock, canRecordAttendance, hasRoleTarget,
+  handoverColumns, handoverRow, trainingFinish, trainingLockedPeriods, trainingBookingLock, canRecordAttendance, hasRoleTarget,
   leaveTypes,
   ranges,
   roles,
@@ -825,10 +825,8 @@ function training() {
       if (filter.ids && !filter.ids.has(person.id)) continue;
       const record=data.ledger.attendance[session.id+"-"+person.id];
       if (!record) continue;
-      const event=record.event ?? session;
-      const day=record.day ?? event.day;
+      const {day,interval}=attendanceFacts(session,record);
       if (!inScope(day,trainingScope)) continue;
-      const interval=record.attendedInterval ?? (event.start!=null ? [event.start,event.end] : null);
       const present=hasAttended(record);
       const time=present && interval ? " · "+interval.map(clock).join("–") : "";
       const title=attendanceTitle(session,record,person.id);
@@ -845,8 +843,8 @@ function training() {
     (sessions.map(({session:s,attendance,booked}) => '<div class="listitem flex"><div><strong>' + esc(booked ? s.title : [...new Set(attendance.map(a=>a.title))].join(" / ")) +
       '</strong><div class="sub">Scheduled ' + short(s.day) + ' · ' + sessionTime(s) +
       (!booked && attendance.some(a=>a.title!==s.title) ? " · "+esc(s.title) : "") + '</div>' +
-      attendance.map(a=>'<div class="sub">'+esc(a.text)+'</div>').join("") + '<small>'  + countLabel(s.people.length,"attendee","attendees") + ' · ' + hours(quarter(s.credit)) +
-      ' h per person</small></div>' + command("View session","session",s.id) + '</div>').join("") ||
+      attendance.map(a=>'<div class="sub">'+esc(a.text)+'</div>').join("") + '<small>'  + countLabel(s.people.length,"attendee","attendees") + ' · ' + bookedTrainingDuration(s) +
+      ' per person</small></div>' + command("View session","session",s.id) + '</div>').join("") ||
       "<p>No training matches this selection.</p>") + "</div>";
 }
 function panel(title, kicker, body, foot = "", focus = true) {
@@ -1296,8 +1294,8 @@ function sessionPanel(id) {
     '<p class="badge-line">' +
       sessionTime(s) +
       " · " +
-      hours(quarter(s.credit)) +
-      " hours booked</p>" +
+      bookedTrainingDuration(s) +
+      " booked</p>" +
       conflicts.map(c=>'<p class="impact">'+esc(c.person+" · "+short(c.day)+" · "+c.reason)+"</p>").join("") +
       (needTimes.length
         ? '<p class="impact">Training timing unresolved. Enter attendance times or record absence for '+needTimes.map(p=>esc(p.name)).join(", ")+'.</p>'
@@ -1316,6 +1314,8 @@ function sessionPanel(id) {
       ]
         .map((id) => {
           const a = data.ledger.attendance[s.id + "-" + id];
+          const facts = a && attendanceFacts(s,a);
+          const title = a && attendanceTitle(s,a,id);
           return (
             '<div class="listitem"><strong>' +
             esc(getPerson(id).name) +
@@ -1325,14 +1325,12 @@ function sessionPanel(id) {
               : "") +
             (!s.people.includes(id) ? " · Removed from booking" : "") +
             '<p class="sub">' +
-            (a
-              ? hours(quarter(a.attended)) + " h attended · " + hours(quarter(a.paid)) + " h paid"
-              : "Awaiting attendance") +
-            (a
-              ? " · " +
-                short(a.day ?? s.day) +
+            (facts
+              ? attendanceSummary(facts) + " · " + short(facts.day) +
+                (facts.interval ? " · " + facts.interval.map(clock).join("–") : "") +
+                (title !== s.title ? " · " + esc(title) : "") +
                 (a.reason ? " · " + esc(a.reason) : "")
-              : "") +
+              : "Awaiting attendance") +
             (a?.history?.length
               ? "<details><summary>Previous decisions</summary>" +
                 a.history
@@ -1343,10 +1341,7 @@ function sessionPanel(id) {
                       " · " +
                       esc(h.session.title) +
                       " · " +
-                      hours(h.attended) +
-                      " h attended / " +
-                      hours(h.paid) +
-                      " h paid · " +
+                      attendanceSummary({minutes:h.attendanceMinutes ?? h.attended, paidMinutes:h.paid, recordedOnly:h.attendanceMinutes==null}) + " · " +
                       esc(h.reason) +
                       "</p>",
                   )
@@ -1363,24 +1358,40 @@ function sessionPanel(id) {
         .join(""),
   );
 }
+function attendanceSummary({minutes,paidMinutes,recordedOnly}) {
+  const attendance = recordedOnly
+    ? countLabel(hours(minutes),"hour","hours")+" of recorded attendance credit"
+    : countLabel(minutes,"minute","minutes")+" attended";
+  return attendance+" · "+countLabel(hours(paidMinutes),"paid hour","paid hours");
+}
 function attendanceForm(session,person,record) {
-  const retained = record?.event ?? record?.history?.find(h=>h.recordedDay===record.day)?.session ?? session;
-  const legacy = record && record.attended > 0 && record.attended !== quarter(retained.credit) && !record.attendedInterval;
+  const saved=attendanceFacts(session,record);
+  const retained=saved.event;
+  const legacy=saved.recordedOnly;
   const choices = [["full","Full session"],["partial",retained.start==null ? "Enter attended times" : "Partial attendance"],["absent","Did not attend"]];
   if (legacy) choices.push(["recorded","Keep previously recorded hours"]);
   const initial = record?.fullAttendance ? "full" : record?.attendedInterval ? "partial" : record?.attended===0 ? "absent" : legacy ? "recorded" : "full";
   function event() { return $("#attDate")?.value==="new" ? session : retained; }
-  function amount() {
+  function draftAttendance() {
     const mode=$("#attMode").value;
-    if (mode==="partial") return partialTrainingMinutes(event(),minutes($("#attStart").value),minutes($("#attEnd").value));
-    if (mode==="absent") return 0;
-    return quarter(mode==="recorded" ? record.attended : event().credit);
+    return {type:"attendance",session:session.id,person,keepDate:$("#attDate")?.value!=="new",
+      attendanceMode:mode,...(mode==="recorded" ? {attended:record.attended} : {}),
+      paid:$("#override").value==="" ? null : enteredMinutes("override"),reason:$("#paidReason").value,
+      attendStart:mode==="partial" ? minutes($("#attStart").value) : null,
+      attendEnd:mode==="partial" ? minutes($("#attEnd").value) : null};
   }
   function update() {
     const mode=$("#attMode").value;
     $("#attTimes").hidden=mode==="absent" || mode==="recorded" || (mode==="full" && event().start==null);
-    try { $("#attended").value=hours(amount()); $("#attHint").textContent=mode==="full" && unknownLearning(data,event(),person) ? "Choose Enter attended times to reconcile this session with care on the same date." : ""; }
-    catch (e) { $("#attended").value=""; $("#attHint").textContent=e.message; }
+    try {
+      const facts=projectTrainingAttendance(session,record,draftAttendance());
+      $("#attendanceSummary").textContent=attendanceSummary(facts);
+      $("#attHint").textContent=mode==="full" && unknownLearning(data,facts.event,person)
+        ? "Choose Enter attended times to reconcile this session with care on the same date." : "";
+    } catch (e) {
+      $("#attendanceSummary").textContent="";
+      $("#attHint").textContent=e.message;
+    }
   }
   function times(pair) {
     $("#attStart").value=pair?.[0]!=null ? clock(pair[0]) : "";
@@ -1388,17 +1399,15 @@ function attendanceForm(session,person,record) {
   }
   decisionForm("Training attendance",esc(getPerson(person).name),
     (record?.review ? select("Post reviewed attendance to","attDate",[
-      ["original","Recorded date · "+short(record.day)],["new","Session date · "+short(session.day)]],"original") : "")+
+      ["original","Recorded date · "+short(saved.day)],["new","Session date · "+short(session.day)]],"original") : "")+
     select("Attendance","attMode",choices,initial)+'<div class="pair" id="attTimes">'+
     field("Attendance start","attStart","","time")+field("Attendance finish","attEnd","","time")+'</div>'+
-    field("Hours attended","attended","","number","readonly")+'<p class="sub" id="attHint" aria-live="polite"></p>'+
+    '<p class="sub" id="attHint" aria-live="polite"></p>'+
     numHours("Paid hours override (optional)","override",record && record.paid!==record.attended ? hours(record.paid) : "")+
-    field("Override reason","paidReason",record?.reason||""),() => {
-      const mode=$("#attMode").value;
-      return {type:"attendance",session:session.id,person,keepDate:$("#attDate")?.value!=="new",
-        attendanceMode:mode, attended:amount(), paid:$("#override").value==="" ? null : enteredMinutes("override"),
-        attendStart:mode==="partial" ? minutes($("#attStart").value) : null,
-        attendEnd:mode==="partial" ? minutes($("#attEnd").value) : null, reason:$("#paidReason").value};
+    field("Override reason","paidReason",record?.reason||"")+
+    '<p id="attendanceSummary" aria-live="polite"></p>',() => {
+      const input=draftAttendance();
+      return {...input,attended:projectTrainingAttendance(session,record,input).attended};
     });
   times(record?.attendedInterval ?? [event().start,event().end]);
   $("#attDate")?.addEventListener("change",()=>{
@@ -1407,6 +1416,7 @@ function attendanceForm(session,person,record) {
   });
   $("#attMode").onchange=()=>{ if ($("#attMode").value==="full") times([event().start,event().end]); update(); };
   for (const id of ["attStart","attEnd"]) $("#"+id).oninput=()=>{ $("#attMode").value="partial"; update(); };
+  $("#override").oninput=update;
   update();
 }
 function dayPanel(d) {
@@ -1832,23 +1842,23 @@ const numHours = (label, id, n) =>
   field(label, id, n, "number", 'min="0" step="any"');
 const enteredMinutes = (id) =>
   $("#" + id).value === "" ? NaN : quarter(Number($("#" + id).value) * 60);
-function watchBookingLock(getPeriod) {
-  const form = drawer.querySelector(".drawer-main");
+function showDecisionLock(period) {
   const error = $("#decisionError");
   const button = drawer.querySelector('[data-action="commitDecision"]');
-  function check() {
-    const period = getPeriod();
-    if (period) {
-      error.textContent = "Payroll is locked for "+periodLabel(period.start??0,period.weeks)+
-        ". Unlock it in Payroll handover first.";
-      error.dataset.locked = "yes";
-      button.disabled = true;
-    } else if (error.dataset.locked) {
-      delete error.dataset.locked;
-      error.textContent = "";
-      button.disabled = false;
-    }
+  if (period) {
+    const action = period.missingReport ? "Restore the missing signed handover first." : "Unlock it in Payroll handover first.";
+    error.textContent = "Payroll is locked for "+periodLabel(period.start??0,period.weeks)+". "+action;
+    error.dataset.locked = "yes";
+    button.disabled = true;
+  } else if (error.dataset.locked) {
+    delete error.dataset.locked;
+    error.textContent = "";
+    button.disabled = false;
   }
+}
+function watchBookingLock(getPeriod) {
+  const form = drawer.querySelector(".drawer-main");
+  const check = () => showDecisionLock(getPeriod());
   form.addEventListener("change",check);
   form.addEventListener("input",check);
   check();
@@ -2016,10 +2026,12 @@ function entrySummary(record) {
         .map((r) => short(r.day) + " " + hours(quarter(r.leave)) + " h")
         .join(", ")
     );
-  if (record.attended != null)
-    return (
-      hours(record.attended) + " h attended · " + hours(record.paid) + " h paid"
-    );
+  if (record.attended != null) {
+    const event=attendanceEvent(null,record);
+    return attendanceSummary(event || record.attendedInterval
+      ? attendanceFacts(event ?? {day:record.day},record)
+      : {minutes:record.attended, paidMinutes:record.paid, recordedOnly:true});
+  }
   return (
     esc(record.category || record.kind) +
     " · " +
@@ -2634,6 +2646,16 @@ document.addEventListener("click", async (ev) => {
             const current=data.shifts.find(s=>s.id===input.id);
             if (current && !shiftLockedPeriod(data,current)) openWithdrawal(current,input.reason);
           }
+          if (error.status===409 && input.type==="departure") {
+            const latest=await api("rota");
+            const current=latest.shifts.find(s=>s.id===input.id);
+            const period=current && attendanceLock(latest,current.day,current);
+            if (period) {
+              $("#departureImpact").hidden=true;
+              showDecisionLock(period);
+              return;
+            }
+          }
           throw error;
         }
         retryDecision=input;
@@ -2783,6 +2805,12 @@ function openDeparture(id) {
     }
   }
   defaults();
+  const period=attendanceLock(data,shift.day,shift);
+  if (period) {
+    $("#departureImpact").hidden=true;
+    showDecisionLock(period);
+    return;
+  }
   $("#departureDay").onchange = $("#leftTime").oninput = () => {
     defaults();
     preview();
@@ -2795,9 +2823,12 @@ function openDeparture(id) {
     $("#" + fieldId).oninput = preview;
   preview();
 }
+function bookedTrainingDuration(session) {
+  return session.credit%60===0 ? countLabel(session.credit/60,"hour","hours") : countLabel(session.credit,"minute","minutes");
+}
 function sessionTime(s) {
-  return s.start === null
-    ? hours(quarter(s.credit)) + " h · direct entry"
+  return s.start == null
+    ? bookedTrainingDuration(s) + " · direct entry"
     : clock(s.start) + "–" + clock(s.end);
 }
 function isoDay(day) { return dateAt(day).toISOString().slice(0,10); }

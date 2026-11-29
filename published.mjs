@@ -8,6 +8,14 @@ import {
   timingUnresolved,
 } from "./public/core.js";
 
+function publishedTrainingTime(session,version) {
+  const timed=version>=17 ? session.start!=null : session.start!==null;
+  if (timed) return clock(session.start)+"–"+clock(session.end);
+  if (version>=17 && session.credit%15!==0) return session.credit+(session.credit===1 ? " minute" : " minutes");
+  const minutes=version>=3 ? quarter(session.credit) : session.credit;
+  return (minutes / 60).toLocaleString("en-GB",{maximumFractionDigits:2})+" h";
+}
+
 // Every value in this object is rendered in the published planner.
 export function publishedWeek(data, week, legacyDirectory, viewerPerson) {
   if (!validWeek(week))
@@ -90,7 +98,7 @@ export function publishedWeek(data, week, legacyDirectory, viewerPerson) {
         .get(id)
         ?.days[
           s.day - week * 7
-        ]?.push({ kind: "Training", ...(p.intervalsVersion>=4 ? {status:s.status} : {}), ...(p.intervalsVersion>=3 ? {title:s.title} : {}), time: s.start === null ? ((p.intervalsVersion>=3 ? quarter(s.credit) : s.credit) / 60).toLocaleString("en-GB", { maximumFractionDigits: 2 }) + " h" : clock(s.start) + "–" + clock(s.end) });
+        ]?.push({ kind: "Training", ...(p.intervalsVersion>=4 ? {status:s.status} : {}), ...(p.intervalsVersion>=3 ? {title:s.title} : {}), time:publishedTrainingTime(s,p.intervalsVersion) });
     }
   for (const b of p.bookings ?? [])
     for (const r of b.rows)

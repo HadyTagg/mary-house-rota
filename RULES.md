@@ -1,4 +1,4 @@
-# Mary House test rules, version 1.19.6-test.11
+# Mary House test rules, version 1.19.6-test.12
 
 ## Rota and staffing
 
