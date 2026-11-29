@@ -116,3 +116,20 @@ test("the staff issue shows five factual minutes on a free day and keeps earlier
   assert.deepEqual(staffTimes(d),[["Direct 5","5 minutes"],["Direct 15","0.25 h"]]);
   assert.deepEqual(totals(core.payReport(d,4),person),[0,15]);
 });
+
+test("retained learning and a pending booking contribute on their respective dates",()=>{
+  const d=demoRota(), [retained,removed]=people;
+  const course={title:"Team briefing",mode:"timed",people,day:0,start:540,end:600};
+  duty(d,retained,480,720);
+  decide(d,"session",course);
+  const id=d.sessions.at(-1).id;
+  for (const person of people)
+    decide(d,"attendance",{session:id,person,attendanceMode:"partial",attendStart:545,attendEnd:575,
+      paid:60,reason:"Authorised allowance"});
+  decide(d,"session",{...course,id,day:7,people:[retained]});
+  const original=core.plannerWeekHours(d,0), moved=core.plannerWeekHours(d,1);
+  assert.deepEqual([original.get(retained).total,original.get(retained).training],[240,30]);
+  assert.deepEqual([original.get(removed).total,original.get(removed).training],[30,30]);
+  assert.deepEqual([moved.get(retained).training,moved.get(removed).training],[60,0]);
+  assert.deepEqual(totals(core.payReport(d,4),retained),[210,60]);
+});

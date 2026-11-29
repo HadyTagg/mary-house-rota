@@ -1,6 +1,6 @@
-# Mary House Rota 1.19.6-test.13
+# Mary House Rota 1.19.6-test.14
 
-This TEST release follows `1.19.6-test.11` at GitHub commit `0e2beaf08dfc31abab988120e6b6caa4744f4e5e`. See `TEST-REVIEW.md` for the training attendance and early-departure checks.
+This TEST release follows `1.19.6-test.13` at commit `36ca45b43aa5eaf94df88014bd58e7aee1a95b70`. The weekly planner retains attended training on its recorded date after a group moves. Direct-hours course durations are stored to the nearest minute. Payroll rounds paid training to the nearest quarter hour.
 
 A local PostgreSQL test application and matching standalone HTML preview. A fresh installation opens on the current week with 50 fictional staff across nine roles, an empty planner and one manager account, Rowan Ellis. Use fictional records. A fresh installation has zero staffing targets for every role, daily cover and female staffing. An explicitly configured database or ROTA_DATA directory continues to use its own records.
 
@@ -19,7 +19,7 @@ The first install downloads dependencies. The server starts a local PostgreSQL c
 
 ## Try the standalone preview
 
-Open Mary_House_Rota_Preview_1.19.6-test.13.html in a browser. Use the fictional manager sign-in displayed on the preview’s login screen. Changes persist in that browser when local storage is available. The PostgreSQL build stores its own records. To try the published planner as a staff member, add a profile, create their individual Staff account under **Settings → Manage accounts**, publish a week, sign out and sign in with that account.
+Open Mary_House_Rota_Preview_1.19.6-test.14.html in a browser. Use the fictional manager sign-in displayed on the preview’s login screen. Changes persist in that browser when local storage is available. The PostgreSQL build stores its own records. To try the published planner as a staff member, add a profile, create their individual Staff account under **Settings → Manage accounts**, publish a week, sign out and sign in with that account.
 
 ## Weekly rota
 

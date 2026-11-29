@@ -1,4 +1,4 @@
-# Mary House test rules, version 1.19.6-test.13
+# Mary House test rules, version 1.19.6-test.14
 
 ## Rota and staffing
 
@@ -26,6 +26,8 @@ Managers may publish a shortfall with a reason. Firm agreement conflicts block p
 - A manager can sign a four- or five-week period, including rostered future work under the current assumption. A new payroll period must be disjoint from all signed periods. Unlocking reserves the original dates for re-signing. Signing freezes the report. Confirm cut-off arrangements for later sickness and training, post-lock approval authority and notification before operational use. Any manager may unlock the whole period with a reason. Signing it again retains the previous report and issues a new version. The output is a manual handover.
 
 For direct-hours training, recorded work extending into the training date triggers a timing check. Enter attended times before signing to reconcile any overlap, including attendance so short that it rounds to zero paid hours. An approved payment for an absent attendee contributes to paid training. The absent attendee provides their usual shift cover.
+
+A course booked in decimal hours retains its duration to the nearest minute. When a group moves to another date, retained attendance counts on the recorded date. The new booking contributes planned hours only for people still booked. A same-day amendment keeps the planned hours for a current attendee pending review.
 
 Partial training attendance rounds elapsed minutes once to the nearest 15 (7 minutes down, 8 up). The actual interval must fit the booked duration. Exact attendance times determine staffing cover. Total hours include care, training at its paid value, annual, compassionate, maternity and sick leave, and exceptional paid credits. Variance is total hours less contracted hours. Exceptional paid credits remain separate.
 

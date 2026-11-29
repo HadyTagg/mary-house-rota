@@ -481,13 +481,14 @@ function shiftChip(a, gaps, civilDay, outcome, placement) {
   );
 }
 function sessChip(s) {
+  const review=s.status==="Attended" && data.ledger.attendance[s.id+"-"+s.people[0]]?.review;
   return (
     '<button class="chip training" data-session="' +
     s.id +
     '"><span class="shiftline">' +
     I("book") +
     esc(s.title) + '</span><span class="time">' + esc(s.status ?? "Training") + ' · ' +
-    sessionTime(s) +
+    sessionTime(s) + (review ? " · Attendance review required" : "") +
     "</span></button>"
   );
 }
@@ -2462,7 +2463,7 @@ document.addEventListener("click", async (ev) => {
         unpaid: 0,
         credit: existing && originalMode === "direct" && $("#trMode").value === "direct" &&
           $("#trHrs").valueAsNumber === hours(existing.credit)
-          ? existing.credit : enteredMinutes("trHrs"),
+          ? existing.credit : Math.round($("#trHrs").valueAsNumber * 60),
       }),
     );
     $("#attendeeSearch").oninput = event => {

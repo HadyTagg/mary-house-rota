@@ -1138,6 +1138,18 @@ export function plannerWeekHours(data,week,entries = workedEntries(data)) {
     total:handoverRow(p.total)["Total hours"], training:p.total["Training paid"], timingReview:p.total["Training to review"]
   }]));
 }
+function* reportTrainingFacts(data,person,planner) {
+  for (const session of data.sessions) {
+    const entry=data.ledger.attendance[session.id+"-"+person];
+    const recorded=entry && attendanceFacts(session,entry);
+    if (planner && session.people.includes(person) && (!entry || entry.review)) {
+      yield attendanceFacts(session,{attended:session.credit});
+      // A same-day amendment keeps the planned duration until reconciliation.
+      if (recorded?.day===session.day) continue;
+    }
+    if (recorded) yield recorded;
+  }
+}
 function hoursReport(data,weeks,entries,start,planner) {
   const outcomes = Array.from(entries.values());
   if (!Number.isInteger(weeks) || weeks < 1 || weeks > 5) throw Error("Choose a valid payroll period.");
@@ -1161,14 +1173,7 @@ function hoursReport(data,weeks,entries,start,planner) {
       w[a.category] += quarter(a.minutes);
       w["Weekend worked"] += quarter(a.weekend || 0);
     }
-    for (const s of data.sessions) {
-      let entry = data.ledger.attendance[s.id + "-" + p.id];
-      if (planner && (!entry || entry.review)) {
-        if (!s.people.includes(p.id)) continue;
-        entry = {attended:s.credit};
-      }
-      if (!entry) continue;
-      const {event,day,interval,minutes,paidMinutes}=attendanceFacts(s,entry);
+    for (const {event,day,interval,minutes,paidMinutes} of reportTrainingFacts(data,p.id,planner)) {
       const attendedCredit=quarter(minutes);
       const w = rows[Math.floor(day / 7) - start];
       if (minutes>0 && !interval && unknownLearning(data, event, p.id)) {

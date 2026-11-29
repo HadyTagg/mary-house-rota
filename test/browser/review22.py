@@ -147,7 +147,7 @@ def workflows(page, view, second, other, reader, staff, navigate, request, decis
         view.locator("#trHrs").fill("0.4")
         view.locator('[name="trPeople"][value="MH004"]').check()
         commit(view)
-        assert state()["sessions"][-1]["credit"]==30
+        assert state()["sessions"][-1]["credit"]==24
         sid=decision("session",day=0,title="Historical course",people=[pid],mode="direct",credit=20)["session"]
         attend(sid,pid,"full")
         entry=state()["ledger"]["attendance"]
@@ -167,7 +167,7 @@ def workflows(page, view, second, other, reader, staff, navigate, request, decis
         view.locator("[data-editsession]").click()
         view.locator("#trHrs").fill("0.4")
         commit(view)
-        assert next(s["credit"] for s in state()["sessions"] if s["id"]==sid)==30
+        assert next(s["credit"] for s in state()["sessions"] if s["id"]==sid)==24
         training(sid)
         view.locator(f'[data-attend="{sid},{pid}"]').click()
         view.locator("#attDate").select_option("new")
@@ -177,8 +177,72 @@ def workflows(page, view, second, other, reader, staff, navigate, request, decis
         pdf(pid,{1:.5,5:.5},2)
         assert state()["ledger"]["periods"][0]==frozen
         changes=request(page,"audit",dict(action="session",q=sid,export=True))["rows"]
-        assert any(e["changes"].get("credit")=={"before":20,"after":30} for e in changes),changes
+        assert any(e["changes"].get("credit")=={"before":20,"after":24} for e in changes),changes
         audit("session",pid,record=sid)
+    elif case=="retained":
+        pid, peer = "MH001", "MH002"
+        person_name = state()["people"][0]["name"]
+        sid = decision("session", title="Original workshop", day=0, people=[pid, peer],
+                       mode="timed", start=540, end=600)["session"]
+        attend(sid, pid, "full")
+        original = publish()
+        training(sid)
+        view.locator("[data-editsession]").click()
+        view.locator("#trDay").fill(iso(28))
+        view.locator(f'[name="trPeople"][value="{pid}"]').uncheck()
+        commit(view)
+        page.reload()
+        manager()
+        row = view.locator(".personrow").filter(has_text=person_name).first
+        expect(row.locator(".weekly-hours").first).to_contain_text("1 h total")
+        expect(row.locator(".training-hours")).to_contain_text("Includes 1 h training")
+        expect(row.locator(".chip.training")).to_contain_text("Attendance review required")
+        manager(4)
+        expect(row.locator(".weekly-hours").first).to_contain_text("0 h total")
+        expect(row.locator(".chip.training")).to_have_count(0)
+        publish()
+        navigate(reader, "/planner?week=0")
+        staff_cell = staff.locator(".personrow").filter(has_text=person_name).locator("td").first
+        expect(staff_cell).to_contain_text("09:00–10:00")
+        expect(staff_cell).to_contain_text("Attended")
+        expect(staff_cell).not_to_contain_text("review required")
+        assert "Reconcile" in decision("close", 422, start=0, weeks=4)["error"]
+        pdf(pid, {1:1, 5:1})
+        attend(sid, pid, "full")
+        manager()
+        expect(row.locator(".chip.training")).not_to_contain_text("review required")
+        sign()
+        pdf(pid, {1:1, 5:1}, 1)
+        assert original in state()["ledger"]["publications"]
+    elif case=="minutes":
+        pid = "MH003"
+        manager()
+        tab(view, "training")
+        for raw, minutes in [("0.10", 6), ("0.20", 12)]:
+            act(view, "bookTraining")
+            view.locator("#trTitle").fill(f"Direct {minutes}")
+            view.locator("#trDay").fill(iso(0))
+            view.locator("#trMode").select_option("direct")
+            view.locator("#trHrs").fill(raw)
+            view.locator(f'[name="trPeople"][value="{pid}"]').check()
+            commit(view)
+            session = state()["sessions"][-1]
+            assert session["credit"] == minutes
+            attend(session["id"], pid, "full")
+            record = state()["ledger"]["attendance"][session["id"]+"-"+pid]
+            assert record["paid"] == (0 if minutes == 6 else 15)
+            training(session["id"])
+            expect(view.locator("#drawer")).to_contain_text(f"{minutes} minutes attended")
+            manager()
+            tab(view, "training")
+        publish()
+        navigate(reader, "/planner?week=0")
+        name = next(p["name"] for p in state()["people"] if p["id"] == pid)
+        cell = staff.locator(".personrow").filter(has_text=name).locator("td").first
+        for label in ["6 minutes", "12 minutes"]:
+            expect(cell).to_contain_text(label)
+        sign()
+        pdf(pid, {1:.25, 5:.25}, 1)
     elif case=="profile":
         pid="MH001"
         allocate(pid,0,"Early",[[450,870]])

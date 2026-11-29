@@ -1,3 +1,7 @@
+# Mary House Rota 1.19.6-test.14
+
+From TEST `36ca45b43aa5eaf94df88014bd58e7aee1a95b70`. Move a group course to another week and remove a person who attended. Check the original weekly total, retained review marker, destination week, staff issue and payroll after reconciliation. Book direct durations of 0.10 and 0.20 hours. Check six and twelve minutes on the course and publication, with zero and fifteen minutes paid respectively.
+
 # Mary House Rota 1.19.6-test.13
 
 Starting TEST commit `66ff6e5f060734921e02001793f019c715580a18`.
