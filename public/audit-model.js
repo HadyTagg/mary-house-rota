@@ -1,4 +1,4 @@
-import {ranges,validDay,validWeek,copySourceShifts,absenceDuties,leaveTypes,payrollPeriods,trainingImpactDays,trainingBookingDays,trainingFinish} from "./core.js";
+import {affectedDutyRanges,payrollLocked,ranges,validDay,validWeek,copySourceShifts,absenceDuties,leaveTypes,payrollPeriods,trainingImpactDays,trainingBookingDays,trainingFinish} from "./core.js";
 import {roleList,spanFor,individualLeaveTiming,sicknessTiming,attendanceBeforeSickness} from "./workforce.js";
 // Build audit records from committed domain objects. Unlisted fields never leave this projection.
 const fields = "departure duties absenceDay context actualDay roleDay id person day week start end from to weeks title name role sex email payRef archived contract pattern once days kinds limit maxShifts firm kind parts credit status category minutes attended paid attendedInterval fullAttendance review weekMinutes keepShifts duration mode people version length minimum roles band nurse senior support chef counts times female rows shift creditShift leave worked span cutoff absence intervals extraPaid eligible".split(" ");
@@ -110,6 +110,25 @@ export function rejectedBookingScope(rows,shifts,storedRows=[],actuals=[],weeks=
 export function bookingRejection(data,input) {
   const booking=data.ledger.bookings?.find(b=>b.id===input.id);
   const scope=rejectedBookingScope(Array.isArray(input.rows) ? input.rows : [],data.shifts,booking?.rows,data.ledger.actuals,[input.week,booking?.week]);
+  // A Monday absence may be refused by the Sunday period that owns the assignment.
+  // Include protected duty dates as well as the civil dates of the attempted booking.
+  const protectedDates=[];
+  for (const row of [...(booking?.rows ?? []),...(Array.isArray(input.rows) ? input.rows : [])]) {
+    const shift=data.shifts.find(s=>s.id===row?.shift);
+    if (!shift) continue;
+    const actual=data.ledger.actuals.find(r=>r.id===shift.id);
+    for (const range of affectedDutyRanges(shift,actual).concat(booking?.rows.includes(row) ? row.original?.intervals ?? [] : [])) {
+      for (const [first,last] of civilSpan(range)) {
+        for (let day=first;day<=last;day++)
+          if (payrollLocked(data.ledger,day)) protectedDates.push([day,day]);
+      }
+    }
+  }
+  if (protectedDates.length) {
+    scope.spans=mergeAuditSpans([...(scope.spans ?? []),...protectedDates]);
+    scope.first=scope.spans[0][0];
+    scope.last=scope.spans.at(-1)[1];
+  }
   const person=data.people.find(p=>p.id===(booking?.person ?? input.person ?? data.shifts.find(s=>s.id===scope.record)?.person));
   return {...scope,people:person ? [person.id] : [],names:person ? [person.name] : []};
 }
@@ -139,9 +158,8 @@ export function rejectedShiftScope(data,route,input) {
         pair.every(t=>Number.isInteger(t) && t>=0 && t<1440))) return [[day,day]];
     return shiftAuditSpan(day,parts);
   }
-  const original=mergeAuditSpans([...dates(shift?.day ?? actual?.day,shift?.parts),
-    ...(actual?.intervals || []).flatMap(civilSpan),
-    ...(absenceDuties(shift,actual) ?? []).flatMap(civilSpan)]);
+  const original=mergeAuditSpans(shift ? affectedDutyRanges(shift,actual).flatMap(civilSpan) :
+    [...dates(actual?.day),...(actual?.intervals ?? []).flatMap(civilSpan),...(absenceDuties(null,actual) ?? []).flatMap(civilSpan)]);
   const originalPerson=shift?.person ?? actual?.person;
   if (withdraw) {
     const profile=data.people.find(p=>p.id===originalPerson);

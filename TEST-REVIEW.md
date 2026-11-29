@@ -1,3 +1,18 @@
+# Mary House Rota 1.19.6-test.10
+
+Starting TEST was 1.19.6-test.9 at GitHub `9e09d16759daf9245d792a523f5babfd8d4fc706`. Its packaged commit `367dad5cb5f190d02d73b6ffb0f75830edc7524b` has the same source tree.
+
+| Shared rule | Before and after |
+|---|---|
+| Weekly duty placement | A rostered Sunday Night with annual leave on Monday 02:00–04:00 showed the full shift and “Attendance times unresolved” in the manager grid. The working and published grids now read the same dated work and absence intervals. Day view and the manager's Sunday cell retain the recorded evidence. The manager sees the leave category and staff see Unavailable. |
+| Exact time and paid credit | The Leave form, both sickness routes and their save decisions use the same absence outcome. Attendance and payable credit stay distinct. Staffing checks, Day view and payroll use the same actual training interval subtraction, with rounding in payroll. A short worked interval can provide cover even when care pay rounds to zero. |
+| Concurrent withdrawals | The previous confirmation rejected an unrelated save and continued to show an obsolete warning after a material change. Both save backends recompute the displayed withdrawal using the current record. A changed impact returns the revised warning and keeps the manager’s reason for another deliberate submission. |
+| Dates of a payroll-lock refusal | Cancelling the Monday leave was correctly blocked by the signed Sunday period. The rejection only indexed Monday on a rostered Night. Linked leave decisions now include the protected duty dates in the audit filter alongside the attempted absence date. Separate alongside-work credits retain their own dates. |
+
+The worked Night pays 9.5 care + 2 annual leave in the Sunday assignment’s period. Cancellation restores 11.5 care. An earlier signature and staff issue stay retrievable. Compare both valid representations of attendance and older records without saved absence intervals in `test/shared-duty.test.mjs`.
+
+Run `npm test`. Run `python test/browser/shared_duty.py --postgres` and repeat with the current standalone HTML path. Add `--confirmed` to exercise explicitly confirmed attendance. Add `--journey` for two managers, cancellation and resubmission, a material withdrawal warning, short-work sickness, a five-minute attended course, publication, a cross-period leave refusal, audit CSV, unlock and two signed PDFs. The combined journey uses four weeks in PostgreSQL and five in the phone preview.
+
 # Mary House Rota 1.19.6-test.9
 
 Starting TEST was `1.19.6-test.8`, GitHub `6cefb1faec841493f57db01041c0472e8909830d`, packaged source `bc42f29f7c851f20836b90cffb0874dfc945b115`, tree `0f34b65445d51ff899cc9b920e32460e626b2565`.

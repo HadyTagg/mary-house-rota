@@ -276,13 +276,14 @@ export function recordedWorkAfterLeave(shift,original,span,departure=false) {
   });
 }
 export function absenceOutcome(shift,span,original,departure=false,wholeAssignment=false,basis) {
-  if (wholeAssignment) return {worked:0,leave:quarter(shift.credit),intervals:[]};
+  if (wholeAssignment) return {worked:0,leave:quarter(shift.credit),intervals:[],duties:basis ?? ranges(shift)};
   const pay=absenceCredit(shift,span,basis);
   let intervals=recordedWorkAfterLeave(shift,original,span,departure);
   if (!intervals && !pay.worked)
     intervals=segments(shift,span,basis).filter(p=>!p.absent).map(p=>[p.s,p.e]);
   if (intervals) pay.worked=quarter(intervals.reduce((sum,[s,e])=>sum+e-s,0));
-  return {...pay,intervals};
+  const duties=segments(shift,span,basis).filter(piece=>piece.absent).map(piece=>[piece.s,piece.e]);
+  return {...pay,intervals,duties};
 }
 export function attendanceBeforeSickness(shift,sick) {
   const prior=sick.beforeDeparture;
@@ -426,7 +427,7 @@ function setBooking(d, input, actor, stamp) {
         (row.absenceDay==null && row.end!==shift.parts.at(-1)[1])))
       throw Error("A sickness departure must end at the scheduled finish.");
     const defaults = shift
-      ? absenceOutcome(shift,span,original,departure,weekly || (category==="Sick leave" && row.start===null && row.end===null),timing?.basis)
+      ? absenceOutcome(shift,span,original,departure,weekly || (category==="Sick leave" && row.start===null && row.end===null),timing?.basis ?? weeklyDuties)
       : { worked: 0, leave: 0 };
     const leave = weekly ? 0 : quarter(row.leave ?? defaults.leave),
       worked = quarter(row.worked ?? defaults.worked);
@@ -444,9 +445,7 @@ function setBooking(d, input, actor, stamp) {
       category,
       minutes: leave,
       span,
-      ...(weeklyDuties ? {duties:weeklyDuties} : {}),
-      ...(timing?.basis ? {duties:row.start==null && category==="Sick leave" ? timing.basis :
-        segments(shift,span,timing.basis).filter(p=>p.absent).map(p=>[p.s,p.e])} : {}),
+      ...(shift ? {duties:defaults.duties} : {}),
     };
     const record = {
       id: key,

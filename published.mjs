@@ -3,7 +3,7 @@ import {
   clock, validWeek, quarter,
   roles,
   applyDecision,
-  coverRanges, splitDutyDays, dutyTime, actualGridDay, separateAbsence, gridAbsenceRanges, datedWholeAbsence,
+  coverRanges, dutyPlacement, workInCell, splitDutyDays, dutyTime, actualGridDay, separateAbsence, gridAbsenceRanges, datedWholeAbsence,
   trainingRelease,
   timingUnresolved,
 } from "./public/core.js";
@@ -33,16 +33,13 @@ export function publishedWeek(data, week, legacyDirectory, viewerPerson) {
       cell.push(entry);
       dutyRoles.set(entry,p.shiftRoles?.[shift.id] ?? person.role);
     };
-    const day=p.intervalsVersion>=6 ? actualGridDay(shift,record,p.intervalsVersion>=16) : p.intervalsVersion===5 ? record?.actualDay ?? shift.day : shift.day;
-    const span=p.intervalsVersion>=6 && separateAbsence(shift,record,p.intervalsVersion>=15,day);
-    const dutyDays=p.intervalsVersion>=8 ? splitDutyDays(shift,record,p.intervalsVersion>=11) : p.intervalsVersion===7 && versionSevenDutyDays(shift,record);
-    const absences=p.intervalsVersion>=8 ? gridAbsenceRanges(shift,record,p.intervalsVersion>=9,p.intervalsVersion>=10,dutyDays,p.intervalsVersion>=12,p.intervalsVersion>=15,day) : (span ? [span] : []);
+    const {day,splitDays:dutyDays,absences,whole,work:duties}=p.intervalsVersion>=16 ?
+      dutyPlacement(shift,record) : historicalPlacement(p,shift,record);
     for (const [start,end] of absences)
       addDuty(Math.floor(start/1440),{kind:"Unavailable",time:p.intervalsVersion>=16 ? dutyTime([start,end]) : clock(start)+"–"+clock(end)});
-    if (p.intervalsVersion>=9 && datedWholeAbsence(shift,record,p.intervalsVersion>=10,p.intervalsVersion>=12)) continue;
+    if (whole) continue;
     const cell=person.days[day-week*7];
     if (!cell && !dutyDays) continue;
-    const duties=p.intervalsVersion ? coverRanges(shift,record) : legacyPublishedRanges(shift,record);
     const release=work=>trainingRelease(work,p.trainingBlocks ?? p.sessions ?? [],shift.person);
     const assignment = p.shiftRoles?.[shift.id];
     const extra = p.intervalsVersion
@@ -61,7 +58,7 @@ export function publishedWeek(data, week, legacyDirectory, viewerPerson) {
       for (const dutyDay of dutyDays) {
         const startsOnDay=([start])=>Math.floor(start/1440)===dutyDay;
         // Keep training fragments with their duty when it continues past midnight.
-        const work=p.intervalsVersion>=11 ? release(duties.filter(startsOnDay)) : release(duties).filter(startsOnDay);
+        const work=p.intervalsVersion>=11 ? release(workInCell(duties,dutyDays,dutyDay)) : release(duties).filter(startsOnDay);
         addDuty(dutyDay,work.length ?
           {kind:shift.kind,time:work.map(pair=>p.intervalsVersion>=11 ? dutyTime(pair) : pair.map(clock).join("–")).join(" / ")+(p.intervalsVersion>=9 && shift.status==="Requested" ? " · Requested" : "")+(extra ? " · "+extra : "")} :
           {kind:"Unavailable",time:""});
@@ -136,6 +133,15 @@ export function publishedWeek(data, week, legacyDirectory, viewerPerson) {
     return {role:roleTitle(role.name),staff};
   }).filter(group=>group.staff.length).sort((a,b)=>a.role.localeCompare(b.role,"en-GB",{sensitivity:"base"}));
   return { week, published: true, version: p.version, groups };
+}
+function historicalPlacement(p,shift,record) {
+  const day=p.intervalsVersion>=6 ? actualGridDay(shift,record,p.intervalsVersion>=16) : p.intervalsVersion===5 ? record?.actualDay ?? shift.day : shift.day;
+  const span=p.intervalsVersion>=6 && separateAbsence(shift,record,p.intervalsVersion>=15,day);
+  const dutyDays=p.intervalsVersion>=8 ? splitDutyDays(shift,record,p.intervalsVersion>=11) : p.intervalsVersion===7 && versionSevenDutyDays(shift,record);
+  const absences=p.intervalsVersion>=8 ? gridAbsenceRanges(shift,record,p.intervalsVersion>=9,p.intervalsVersion>=10,dutyDays,p.intervalsVersion>=12,p.intervalsVersion>=15,day) : (span ? [span] : []);
+  const whole=p.intervalsVersion>=9 && datedWholeAbsence(shift,record,p.intervalsVersion>=10,p.intervalsVersion>=12);
+  const work=p.intervalsVersion ? coverRanges(shift,record) : legacyPublishedRanges(shift,record);
+  return {day,splitDays:dutyDays,absences,whole,work};
 }
 // Version seven issued two dated duties only when midnight fell strictly inside their break.
 function versionSevenDutyDays(shift,record) {
