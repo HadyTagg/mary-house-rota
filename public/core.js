@@ -83,6 +83,14 @@ export function shiftLockedPeriod(data, shift, original) {
   const record = original ?? data.ledger.actuals.find(a=>a.id===shift.id);
   return lockedIntervals(data.ledger,affectedDutyRanges(shift,record));
 }
+// Editing attendance can touch the payroll owner, current duty, and work restored or proposed.
+export function attendanceLock(data,day,shift,{current,restored,proposed}={}) {
+  const ledger=data.ledger;
+  const record=current ?? (shift && ledger.actuals.find(a=>a.id===shift.id));
+  const owner=lockedPeriod(ledger,day);
+  if (owner) return owner;
+  return lockedIntervals(ledger,attendanceChangeRanges(shift,record,restored,proposed));
+}
 // An effective-dated entry applies up to the next replacement for the same setting.
 export function requireOpenEffective(ledger, day, laterDays) {
   const next = laterDays.reduce((end,d)=>d>day ? Math.min(d,end) : end,Infinity);
@@ -362,7 +370,16 @@ export function absentRanges(shift,record) {
 // A lock and its audit explanation cover the plan and all dated attendance evidence,
 // including disputed intervals which cannot currently supply staffing cover.
 export function affectedDutyRanges(shift,record) {
-  return ranges(shift).concat(record?.intervals ?? [],absentRanges(shift,record));
+  const absent=shift ? absentRanges(shift,record) : absenceDuties(null,record) ??
+    (record?.absence?.span ? [record.absence.span] : []);
+  return (shift ? ranges(shift) : []).concat(record?.intervals ?? [],absent);
+}
+// The lock decision and a rejected change's audit scope use the same evidence.
+export function attendanceChangeRanges(shift,current,restored,proposed) {
+  const intervals=affectedDutyRanges(shift,current);
+  for (const other of [current?.beforeDeparture,restored,proposed])
+    if (other) intervals.push(...affectedDutyRanges(shift,other));
+  return intervals;
 }
 // Both current weekly rotas use this placement before applying their privacy labels.
 export function dutyPlacement(shift,record) {
@@ -1492,6 +1509,75 @@ export function withdrawalImpact(data,shift) {
     linked && [booking.id,booking.category,linked.day,linked.start,linked.end]]);
   return {deficits,pay,review};
 }
+// The form and commit project the same attendance before on-duty training deductions.
+export function projectActualAttendance(data,source,previous,input) {
+  const a=previous ? {...previous} : {id:source.id,person:source.person,day:source.day};
+  let intervals = null;
+  const parts = input.parts ?? (input.start != null && input.end != null ? [[input.start,input.end]] : null);
+  if ((input.start == null) !== (input.end == null))
+    throw Error("Enter both actual times.");
+  if (input.parts != null && (source?.kind !== "Split" || input.start != null ||
+      !Array.isArray(parts) || parts.length < 1 || parts.length > 2))
+    throw Error("Enter the worked intervals for this Split assignment.");
+  const secondOnly=input.singleSecondOffset!=null;
+  if (secondOnly && (source?.kind!=="Split" || parts?.length!==1 ||
+      input.category!=="Care worked" || ![0,1].includes(input.singleSecondOffset)))
+    throw Error("Check the working date of the second Split duty.");
+  if (source && parts && input.category === "Care worked") {
+    shiftCredit(parts);
+    const overnight = ranges(source).at(-1)[1] >= (source.day+1)*1440;
+    const day=input.actualDay ?? (overnight ? null : source.day);
+    const firstDay=day-(input.singleSecondOffset ?? 0);
+    if (!Number.isInteger(day) || firstDay<source.day || firstDay>source.day+Number(overnight))
+      throw Error("Select the civil date when actual work started on this shift.");
+    intervals=ranges({day,parts});
+    validateSplitOrder(intervals,input.secondDayOffset);
+  }
+  const actualDuration = source ? (intervals || ranges(source)).reduce((sum,[s,e]) => sum+e-s,0) : 0;
+  if (input.noWork===true && input.category==="Care worked" && (intervals || (input.minutes!=null && input.minutes!==0)))
+    throw Error("Choose no work or enter the worked interval.");
+  // An explicitly confirmed short duty keeps its factual intervals even when care pay rounds to zero.
+  if (source && input.category==="Care worked" && input.noWork===false && !intervals && quarter(actualDuration)===0)
+    intervals=ranges(source);
+  // Older callers used zero minutes alone to clear attendance.
+  const unworked=input.category==="Care worked" && (input.noWork===true ||
+    (input.noWork==null && input.minutes===0 && !intervals));
+  const paid=source ? (unworked ? 0 : quarter(actualDuration)) : quarter(input.minutes);
+  if (source && input.minutes!=null && quarter(input.minutes)!==paid)
+    throw Error("Hours must fit the attendance interval. Change the actual start and finish times.");
+  // Capture before clearing attendance, also when amending an existing absence.
+  let duties;
+  if (source && input.category!=="Care worked") {
+    duties=a.absence && Object.hasOwn(a,"beforeDeparture")
+      ? a.beforeDeparture?.intervals ?? ranges(source)
+      : absenceDuties(source,a) ?? a.intervals ?? ranges(source);
+  }
+  const wasSick = (a.absence?.category ?? a.category) === "Sick leave";
+  if (input.category === "Sick leave" && !wasSick)
+    a.beforeDeparture = previous ? structuredClone(previous) : null;
+  if (input.category !== "Sick leave") delete a.beforeDeparture;
+  a.roleReview=!!source && !!roleNeedsReview(data,source,previous ? a : null);
+  if (duties) a.duties=structuredClone(duties);
+  else delete a.duties;
+  if (secondOnly) a.singleSecondOffset=input.singleSecondOffset;
+  else delete a.singleSecondOffset;
+  delete a.assumed;
+  delete a.absence;
+  delete a.reconciledLeave;
+  Object.assign(a, {
+    actualDay:intervals ? Math.floor(intervals[0][0]/1440) : null,
+    intervals,
+    pending: false,
+    review: false,
+    roundedWorkInterval: !!intervals && actualDuration > 0 && quarter(actualDuration) === 0,
+    wholeShiftAbsent: input.category !== "Care worked",
+    minutes: paid,
+    category: input.category,
+  });
+  a.weekend=source ? premiumMinutes(data,source,a) : 0;
+  a.weekendShift=!!source && weekendDuty(data,source,a);
+  return a;
+}
 export function applyDecision(data, input, actor, stamp) {
   const l = data.ledger;
   const reviewedWithdrawal=input.type==="withdraw" && typeof input.reviewedWithdrawal==="string";
@@ -1826,113 +1912,34 @@ export function applyDecision(data, input, actor, stamp) {
     const source = data.shifts.find(
       (s) => s.id === input.id && s.status === "Confirmed",
     );
-    let a = l.actuals.find((a) => a.id === input.id);
-    const fresh = !a;
-    if (fresh && source)
-      a = { id: source.id, person: source.person, day: source.day };
-    if (
-      !a ||
-      !["Care worked", ...leaveTypes].includes(input.category) ||
-      !integer(input.minutes, 1440) ||
-      !reason
-    )
+    const previous=l.actuals.find(a=>a.id===input.id);
+    if ((!previous && !source) || !["Care worked", ...leaveTypes].includes(input.category) ||
+        !integer(input.minutes,1440) || !reason)
       throw Error("Check the hours and give a reason.");
-    if (payrollLocked(l, a.day))
-      throw Error("This handover is locked.");
-    requireOpenPeriod(shiftLockedPeriod(data,source));
-    let intervals = null;
-    const parts = input.parts ?? (input.start != null && input.end != null ? [[input.start,input.end]] : null);
-    if ((input.start == null) !== (input.end == null))
-      throw Error("Enter both actual times.");
-    if (input.parts != null && (source?.kind !== "Split" || input.start != null ||
-        !Array.isArray(parts) || parts.length < 1 || parts.length > 2))
-      throw Error("Enter the worked intervals for this Split assignment.");
-    const secondOnly=input.singleSecondOffset!=null;
-    if (secondOnly && (source?.kind!=="Split" || parts?.length!==1 ||
-        input.category!=="Care worked" || ![0,1].includes(input.singleSecondOffset)))
-      throw Error("Check the working date of the second Split duty.");
-    if (source && parts && input.category === "Care worked") {
-      shiftCredit(parts);
-      const overnight = ranges(source).at(-1)[1] >= (source.day+1)*1440;
-      const day=input.actualDay ?? (overnight ? null : source.day);
-      const firstDay=day-(input.singleSecondOffset ?? 0);
-      if (!Number.isInteger(day) || firstDay<source.day || firstDay>source.day+Number(overnight))
-        throw Error("Select the civil date when actual work started on this shift.");
-      intervals=ranges({day,parts});
-      validateSplitOrder(intervals,input.secondDayOffset);
-      requireOpenPeriod(lockedIntervals(l,intervals));
-    }
-    const actualDuration = source ? (intervals || ranges(source)).reduce((sum,[s,e]) => sum+e-s,0) : 0;
-    if (source && input.category==="Care worked") {
-      if (input.noWork===true && (intervals || input.minutes!==0)) throw Error("Choose no work or enter the worked interval.");
-      // Older callers used zero minutes alone to clear attendance. The editor
-      // explicitly confirms planned work even when it rounds to zero paid minutes.
-      if (input.noWork===false && !intervals && quarter(actualDuration)===0) intervals=ranges(source);
-    }
-    if (source && quarter(input.minutes) !== quarter(actualDuration) &&
-        !(input.category === "Care worked" && input.noWork!==false && input.minutes === 0 && !intervals))
-      throw Error(
-        "Hours must fit the attendance interval. Change the actual start and finish times.",
-      );
-    if (
-      !integer(input.extraPaid ?? 0, 1440) ||
-      (input.extraPaid && !String(input.extraReason || "").trim())
-    )
+    const day=previous?.day ?? source.day;
+    requireOpenPeriod(attendanceLock(data,day,source,{current:previous}));
+    const next=projectActualAttendance(data,source,previous,input);
+    requireOpenPeriod(attendanceLock(data,day,source,{current:previous,proposed:next}));
+    if (!integer(input.extraPaid ?? 0,1440) || (input.extraPaid && !String(input.extraReason || "").trim()))
       throw Error("Give a separate reason for exceptional paid credit.");
-    if (source && input.category==="Care worked" && (input.minutes || intervals)) {
-      const worked=intervals ?? ranges(source);
-      checkTimeOff(data,source,worked,worked[0][0]);
-      const clash=conflictingShift(data,source,worked);
-      if (clash) throw Error(shiftConflictMessage(data,source,clash));
+    if (source && next.category==="Care worked") {
+      const worked=coverRanges(source,next);
+      if (worked.length) {
+        checkTimeOff(data,source,worked,worked[0][0]);
+        const clash=conflictingShift(data,source,worked);
+        if (clash) throw Error(shiftConflictMessage(data,source,clash));
+        if (worked.some(slot=>learningConflict(learningActivities(data),source.person,slot,null,true)))
+          throw Error("Actual care overlaps separate training. Reconcile the working times first.");
+      }
+      checkProtectedCapacity(data,source,next,addedWork(worked,coverRanges(source,previous)));
+    } else if (source && next.duties) {
+      checkProtectedCapacity(data,source,next,next.duties);
     }
-    if (source && input.category==="Care worked" && (input.minutes || intervals) &&
-        (intervals ?? ranges(source)).some(slot=>learningConflict(learningActivities(data),source.person,slot,null,true)))
-      throw Error("Actual care overlaps separate training. Reconcile the working times first.");
-    if (source && input.category==="Care worked") {
-      const next={id:source.id,category:input.category,intervals,minutes:quarter(input.minutes),
-        roundedWorkInterval:!!intervals && actualDuration>0 && quarter(actualDuration)===0};
-      checkProtectedCapacity(data,source,next,addedWork(coverRanges(source,next),coverRanges(source,fresh ? null : a)));
-    }
-    // Capture before clearing attendance, also when amending an existing absence.
-    let duties;
-    if (source && input.category!=="Care worked") {
-      duties=a.absence && Object.hasOwn(a,"beforeDeparture")
-        ? a.beforeDeparture?.intervals ?? ranges(source)
-        : absenceDuties(source,a) ?? a.intervals ?? ranges(source);
-    }
-    if (duties) checkProtectedCapacity(data,source,{...a,category:input.category,absence:null,wholeShiftAbsent:true,duties,intervals:null},duties);
-    const wasSick = (a.absence?.category ?? a.category) === "Sick leave";
-    if (input.category === "Sick leave" && !wasSick)
-      a.beforeDeparture = fresh ? null : structuredClone(a);
-    if (input.category !== "Sick leave") delete a.beforeDeparture;
-    a.roleReview=!!source && !!roleNeedsReview(data,source,fresh ? null : a);
-    if (duties) a.duties=structuredClone(duties);
-    else delete a.duties;
-    if (secondOnly) a.singleSecondOffset=input.singleSecondOffset;
-    else delete a.singleSecondOffset;
-    delete a.assumed;
-    if (fresh) l.actuals.push(a);
-    Object.assign(a, {
-      actualDay:intervals ? Math.floor(intervals[0][0]/1440) : null,
-      intervals,
-      pending: false,
-      review: false,
-      extraPaid: quarter(input.extraPaid ?? 0),
-      extraReason: input.extraReason || "",
-    });
-    delete a.absence;
-    delete a.reconciledLeave;
-    Object.assign(a, {
-      roundedWorkInterval: !!intervals && actualDuration > 0 && quarter(actualDuration) === 0,
-      wholeShiftAbsent: input.category !== "Care worked",
-      minutes: quarter(input.minutes),
-      category: input.category,
-      reason,
-      actor,
-      stamp,
-    });
-    a.weekend=source ? premiumMinutes(data,source,a) : 0;
-    a.weekendShift=!!source && weekendDuty(data,source,a);
+    Object.assign(next,{extraPaid:quarter(input.extraPaid ?? 0),extraReason:input.extraReason || "",reason,actor,stamp});
+    if (previous) {
+      for (const key of Object.keys(previous)) if (!Object.hasOwn(next,key)) delete previous[key];
+      Object.assign(previous,next);
+    } else l.actuals.push(next);
     // An open plan editor must review the staffing effect against the newly recorded attendance.
     if (source) source.rev++;
   } else if (input.type === "target") {

@@ -6,7 +6,7 @@ import {
   clock, dateLabel, dutyTime,
   hours, quarter,
   weekendDuty, premiumMinutes, checkReservedCapacity,
-  leaveTypes, roleOn, validDay, validWeek, requireOpenDates, requireOpenPeriod, requireOpenEffective, shiftLockedPeriod,
+  leaveTypes, roleOn, validDay, validWeek, requireOpenDates, requireOpenPeriod, requireOpenEffective, attendanceLock,
 } from "./core.js";
 
 export function isArchived(d, id) {
@@ -257,7 +257,7 @@ export function weekLeaveDuties(data,person,week,booking) {
   }
   return duties;
 }
-function weekBookingRows(d, person, week, keepShifts, old) {
+export function weekBookingRows(d, person, week, keepShifts, old) {
   const monday = week * 7;
   const markers = Array.from({length:7}, (_,i) => ({day:monday+i, weekMarker:true}));
   if (keepShifts) return markers;
@@ -304,6 +304,13 @@ export function bookingRowShift(data, person, row) {
   const actual=data.ledger.actuals.find(a=>a.id===shift.id);
   return shift.status==="Confirmed" && leaveDutyOn(shift,actual,row.day).length ? shift : undefined;
 }
+export function bookingLockedPeriod(data,person,rows) {
+  for (const row of rows) {
+    const shift=(row.shift || row.creditShift) && bookingRowShift(data,person,row);
+    const period=attendanceLock(data,row.day,shift,{restored:row.original});
+    if (period) return period;
+  }
+}
 function setBooking(d, input, actor, stamp) {
   const l = d.ledger,
     bookings = l.bookings || [],
@@ -337,13 +344,9 @@ function setBooking(d, input, actor, stamp) {
   const id = old?.id ?? "B" + (l.rev + 1),
     others = bookings.filter((b) => b !== old),
     keys = new Set();
-  for (const row of [...(old?.rows || []), ...requested]) {
-    openDay(d,row.day);
-    if (row.shift || row.creditShift) {
-      const shift = bookingRowShift(d,person,row);
-      requireOpenPeriod(shiftLockedPeriod(d,shift) || (row.original && shiftLockedPeriod(d,shift,row.original)));
-    }
-  }
+  const affectedRows=[...(old?.rows ?? []),...requested];
+  if (affectedRows.some(row=>!validDay(row.day))) throw Error("Choose a valid rota date.");
+  requireOpenPeriod(bookingLockedPeriod(d,person,affectedRows));
   let actuals = l.actuals.slice();
   for (const r of old?.rows || []) {
     if (r.weekMarker) continue;
@@ -536,10 +539,8 @@ export function workforceDecision(d, x, actor, stamp) {
       throw Error(
         "Select an existing sickness outcome and give a correction reason.",
       );
-    openDay(d, a.day);
-    requireOpenPeriod(shiftLockedPeriod(d,d.shifts.find(s=>s.id===a.id)));
-    requireOpenPeriod(shiftLockedPeriod(d,d.shifts.find(s=>s.id===a.id),a.beforeDeparture));
     const shift=d.shifts.find(s=>s.id===a.id);
+    requireOpenPeriod(attendanceLock(d,a.day,shift,{current:a}));
     const restored=attendanceBeforeSickness(shift,a);
     if (shift) checkRestoredWork(d,shift,restored,a);
     l.actuals = l.actuals.filter((r) => r !== a);

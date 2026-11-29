@@ -1,6 +1,6 @@
-# Mary House Rota 1.19.6-test.10
+# Mary House Rota 1.19.6-test.11
 
-This TEST release follows `1.19.6-test.9` at GitHub commit `9e09d16759daf9245d792a523f5babfd8d4fc706`. The complete package includes the TEST history and the historical source used by the upgrade checks. See `TEST-REVIEW.md` for the shared duty cases.
+This TEST release follows `1.19.6-test.10` at GitHub commit `f8d2dd6768b7831a6166513075bbeacdcfb30374`. The complete package includes the TEST history and the historical source used by the upgrade checks. See `TEST-REVIEW.md` for the cross-period leave and attendance checks.
 
 A local PostgreSQL test application and matching standalone HTML preview. A fresh installation opens on the current week with 50 fictional staff across nine roles, an empty planner and one manager account, Rowan Ellis. Use fictional records. A fresh installation has zero staffing targets for every role, daily cover and female staffing. An explicitly configured database or ROTA_DATA directory continues to use its own records.
 
@@ -19,7 +19,7 @@ The first install downloads dependencies. The server starts a local PostgreSQL c
 
 ## Try the standalone preview
 
-Open Mary_House_Rota_Preview_1.19.6-test.10.html in a browser. Use the fictional manager sign-in displayed on the preview’s login screen. Changes persist in that browser when local storage is available. The PostgreSQL build stores its own records. To try the published planner as a staff member, add a profile, create their individual Staff account under **Settings → Manage accounts**, publish a week, sign out and sign in with that account.
+Open Mary_House_Rota_Preview_1.19.6-test.11.html in a browser. Use the fictional manager sign-in displayed on the preview’s login screen. Changes persist in that browser when local storage is available. The PostgreSQL build stores its own records. To try the published planner as a staff member, add a profile, create their individual Staff account under **Settings → Manage accounts**, publish a week, sign out and sign in with that account.
 
 ## Weekly rota
 

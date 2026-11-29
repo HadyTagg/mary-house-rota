@@ -1,3 +1,13 @@
+# Mary House Rota 1.19.6-test.11
+
+The starting TEST commit was `f8d2dd6768b7831a6166513075bbeacdcfb30374`. In PostgreSQL and the standalone preview, the Leave list offered to edit a Payroll-origin Sunday Night absence after the following Monday's period was signed. Save rejected the change. The planner-origin entry already showed the lock. A rejected cancellation of annual leave paid alongside an overnight duty was indexed only on Sunday. Searching either affected date now finds the same audit event while the duty belongs to the employee.
+
+The Leave list, booking forms, Payroll adjustment and save decisions now use the payroll owner's date and the dated duty records, including attendance that an operation restores or proposes. Interval ends are exclusive. The link for annual leave paid alongside work stays with its owner when the shift is reassigned. Payroll's adjustment form and both save paths share the projection of factual attendance and weekend credit before training. Staffing uses exact minutes, and payroll rounds the assignment after combining its worked parts and deducting applicable training.
+
+Run `npm test` and `python test/browser/attendance_adjustment.py --postgres locks`. Repeat with `hours` as the last argument. Substitute the matching standalone HTML path for `--postgres` to run the same workflows on a phone-sized screen. The lock scenario checks both entry routes, a form opened before a second manager signs, both affected dates in audit detail and downloaded CSV, exact midnight, a one-minute carry, a corrected Saturday duty, the originating 11.5-hour PDF and the old staff issue after unlock and re-sign. The hours scenario compares displayed dates and estimates with reloaded work, weekend credit, published cells and individual signed PDFs.
+
+For the fresh cross-period journey, run `python test/browser/shared_duty.py --postgres --journey` and repeat with the standalone HTML path and `--journey --confirmed`. These fixtures include independent managers, annual leave, sickness, on-duty training, issue, sign-off and a reasoned unlock.
+
 # Mary House Rota 1.19.6-test.10
 
 Starting TEST was 1.19.6-test.9 at GitHub `9e09d16759daf9245d792a523f5babfd8d4fc706`. Its packaged commit `367dad5cb5f190d02d73b6ffb0f75830edc7524b` has the same source tree.
