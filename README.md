@@ -1,4 +1,4 @@
-# Mary House Rota 1.19.6-test.12
+# Mary House Rota 1.19.6-test.13
 
 This TEST release follows `1.19.6-test.11` at GitHub commit `0e2beaf08dfc31abab988120e6b6caa4744f4e5e`. See `TEST-REVIEW.md` for the training attendance and early-departure checks.
 
@@ -19,7 +19,7 @@ The first install downloads dependencies. The server starts a local PostgreSQL c
 
 ## Try the standalone preview
 
-Open Mary_House_Rota_Preview_1.19.6-test.12.html in a browser. Use the fictional manager sign-in displayed on the preview’s login screen. Changes persist in that browser when local storage is available. The PostgreSQL build stores its own records. To try the published planner as a staff member, add a profile, create their individual Staff account under **Settings → Manage accounts**, publish a week, sign out and sign in with that account.
+Open Mary_House_Rota_Preview_1.19.6-test.13.html in a browser. Use the fictional manager sign-in displayed on the preview’s login screen. Changes persist in that browser when local storage is available. The PostgreSQL build stores its own records. To try the published planner as a staff member, add a profile, create their individual Staff account under **Settings → Manage accounts**, publish a week, sign out and sign in with that account.
 
 ## Weekly rota
 

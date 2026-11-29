@@ -59,7 +59,13 @@ def workflows(page,v,signer,b,reader,staff,navigate,request,decision):
         v.locator("#attMode").select_option(mode)
         if start:v.locator("#attStart").fill(start);v.locator("#attEnd").fill(end)
         if locked:
-            act(v,"commitDecision");expect(v.locator("#drawer")).to_contain_text("27/12/2026")
+            expect(v.locator('[data-action="commitDecision"]')).to_be_disabled()
+            expect(v.locator("#decisionError")).to_contain_text("27 Dec")
+            fields=dict(attendanceMode=mode)
+            if start:
+                fields.update(attendStart=int(start[:2])*60+int(start[3:]),attendEnd=int(end[:2])*60+int(end[3:]))
+            refused=decision("attendance",422,session=sid,person=pid,**fields)
+            assert "27/12/2026" in refused["error"]
         else:commit(v)
     def course(pid,day,start,end):
         return decision("session",people=[pid],title="Fictional workshop "+pid,day=day,start=start,end=end,mode="timed")["session"]

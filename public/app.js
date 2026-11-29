@@ -537,7 +537,7 @@ function content() {
   // A gap without a visible duty on its grid date needs its own Open cover entry.
   const open=g.filter(gap=>{
     let linked=false;
-    for (const id of affected(data,gap)) {
+    for (const id of affected(data,gap,coverDetails)) {
       const flags=shiftCells.get(id)?.get(gridDay(gap));
       if (flags) {
         flags.push(gap);
@@ -729,7 +729,7 @@ function countedCover(g) {
 function gapCard(g) {
   const index=g.sourceIndex ?? gaps().indexOf(g);
   const gapAction='data-gap="' + index + '"' + (g.clipDay == null ? "" : ' data-gapday="' + g.clipDay + '"');
-  const id = affected(data, g).find(
+  const id = affected(data, g,coverDetails).find(
     (id) => data.shifts.some((s) => s.id === id),
   );
   return (
@@ -1380,11 +1380,16 @@ function attendanceForm(session,person,record) {
       attendStart:mode==="partial" ? minutes($("#attStart").value) : null,
       attendEnd:mode==="partial" ? minutes($("#attEnd").value) : null};
   }
-  function update() {
+  let lockData=data;
+  function update(latest) {
+    if (latest?.ledger) lockData=latest;
     const mode=$("#attMode").value;
     $("#attTimes").hidden=mode==="absent" || mode==="recorded" || (mode==="full" && event().start==null);
+    const input=draftAttendance();
+    const current=lockData.sessions.find(s=>s.id===session.id);
+    showDecisionLock(current && trainingLockedPeriods(lockData,current,person,input)[0]);
     try {
-      const facts=projectTrainingAttendance(session,record,draftAttendance());
+      const facts=projectTrainingAttendance(session,record,input);
       $("#attendanceSummary").textContent=attendanceSummary(facts);
       $("#attHint").textContent=mode==="full" && unknownLearning(data,facts.event,person)
         ? "Choose Enter attended times to reconcile this session with care on the same date." : "";
@@ -1409,6 +1414,7 @@ function attendanceForm(session,person,record) {
       const input=draftAttendance();
       return {...input,attended:projectTrainingAttendance(session,record,input).attended};
     });
+  refreshAttendanceLock=update;
   times(record?.attendedInterval ?? [event().start,event().end]);
   $("#attDate")?.addEventListener("change",()=>{
     if ($("#attMode").value==="full") times([event().start,event().end]);
@@ -1452,7 +1458,7 @@ function dayPanel(d) {
             "</span>" +
             shiftChip(
               a,
-              g.filter((x) => affected(data, x).includes(a.id)), d, data.ledger.actuals.find(record=>record.id===a.id),
+              g.filter((x) => affected(data, x,coverDetails).includes(a.id)), d, data.ledger.actuals.find(record=>record.id===a.id),
             ) +
             "</div>",
         )
@@ -1799,7 +1805,7 @@ async function start() {
     try { await showRecoveredDecision(); }
     catch { toast("Could not check the previous save. Refresh to check again."); }
     if (location.hash === "#editor") {
-      const id = affected(data, gaps()[0] || {})[0];
+      const id = affected(data, gaps()[0] || {},coverDetails)[0];
       if (id) editor(data.shifts.find((a) => a.id === id));
     }
   } catch (e) {
@@ -1863,7 +1869,9 @@ function watchBookingLock(getPeriod) {
   form.addEventListener("input",check);
   check();
 }
+let refreshAttendanceLock;
 function decisionForm(title, context, body, collect) {
+  refreshAttendanceLock=null;
   retryDecision=null;
   pendingDecision = collect;
   panel(
@@ -2645,6 +2653,10 @@ document.addEventListener("click", async (ev) => {
             await reload();
             const current=data.shifts.find(s=>s.id===input.id);
             if (current && !shiftLockedPeriod(data,current)) openWithdrawal(current,input.reason);
+          }
+          if (error.status===409 && input.type==="attendance" && refreshAttendanceLock) {
+            refreshAttendanceLock(await api("rota"));
+            if ($("#decisionError").dataset.locked) return;
           }
           if (error.status===409 && input.type==="departure") {
             const latest=await api("rota");

@@ -1,3 +1,12 @@
+# Mary House Rota 1.19.6-test.13
+
+Starting TEST commit `66ff6e5f060734921e02001793f019c715580a18`.
+
+- With Sunday Night signed at 11.5 care hours, open Monday’s 06:00–07:00 course and keep the nurse absent. Authorise 0.5 paid hours with a reason. Compare the earlier PDF, Monday’s 0.5 paid hours and the new staff issue. Changing to full attendance must identify the Sunday lock. A payment draft opened before another manager signs Monday must identify the new lock after a refused save.
+- Compare a Wednesday 11:00–15:00 duty with the same attendance corrected from Tuesday. Training at 12:00–13:00 leaves both at three care hours and one training hour. Review shift on that gap must open the right duty, and the empty morning interval must offer Add shift alone.
+
+Run `npm test`. Run `python test/browser/training_locks_and_gaps.py --postgres CASE` for `lock`, `direct`, `corrected` and `stale`. Repeat with the standalone HTML path in place of `--postgres`.
+
 # Mary House Rota 1.19.6-test.12
 
 The starting TEST commit was `0e2beaf08dfc31abab988120e6b6caa4744f4e5e`.

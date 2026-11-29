@@ -215,8 +215,10 @@ def workflows(page,v,second,other,reader,staff,navigate,request,decision):
         original=state()["ledger"]["closed"]
         pdf(rn,{3:{1:17,4:17,5:0}},"4/1")
         attendance(sid,rn,"full",week=4)
-        act(v,"commitDecision")
-        expect(v.locator("#decisionError")).to_contain_text("27/12/2026")
+        expect(v.locator('[data-action="commitDecision"]')).to_be_disabled()
+        expect(v.locator("#decisionError")).to_contain_text("27 Dec 2026")
+        refused=decision("attendance",422,person=rn,session=sid,attendanceMode="full")
+        assert "27/12/2026" in refused["error"]
         assert state()["ledger"]["attendance"][sid+"-"+rn]["attended"]==0
         for day in [27,28]:
             audit("attendance",rn,"blocked",sid,first=iso(day),last=iso(day))
