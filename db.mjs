@@ -15,7 +15,7 @@ import {
   validate, checkPickup, checkStaffingReview,
   saveMetadata,
   migrateShiftKinds,
-  existingOperation, decisionReceipt, payrollPeriods, dateLabel,
+  existingOperation, decisionReceipt, payrollPeriods, payrollOverlapError,
 } from "./public/core.js";
 
 async function startLocalDatabase(directory,port) {
@@ -122,8 +122,7 @@ export async function database(initialRota = demoRota, beforeClose) {
     const conflict = (await c.query(`SELECT period_start,period_end FROM mh_payroll_week
       WHERE week >= $1 AND week < $2 AND NOT ($3::boolean AND period_start=$1 AND period_end=$2)
       ORDER BY week LIMIT 1`,[start,end,resign])).rows[0];
-    if (conflict) throw Error("This payroll period overlaps a signed handover (" +
-      dateLabel(conflict.period_start*7)+" – "+dateLabel(conflict.period_end*7-1)+").");
+    if (conflict) throw payrollOverlapError(conflict.period_start,conflict.period_end);
   }
   await tx(async (c) => {
     await c.query("SELECT pg_advisory_xact_lock(178331)");
@@ -305,7 +304,7 @@ export async function database(initialRota = demoRota, beforeClose) {
           applyDecision(d,input,actor,new Date().toISOString());
         } catch (error) {
           if (["attendance","session","deleteTraining"].includes(input.type)) error.trainingAuditScope=rejectedTrainingScope(d,input);
-          if (["contract","agreement"].includes(input.type)) error.workforceAuditScope=rejectedWorkforceScope(d,input);
+          if (["contract","agreement","close","unlock","payrollWindow"].includes(input.type)) error.workforceAuditScope=rejectedWorkforceScope(d,input);
           if (input.type==="booking") error.bookingAuditScope=bookingRejection(d,input);
           if (["actual","departure","withdraw","copyWeek"].includes(input.type)) error.shiftAuditScope=rejectedShiftScope(d,"decision",input);
           throw error;

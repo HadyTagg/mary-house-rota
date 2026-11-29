@@ -404,7 +404,7 @@ function render(keep = false) {
 let weekTraining = [], weekOutcomes = new Map();
 function absenceChip(shift,record,span) {
   return '<button class="chip leave-chip" data-edit="'+esc(shift.id)+'" data-dutyday="'+Math.floor(span[0]/1440)+'"><span class="shiftline">'+
-    esc(record.absence?.category ?? record.category)+'</span><span class="time">'+clock(span[0])+'–'+clock(span[1])+'</span></button>';
+    esc(record.absence?.category ?? record.category)+'</span><span class="time">'+dutyTime(span)+'</span></button>';
 }
 function shiftChip(a, gaps, civilDay) {
   const [st, ic] = styleOf(a.kind),
@@ -428,7 +428,8 @@ function shiftChip(a, gaps, civilDay) {
   const booked = away && bookingFor(data,a.id);
   const dutyDays=splitDutyDays(a,outcome);
   const original = coverRanges(a, outcome).filter(([start])=>!dutyDays || civilDay==null || Math.floor(start/1440)===civilDay);
-  const showCivilDuty=dutyDays && civilDay!=null;
+  const workDay=actualGridDay(a,outcome);
+  const showCivilDuty=civilDay!=null && (dutyDays || (absence && civilDay===workDay && workDay!==a.day));
   const available = trainingRelease(original, weekTraining, a.person);
   const learning =
     JSON.stringify(available) !== JSON.stringify(original)
@@ -465,7 +466,7 @@ function shiftChip(a, gaps, civilDay) {
     I(away ? leaveStyle[1] : ic) +
     esc(away ? category : a.kind) +
     '</span><span class="time">' +
-    (actualGridDay(a,outcome)!==a.day ? "Planned "+short(a.day)+" · " : "") +
+    (!showCivilDuty && workDay!==a.day ? "Planned "+short(a.day)+" · " : "") +
     (away ? esc(a.kind)+" off · " : "") +
     (showCivilDuty ? original.map(dutyTime) : a.parts.map(t=>t.map(clock).join("–"))).join(" / ") +
     "</span>" +
@@ -3157,10 +3158,10 @@ function sicknessForm(a, b, initialMode = "left") {
     (original.absence?.category ?? original.category) === "Sick leave";
   const previous = legacy
     ? {
-        start: original.absence ? ((original.absence.cutoff % 1440) + 1440) % 1440 : null,
-        end: original.absence ? a.parts.at(-1)[1] : null,
-        worked: original.absence ? original.minutes : 0,
-        leave: original.absence?.minutes ?? original.minutes,
+        absenceDay: original.absence?.absenceDay,
+        start: original.absence?.cutoff ?? null,
+        end: original.absence?.span?.[1] ?? (original.absence ? a.parts.at(-1)[1] : null),
+        departure: !!original.absence,
       }
     : null;
   const existing = b?.rows[0] ?? previous,
@@ -3709,7 +3710,7 @@ function cancelBooking(b) {
     esc(getPerson(b.person).name),
     (b.week != null ? "<p>Cancel "+hours(b.weekMinutes)+" hours of leave for "+short(b.week*7)+" – "+short(b.week*7+6)+
       " and restore the shifts booked off?</p>" : "<p>Remove " +
-      b.rows
+      datedLeaveRows(b,new Map(data.ledger.actuals.map(a=>[a.id,a])))
         .map((r) => short(r.day) + " (" + hours(quarter(r.leave)) + " h)")
         .join(", ") +
       " and restore the previous attendance records?</p>"),

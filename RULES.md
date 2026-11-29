@@ -1,4 +1,4 @@
-# Mary House test rules, version 1.19.6-test.8
+# Mary House test rules, version 1.19.6-test.9
 
 ## Rota and staffing
 
@@ -65,3 +65,9 @@ For individual time off linked to a Night, show the absence against the date whe
 A training change reaches a signed neighbouring duty through confirmed working time or reserved absence. A corrected earlier finish releases the later time. The weekly planner puts staffing warnings on the date of the shortfall. During payroll review, the previous weekend credit is the amount saved with the attendance decision, before training deductions.
 
 Rejected changes to a one-week contract can be found under each date of the proposed week. For a rejected change to a dated working agreement, searches include both the stored and proposed date ranges.
+
+When amending a departure, retain the date and time basis used to record it. A confirmation for cancelling linked time off identifies the civil date the absence began. Newly issued weeks show remaining overnight work on its actual starting date. Cancelling sickness preserves the exact rostered minutes of a short duty alongside its independent exceptional payment.
+
+An attendance decision retained on its original course date may be corrected while that period is open. Protect both the old and proposed attendance when a change moves between occurrences. Existing courses whose historical rules require attendance to be separate from work retain that rule during allocation, reconciliation and sign-off.
+
+Payroll-date searches for a refused sign-off, unlock or period configuration cover the dates of the attempted handover.

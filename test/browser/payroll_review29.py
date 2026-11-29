@@ -1,0 +1,96 @@
+"""A short rostered duty must return after cancelling sickness, with the latest allowance."""
+import sys
+from pathlib import Path
+from playwright.sync_api import expect, sync_playwright
+from findings import act, commit, disposable_server, launch_browser, tab
+from handover_pdf import prepare_print, printed, assert_pdf_week
+from review13 import iso, with_accounts
+from review15 import audit_events
+
+
+def workflow(page, view, second, other, reader, staff, navigate, request, decision):
+    nurse = "MH001"
+
+    def manager():
+        navigate(page, "/manager?week=0")
+        expect(view.locator(".personrow").first).to_be_visible()
+
+    def pay():
+        manager()
+        tab(view, "payroll")
+        view.locator("#payPerson").select_option(nurse)
+
+    def issue():
+        manager()
+        act(view, "publish")
+        view.locator("#pubReason").fill("Fictional handover")
+        commit(view)
+        return request(page, "rota")["ledger"]["publications"][-1]
+
+    def staff_cell():
+        navigate(reader, "/planner?week=0")
+        return staff.locator(".personrow").filter(has_text="Orla Fenwick").locator("td").first
+
+    def printed_week():
+        prepare_print(view)
+        act(view, "printPay")
+        assert_pdf_week(printed(page, view), 0, {1:.5,4:0,9:0,11:.5})
+
+    decision("payrollWindow",start=0,length=4)
+    decision("target",day=0,band="Early",counts={"Registered nurse":1})
+    duty=request(page,"shift",dict(person=nurse,day=0,kind="Early",parts=[[450,455]]))
+    key=duty["id"]
+    first=issue()
+    expect(staff_cell()).to_contain_text("07:30–07:35")
+    for label,extra in [("Record sickness",0),("Approve allowance",.5)]:
+        pay()
+        view.locator(f'[data-actual="{key}"]').click()
+        view.locator("#category").select_option("Sick leave")
+        view.locator("#extraPaid").fill(str(extra))
+        if extra:
+            view.locator("#extraReason").fill("Private fictional allowance")
+        view.locator("#adjustReason").fill(label)
+        commit(view)
+    sick=issue()
+    expect(staff_cell()).to_contain_text("Unavailable")
+    manager()
+    view.locator(f'[data-edit="{key}"]').first.click()
+    view.locator("[data-wholesick]").click()
+    view.locator("[data-clearlegacy]").click()
+    view.locator("#clearReason").fill("Verified five minute attendance")
+    commit(view)
+    final=issue()
+    issue_gaps=[(g["start"],g["end"],g["have"]) for g in final["gaps"] if g["day"]==0 and g["role"]=="Registered nurse"]
+    manager()
+    view.locator('[data-day="0"]').first.click()
+    day_text=view.locator("#drawer").inner_text()
+    manager()
+    tab(view,"checks")
+    checks=view.locator(".issue-card").filter(has_text="Mon 30 Nov").filter(has_text="Early").first.inner_text()
+    staff_text=staff_cell().inner_text()
+    pay()
+    printed_week()
+    act(view,"closePay")
+    commit(view)
+    expect(view.locator(".period-dates")).to_contain_text("Signed v1")
+    printed_week()
+    state=request(page,"rota")
+    assert first in state["ledger"]["publications"] and sick in state["ledger"]["publications"]
+    changes=audit_events(page,view,navigate,request,"clearSickness",nurse,"completed","rowan.ellis",key,first=iso(0),last=iso(0))
+    assert len(changes)>=1 and "Private fictional allowance" not in str(changes)
+    prints=audit_events(page,view,navigate,request,"View print payroll",nurse,"completed","rowan.ellis")
+    assert sorted(row["record"] for row in prints)==["4/1","open"]
+    print("MHR-157", "issue gaps",issue_gaps,"staff",staff_text,"manager",day_text[:700],
+          "printed open/signed care=0 sick=0 exceptional=0.5",flush=True)
+    assert issue_gaps==[(455,870,0)] and "07:30–07:35" in staff_text
+    assert "07:35–14:30" in checks and "Worked 07:30–07:35" in day_text
+    print("PASS exact five-minute return, independent allowance, both issues, dated audit and signed PDF",flush=True)
+
+
+if __name__=="__main__":
+    with sync_playwright() as p, launch_browser(p.chromium) as browser:
+        if sys.argv[1]=="--postgres":
+            with disposable_server() as (url,password):
+                with_accounts(browser,url,password,workflow)
+        else:
+            with_accounts(browser,Path(sys.argv[1]).resolve().as_uri(),None,workflow)

@@ -291,7 +291,8 @@ export function attendanceBeforeSickness(shift,sick) {
   if (!prior && !shift) return prior;
   // With no stored attendance the normal outcome is rostered work. Materialise it only to carry pay.
   const restored=prior ?? {id:shift.id,person:shift.person,day:shift.day,category:"Care worked",
-    minutes:shift.credit,roleReview:true};
+    minutes:shift.credit,roleReview:true,
+    ...(shift.credit===0 ? {intervals:ranges(shift),roundedWorkInterval:true} : {})};
   return {...restored,extraPaid:sick.extraPaid || 0,extraReason:sick.extraReason || ""};
 }
 // A credit-only reference identifies the booking history even after its duty moves.

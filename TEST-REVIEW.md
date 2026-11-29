@@ -1,3 +1,19 @@
+# Mary House Rota 1.19.6-test.9
+
+Starting TEST was `1.19.6-test.8`, GitHub `6cefb1faec841493f57db01041c0472e8909830d`, packaged source `bc42f29f7c851f20836b90cffb0874dfc945b115`, tree `0f34b65445d51ff899cc9b920e32460e626b2565`.
+
+| Finding | Reproduce and verify |
+|---|---|
+| MHR-153 | Move a course to the next payroll period. Retain one attendee on the original date, sign the later period and correct only the earlier attendance to 09:10–09:40. Check a 30-minute cover gap and 6.5 care plus 0.5 training hours. Protect the earlier date when it is signed and the destination when moving attendance there. |
+| MHR-154 | Correct a Split by one day, record a Monday 04:00 departure in Payroll and reopen it in the planner. Saving the same facts must keep 6 care, 4 sick and 1 exceptional hour and must preserve the Monday absence in the staff issue. Explicit original planned times remain available. |
+| MHR-155 | On a Sunday 20:30–Monday 08:00 Night, book time off to Monday 02:00. The manager and staff must find 02:00–08:00 work on Monday. Try with rostered work and with confirmed attendance. Check cover, the old issue and 6 care plus 5.5 compassionate hours in the originating week. |
+| MHR-156 | Two managers open sign-off, and later unlock, for the same five-week period. The second submission is stale. Search for each refusal using the first, middle and last dates and compare the event IDs and actors with the downloaded CSV. Test a refused overlapping four-week period and exclude adjacent days. |
+| MHR-157 | Book the only RN for five minutes, mark the duty wholly sick, approve a separate half-hour allowance and cancel the sickness. Confirm five minutes of cover, zero paid care and the half-hour allowance. Repeat above and below the quarter-hour threshold and compare a genuine no-work decision. |
+| MHR-158 | From either date of a Night, book Monday 02:00–04:00 compassionate leave and cancel from Leave. The confirmation must name Monday. A genuine Sunday 22:00–00:00 absence names Sunday. After cancellation the new issue and signed report show the full 11.5-hour Night. |
+| MHR-159 | For a historical course whose attendance must be separate from work, record absence, allocate overlapping care and try switching to attended. Check both entry orders, existing contradictory attendance at sign-off, a free hour, an authorised payment for absence and a modern on-duty course. |
+
+Run `npm test` and the `test/browser/*29*.py` acceptance cases using disposable PostgreSQL and the rebuilt standalone preview. The cancellation case of `review29_leave.py` uses the additional argument `--cancel`. Existing packages retain their previously issued staff rotas and signed handovers.
+
 # Mary House Rota 1.19.6-test.8
 
 Starting TEST was `1.19.6-test.7`, GitHub commit `42634058c0840fabc8fc045912593899cf3f1072`, packaged commit `0c568b32ae9873c82167740292bc9eec0908f455`, with a shared tree of `54598559b6011e47b2048ac876823fa363ae8f8e`.

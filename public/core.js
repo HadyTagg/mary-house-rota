@@ -302,16 +302,20 @@ export function roleNeedsReview(data,shift,record) {
   record=priorAttendance(data,shift,record);
   return !record || record.pending || record.assumed || record.roleReview;
 }
-export function actualGridDay(shift,record) {
+export function actualGridDay(shift,record,placeRemainingWork=true) {
   if (record?.reconciledLeave && record.intervals?.length)
     return Math.floor(record.intervals[0][0]/1440);
   if (record?.reconciledLeave && record.absence?.span && !record.intervals?.length) return Math.floor(record.absence.span[0]/1440);
+  if (placeRemainingWork && record?.absence?.span) {
+    const first=coverRanges(shift,record)[0];
+    if (first) return Math.floor(first[0]/1440);
+  }
   return record?.actualDay ?? shift.day;
 }
-export function separateAbsence(shift,record,includeRostered=true) {
+export function separateAbsence(shift,record,includeRostered=true,day=actualGridDay(shift,record)) {
   const span=record?.absence?.span;
   if (!span || !(record.intervals?.length || (includeRostered && coverRanges(shift,record).length))) return null;
-  return actualGridDay(shift,record)!==Math.floor(span[0]/1440) ? span : null;
+  return day!==Math.floor(span[0]/1440) ? span : null;
 }
 // Payroll keeps whole-absence credit in the category itself. Planner bookings
 // keep absence credit beside the worked amount. Both reserve the actual duty.
@@ -337,7 +341,7 @@ export function wholeSplitAbsence(shift,record,includeLeave=true) {
   if (!duties || duties.length<2) return null;
   return Math.floor(duties[0][0]/1440)!==Math.floor(duties.at(-1)[0]/1440) ? duties : null;
 }
-export function gridAbsenceRanges(shift,record,dated=true,includeLeave=true,dutyDays=splitDutyDays(shift,record),corrected=true,includeRostered=true) {
+export function gridAbsenceRanges(shift,record,dated=true,includeLeave=true,dutyDays=splitDutyDays(shift,record),corrected=true,includeRostered=true,day=actualGridDay(shift,record)) {
   if (dated) {
     const whole=datedWholeAbsence(shift,record,includeLeave,corrected);
     if (whole) return whole;
@@ -346,7 +350,7 @@ export function gridAbsenceRanges(shift,record,dated=true,includeLeave=true,duty
   if (record?.absence?.span && dutyDays) {
     return segments(shift,record.absence.span).filter(piece=>piece.absent).map(piece=>[piece.s,piece.e]);
   }
-  const span=separateAbsence(shift,record,includeRostered);
+  const span=separateAbsence(shift,record,includeRostered,day);
   return span ? [span] : [];
 }
 export function occupiedRanges(shift,record) {
@@ -1152,7 +1156,7 @@ function hoursReport(data,weeks,entries,start,planner) {
         }
         continue;
       }
-      if (["on","auto"].includes(event.context ?? (planner ? "auto" : "")) && hasAttended(entry)) {
+      if (effectiveTrainingContext(event)!=="separate" && hasAttended(entry)) {
         const times = entry.attendedInterval ?? (event.start != null ? [event.start,event.end] : null);
         if (times) {
           const slot={day:entry.day ?? event.day,start:times[0],end:times[1],people:[p.id]};
@@ -1215,6 +1219,11 @@ function hoursReport(data,weeks,entries,start,planner) {
 function attendanceEvent(session,previous) {
   return previous?.event ?? previous?.history?.find(h=>h.recordedDay===(previous.day ?? session?.day))?.session ?? session;
 }
+// Original timed course rows predate the context field and reserve their
+// interval against care allocations. Apply the same rule to factual attendance.
+function effectiveTrainingContext(event) {
+  return event.context ?? (event.start==null ? "auto" : "separate");
+}
 export function hasAttended(entry) {
   return !!(entry && (entry.attended > 0 || entry.fullAttendance || entry.attendedInterval));
 }
@@ -1255,7 +1264,9 @@ function eventWindow(event) {
   return event.start!=null ? [event.start,event.end] : event.context==="separate" ? null : [0,1440];
 }
 export function trainingImpactDays(data, session, person, attempt) {
-  const days=new Set(!person || session.people.includes(person) ? [session.day] : []);
+  // A settled individual record can belong to an earlier occurrence. Include
+  // the current booking when it is provisional or the decision moves to it.
+  const days=new Set(person ? [] : [session.day]);
   function include(event,id,window) {
     days.add(event.day);
     if (!window) return;
@@ -1719,7 +1730,7 @@ export function applyDecision(data, input, actor, stamp) {
     if (interval && (attended || attendedInterval)) {
       const slot=interval.map(t=>day*1440+t);
       if (learningConflict(learningActivities(data),input.person,slot,s.id) ||
-          (selectedEvent.context==="separate" && data.shifts.some(shift=>shift.person===input.person &&
+          (effectiveTrainingContext(selectedEvent)==="separate" && data.shifts.some(shift=>shift.person===input.person &&
             shift.status==="Confirmed" && coverRanges(shift,l.actuals.find(a=>a.id===shift.id)).some(r=>overlaps(slot,r)))))
         throw Error("Attendance overlaps another booking or recorded working time. Reconcile the times first.");
     }
@@ -1986,7 +1997,7 @@ export function applyDecision(data, input, actor, stamp) {
       reason,
       gaps,
       dailyMet,
-      intervalsVersion: 15,
+      intervalsVersion: 16,
       trainingBlocks: structuredClone(
         floorTraining(data).filter(
           (s) => s.day >= input.week * 7 && s.day <= input.week * 7 + 7,
@@ -2192,10 +2203,17 @@ export function payrollOverlap(ledger,start,end,resigning=false) {
   return payrollPeriods(ledger).findLast(p => (p.start ?? 0) < end && start < p.weeks &&
     !(resigning && (p.start ?? 0) === start && p.weeks === end && reopenedPeriod(ledger,end)));
 }
+export function payrollOverlapError(start,end) {
+  const message="This payroll period overlaps a signed handover (" +
+    dateLabel(start*7) + " – " + dateLabel(end*7-1) + "). Choose dates outside that period.";
+  return Object.assign(Error(message),{
+    conflictScope:{scope:{protectedPayrollPeriod:{first:start*7,last:end*7-1}}},
+    conflictExplanation:"Overlaps a signed handover",
+  });
+}
 function checkPayrollOverlap(ledger,start,end,resigning=false) {
   const p = payrollOverlap(ledger,start,end,resigning);
-  if (p) throw Error("This payroll period overlaps a signed handover (" +
-    dateLabel((p.start ?? 0)*7) + " – " + dateLabel(p.weeks*7-1) + "). Choose dates outside that period.");
+  if (p) throw payrollOverlapError(p.start ?? 0,p.weeks);
 }
 export function nextPayrollStart(ledger,start,length) {
   // A period ending on this Monday does not occupy the coming week.
@@ -2279,7 +2297,7 @@ export function learningActivities(data) {
       const entry=data.ledger.attendance[session.id+"-"+person.id];
       const booked=session.people.includes(person.id);
       const add=(event,interval,credit,status)=>{
-        activities.push({id:session.id, day:event.day, title:event.title, context:event.context,
+        activities.push({id:session.id, day:event.day, title:event.title, context:effectiveTrainingContext(event),
           start:interval?.[0] ?? event.start, end:interval?.[1] ?? event.end,
           credit, people:[person.id], status});
       };

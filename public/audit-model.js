@@ -1,4 +1,4 @@
-import {ranges,validDay,validWeek,copySourceShifts,absenceDuties,leaveTypes,trainingImpactDays,trainingBookingDays,trainingFinish} from "./core.js";
+import {ranges,validDay,validWeek,copySourceShifts,absenceDuties,leaveTypes,payrollPeriods,trainingImpactDays,trainingBookingDays,trainingFinish} from "./core.js";
 import {roleList,spanFor,individualLeaveTiming,sicknessTiming,attendanceBeforeSickness} from "./workforce.js";
 // Build audit records from committed domain objects. Unlisted fields never leave this projection.
 const fields = "departure duties absenceDay context actualDay roleDay id person day week start end from to weeks title name role sex email payRef archived contract pattern once days kinds limit maxShifts firm kind parts credit status category minutes attended paid attendedInterval fullAttendance review weekMinutes keepShifts duration mode people version length minimum roles band nurse senior support chef counts times female rows shift creditShift leave worked span cutoff absence intervals extraPaid eligible".split(" ");
@@ -174,6 +174,7 @@ export function rejectedShiftScope(data,route,input) {
 // A one-week contract and a dated agreement use the same civil dates on a
 // refused change as on a completed one. An agreement move can reach two ranges.
 export function rejectedWorkforceScope(data,input) {
+  if (["close","unlock","payrollWindow"].includes(input.type)) return rejectedPayrollScope(data.ledger,input);
   let spans,record;
   if (input.type==="contract" && validWeek(input.week)) {
     const start=input.week*7;
@@ -190,6 +191,28 @@ export function rejectedWorkforceScope(data,input) {
   }
   if (!spans?.length) return {};
   return {type:input.type,record,spans,first:spans[0][0],last:spans.at(-1)[1]};
+}
+// Audit the dates on the submitted form, even after another manager signs or unlocks it.
+export function rejectedPayrollScope(ledger,input) {
+  let start=input.start, end=input.weeks, type, record;
+  if (input.type==="unlock") {
+    const period=payrollPeriods(ledger).find(p=>p.weeks===end && p.version===input.version);
+    if (!period) return {};
+    start=period.start ?? 0;
+    type="payroll unlock";
+    record=start+"/"+period.version;
+  } else if (input.type==="payrollWindow") {
+    if (![4,5].includes(input.length)) return {};
+    end=start+input.length;
+    type="payroll settings";
+    record="period";
+  } else if (input.type==="close") {
+    start=start ?? ledger.closed?.weeks ?? 0;
+    type="signed payroll";
+  } else return {};
+  if (!validWeek(start) || !validWeek(end) || end<=start || end-start>5) return {};
+  const first=start*7,last=end*7-1;
+  return {type,...(record ? {record} : {}),first,last,spans:[[first,last]]};
 }
 export function rejectedTrainingScope(data,input) {
   const attendance=input.type==="attendance";
