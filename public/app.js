@@ -1,11 +1,11 @@
-import {weekFromQuery, dayFromDateInput, isoDay, dayOfMinute, lastDutyDay, dutyDates, weekOfDay, minuteOfDay, wholeMinutesFromHours} from "./rota-time.js";
+import {weekFromQuery, dayFromDateInput, isoDay, dayOfMinute, weekOfDay, minuteOfDay, wholeMinutesFromHours} from "./rota-time.js";
 import {installStaffPickers} from "./staff-picker.js";
 import {
   roleList, roleTitle, isArchived,
   roleName,
   contractAt, contractPatternAt,
   agreementConflicts,
-  sicknessTiming, weekLeaveDuties, leaveDutyOn, individualLeaveTiming,
+  sicknessTiming, departureSuggestion, weekLeaveDuties, leaveDutyOn, individualLeaveTiming,
   absenceOutcome,
   datedLeaveRows, bookingFor, bookingRowShift, bookingLockedPeriod, weekBookingRows, attendanceBeforeSickness,
 } from "./workforce.js";
@@ -15,19 +15,19 @@ import {
   floorTraining,
   unknownLearning, attendanceNeedsTimes, conflictingAttendance, withdrawalImpact, shiftStaffingImpact, projectedShift,
   hasAttended, attendanceEvent, attendanceFacts, paidTrainingMinutes, attendanceTitle, projectTrainingAttendance, roleOn,
-  allocationRole, assignedRole, learningActivities, roleNeedsReview, actualGridDay, absenceDuties, weekAssignments, weeklyDirectory,
+  allocationRole, assignedRole, learningActivities, floorCoverExclusion, actualGridDay, absenceDuties, weekAssignments, weeklyDirectory,
   timingUnresolved,
   dayAssignments,
   issueConflicts,
   payrollPeriods,
   payrollIssues,
-  periodReport, plannerWeekHours, trainingToReconcile,
+  periodReport, plannerWeekHours, trainingToReconcile, trainingRemovalCredit,
   clipIntervals, coverRanges, dutyPlacement, workInCell, dutyTime, absentRanges,
   trainingRelease,
   overlaps,
   projectActualAttendance, attendanceLock,
   workedEntries,
-  shiftCredit, intervalMinutes, clockMinutes, shiftTemplates, payrollLocked, lockedPeriod, shiftLockedPeriod, validWeek,
+  shiftCredit, intervalMinutes, shiftTemplates, payrollLocked, lockedPeriod, shiftLockedPeriod, validWeek,
   sumReportColumns, sessionContext, handoverColumns, handoverRow, trainingFinish, trainingLockedPeriods, trainingBookingLock, canRecordAttendance, hasRoleTarget,
   leaveTypes,
   ranges,
@@ -422,9 +422,10 @@ function shiftChip(a, gaps, civilDay, outcome, placement) {
   const booked = away && bookingFor(data,a.id);
   const original=workInCell(work,dutyDays,civilDay);
   const showCivilDuty=civilDay!=null && (dutyDays || (absence && civilDay===workDay));
+  const exclusion=floorCoverExclusion(data,a,outcome,p);
   const available = trainingRelease(original, weekTraining, a.person);
   const learning =
-    JSON.stringify(available) !== JSON.stringify(original)
+    !exclusion && JSON.stringify(available) !== JSON.stringify(original)
       ? '<span class="segment">Training · available for cover ' +
         (available.length
           ? available.map(([s, e]) => clock(s) + "–" + clock(e)).join(" / ")
@@ -466,14 +467,9 @@ function shiftChip(a, gaps, civilDay, outcome, placement) {
     (assignedRole(data, a) !== roleOn(data, p, week * 7)
       ? "<small>" + esc(roleText(assignedRole(data, a))) + "</small>"
       : "") +
-    (roleNeedsReview(data,a,outcome)
-      ? '<span class="flag">Role needs review · excluded from cover</span>'
-      : "") +
+    (exclusion ? '<span class="flag">'+esc(exclusion)+"</span>" : "") +
     learning +
     (away ? (booked?.week != null ? '<span class="leave-detail">Whole week</span>' : "") : showCivilDuty ? "" : outcomeLines(a,outcome)) +
-    (a.status === "Requested"
-      ? '<span class="flag">Cover requested</span>'
-      : "") +
     "</button>"
   );
 }
@@ -1454,7 +1450,7 @@ function dayPanel(d) {
       " scheduled shifts</h3>" +
       sh
         .map(
-          ({ shift: a, available, work, carryIn }) =>
+          ({ shift: a, available, work, carryIn, exclusion }) =>
             '<div class="dayline"><span>' +
             esc(getPerson(a.person).name+" ("+roleText(assignedRole(data,a))+")") +
             " · " +
@@ -1462,6 +1458,7 @@ function dayPanel(d) {
             (a.status === "Requested" ? "Legacy request · " : "") +
             (available.length
               ? available.map(([s, e]) => clock(s) + "–" + clock(e)).join(" / ")
+              : work.length && exclusion ? esc(exclusion)+" · Duty "+work.map(dutyTime).join(" / ")
               : work.length ? "No confirmed interval of floor cover · Duty "+work.map(([s,e])=>clock(s)+"–"+clock(e)).join(" / ")+" affected by training"
                 : "No confirmed interval") +
             "</span>" +
@@ -2107,7 +2104,7 @@ function payrollView({periods,start,end,locked,openVersion,record}) {
   if (!locked && conflict) return '<div class="pane pay">'+sectionHeader("Payroll handover")+
     '<p class="impact">The configured period overlaps a signed handover for '+periodLabel(conflict.start ?? 0,conflict.weeks)+
     '.</p>'+button("Choose payroll dates","editPeriod")+select("Handover version","handoverChoice",options,handoverChoice)+'</div>';
-  const report = locked?.report || periodReport(data, start, end);
+  const report = locked?.report || periodReport(data, start, end, selectedPerson);
   if (selectedPerson && !report.some(p=>p.id===selectedPerson)) selectedPerson="";
   if (staffQueries.payroll.trim()) {
     const matches = report.filter(p => matchesStaff(p, staffQueries.payroll));
@@ -2126,9 +2123,7 @@ function payrollView({periods,start,end,locked,openVersion,record}) {
     cols.map((k) => "<td>" + hours(v[k] || 0) + "</td>").join("") +
     "</tr>";
   const open = data.people.length > 0 && !locked;
-  const entries = [...workedEntries(data).values()].filter(
-    (a) => a.person === selectedPerson && a.day >= start * 7 && a.day < end * 7,
-  );
+  const entries = rows[0]?.entries ?? [];
   const latest =
     locked && periods.filter((p) => p.weeks === locked.weeks).at(-1) === locked;
   const issues = locked ? [] : payrollIssues(data);
@@ -2227,7 +2222,7 @@ function payrollView({periods,start,end,locked,openVersion,record}) {
               '<div class="dayline">' +
               short(a.day) +
               " · " +
-              (a.assumed ? "Worked as rostered" : esc(payLabel(a.category))) +
+              (a.trainingDeduction ? "Care hours after training" : a.assumed ? "Worked as rostered" : esc(payLabel(a.category))) +
               " · " +
               hours(a.minutes) +
               " h " +
@@ -2238,6 +2233,7 @@ function payrollView({periods,start,end,locked,openVersion,record}) {
                   hours(a.absence.minutes) +
                   " h"
                 : "") +
+              (a.exceptional ? " · Exceptional paid credit "+hours(a.exceptional)+" h " : "") +
               '<button class="btn" data-actual="' +
               esc(a.id) +
               '">Adjust</button></div>',
@@ -2364,12 +2360,12 @@ document.addEventListener("click", async (ev) => {
     const session = data.sessions.find(s=>s.id===b.dataset.deletesession);
     const periods = trainingLockedPeriods(data,session);
     if (periods.length) { panel("Training in signed payroll",esc(session.title),"<p>Unlock the affected periods in Payroll handover before deleting this session.</p>"+periods.map(p=>"<p>"+periodLabel(p.start??0,p.weeks)+"</p>").join("")); return; }
-    const outcomes = data.people.map(p=>data.ledger.attendance[session.id+"-"+p.id]).filter(Boolean);
+    const removal=trainingRemovalCredit(data,session);
     decisionForm("Delete training session",esc(session.title),
       "<p>"+short(session.day)+" · "+sessionTime(session)+" · "+countLabel(session.people.length,"booking","bookings")+
       "</p><p>Remove this session from Training and the working rota. This removes "+
-      countLabel(outcomes.length,"attendance record","attendance records")+" and "+
-      hours(outcomes.reduce((sum,a)=>sum+attendanceFacts(session,a).paidMinutes,0))+" h of training credit. Cover and payroll will be recalculated.</p>",
+      countLabel(removal.count,"attendance record","attendance records")+" and "+
+      hours(removal.paid)+" h of training credit. Cover and payroll will be recalculated.</p>",
       () => ({type:"deleteTraining",id:session.id}));
     const confirmButton=drawer.querySelector('[data-action="commitDecision"]');
     confirmButton.textContent="Delete session";
@@ -2719,20 +2715,25 @@ document.addEventListener("click", async (ev) => {
     } finally { delete drawer.dataset.saving; }
   }
 });
+function followDepartureDate(shift,original,dateInput,timeInput) {
+  let suggested=true;
+  timeInput.addEventListener("input",()=>{suggested=false;});
+  dateInput.addEventListener("input",()=>{
+    if (suggested) {
+      const day=dateInput.value==="" ? undefined : Number(dateInput.value);
+      timeInput.value=clock(departureSuggestion(shift,original,day).minute);
+    }
+  });
+}
 function openDeparture(id) {
   const shift = data.shifts.find((s) => s.id === id);
   const actual = data.ledger.actuals.find((a) => a.id === id);
   const before = actual?.absence;
   const original=actual && Object.hasOwn(actual,"beforeDeparture") ? attendanceBeforeSickness(shift,actual) : actual;
-  const planned=ranges(shift), worked=original?.intervals ?? planned;
-  const dates=[...dutyDates([...planned,...worked])].sort((a,b)=>a-b);
-  const shifted=worked.length && (dayOfMinute(worked[0][0])!==shift.day ||
-    lastDutyDay(worked.at(-1)[1])!==lastDutyDay(planned.at(-1)[1]));
-  const defaultDay=before ? before.absenceDay ?? "" : shifted ? lastDutyDay(worked.at(-1)[1]) : "";
-  const [start,end]=defaultDay==="" || !worked.length ? shift.parts.at(-1) : worked.at(-1).map(minuteOfDay);
-  const initial = before
-    ? minuteOfDay(before.cutoff)
-    : (start + Math.floor(clockMinutes(start,end) / 2)) % 1440;
+  const suggestion=departureSuggestion(shift,original);
+  const dates=suggestion.dates;
+  const defaultDay=(before ? before.absenceDay : suggestion.day) ?? "";
+  const initial=before ? minuteOfDay(before.cutoff) : suggestion.minute;
   function collect() {
     return {
       type: "departure",
@@ -2824,6 +2825,7 @@ function openDeparture(id) {
     showDecisionLock(period);
     return;
   }
+  if (!before) followDepartureDate(shift,original,$("#departureDay"),$("#leftTime"));
   $("#departureDay").onchange = $("#leftTime").oninput = () => {
     defaults();
     preview();
@@ -3204,9 +3206,6 @@ function sicknessForm(a, b, initialMode = "left") {
     : null;
   const existing = b?.rows[0] ?? previous,
     last = a.parts.at(-1)[1];
-  const middle = clock(
-    ranges(a)[0][0] + Math.floor((ranges(a).at(-1)[1] - ranges(a)[0][0]) / 2),
-  );
   const mode = existing
     ? existing.start === null
       ? "whole"
@@ -3221,9 +3220,9 @@ function sicknessForm(a, b, initialMode = "left") {
         : [minutes($("#sickTime").value), minutes($("#sickEnd").value)];
   };
   const prior=b ? b.rows[0].original : legacy && Object.hasOwn(original,"beforeDeparture") ? attendanceBeforeSickness(a,original) : original;
-  const duties=ranges(a).concat(prior?.intervals || []);
-  const dates=[...dutyDates(duties)].sort((a,b)=>a-b);
-  const chosen=existing?.absenceDay ?? (!existing && dates.includes(editorDutyDay) && editorDutyDay!==a.day ? editorDutyDay : "");
+  const suggestion=departureSuggestion(a,prior,editorDutyDay!==a.day ? editorDutyDay : undefined);
+  const dates=suggestion.dates, middle=clock(suggestion.minute);
+  const chosen=(existing ? existing.absenceDay : suggestion.day) ?? "";
   const selectedDay=()=>$("#sickDate").value!=="" && $("#sickMode").value!=="whole" ? Number($("#sickDate").value) : null;
   const record = () => {
     const [start, end] = bounded();
@@ -3312,6 +3311,7 @@ function sicknessForm(a, b, initialMode = "left") {
       $("#sickPreview").textContent = e.message;
     }
   };
+  if (!existing) followDepartureDate(a,prior,$("#sickDate"),$("#sickTime"));
   for (const id of ["sickMode", "sickTime", "sickEnd","sickDate"])
     $("#" + id).oninput = update;
   update();

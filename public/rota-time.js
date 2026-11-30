@@ -39,12 +39,21 @@ export function londonDay(stamp = Date.now()) {
   const date = new Date(stamp);
   const parts = londonDate.formatToParts(Number.isFinite(date.getTime()) ? date : new Date());
   const civil = Object.fromEntries(parts.map(({type,value}) => [type,value]));
-  return dayFromDateInput(Date.parse(civil.year + "-" + civil.month + "-" + civil.day + "T00:00:00Z"));
+  return rotaDateInput(civil.year.padStart(4,"0") + "-" + civil.month + "-" + civil.day);
 }
 export const currentWeek = () => weekOfDay(londonDay());
+function queryWeekNumber(value) {
+  return /^-?\d+$/.test(value) ? Number(value) : NaN;
+}
 export function weekFromQuery(value) {
-  const week = Number(value);
-  return /^-?\d+$/.test(value) && validWeek(week) ? week : currentWeek();
+  const week=queryWeekNumber(value);
+  return validWeek(week) ? week : currentWeek();
+}
+export function requiredPlannerWeek(value) {
+  const week=queryWeekNumber(value);
+  if (Number.isNaN(week)) throw Object.assign(Error("Unknown week."),{status:400});
+  if (!validWeek(week)) throw Error("Choose a valid rota week.");
+  return week;
 }
 
 export const minuteOfDay = minute => ((minute % 1440) + 1440) % 1440;

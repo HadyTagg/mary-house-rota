@@ -4,7 +4,7 @@ import {
   roleList, isArchived, visibleInWeek,
   contractAt,
   agreementConflicts, agreementWorkloads,
-  segments, absenceCredit, absenceOutcome, sicknessTiming,
+  segments, absenceCredit, reconciledAbsenceCredit, absenceOutcome, sicknessTiming,
   bookingFor, recordedWorkAfterLeave, attendanceBeforeSickness,
   workforceDecision,
 } from "./workforce.js";
@@ -311,6 +311,12 @@ export function roleNeedsReview(data,shift,record) {
   record=priorAttendance(data,shift,record);
   return !record || record.pending || record.assumed || record.roleReview;
 }
+export function floorCoverExclusion(data,shift,record,person=data.people.find(p=>p.id===shift.person)) {
+  if (shift.status!=="Confirmed") return "Cover requested";
+  if (!person?.eligible) return "Staff member ineligible for cover";
+  if (roleNeedsReview(data,shift,record)) return "Role needs review · excluded from cover";
+  return null;
+}
 export function actualGridDay(shift,record,placeRemainingWork=true) {
   if (record?.reconciledLeave && record.intervals?.length)
     return dayOfMinute(record.intervals[0][0]);
@@ -493,13 +499,17 @@ export function alignShiftCredits(ledger, shifts) {
     const span = absence?.span ?? (Number.isInteger(absence?.cutoff)
       ? [absence.cutoff, ranges(shift).at(-1)[1]] : null);
     if (span) {
-      const split = absenceCredit(shift, span);
+      const factual = reconciledAbsenceCredit(shift,record,booking,row);
+      const split = factual ?? absenceCredit(shift, span);
       if (booking?.week != null) split.leave = 0; // The booking already credits the week.
       const original = row?.original;
-      record.minutes = absence.category === "Annual leave" && original && !original.pending
-        ? Math.min(split.worked, original.minutes) : split.worked;
+      if (!factual && absence.category==="Annual leave" && original && !original.pending)
+        split.worked=Math.min(split.worked, original.minutes);
+      record.minutes=split.worked;
+      if (factual) record.roundedWorkInterval=record.intervals.length>0 && !split.worked && booking?.week==null;
       absence.minutes = split.leave;
       if (row) Object.assign(row, split);
+      Object.assign(record,weekendCredit({ledger},shift,record));
     } else if (leaveTypes.includes(record.category) && record.minutes === previous) {
       record.minutes = credit;
     } else if (record.assumed || record.pending) {
@@ -543,7 +553,19 @@ export function alignLeaveAttendance(ledger,shifts) {
       continue;
     }
     if (record.reconciledLeave) {
-      if (restoreCredit) changed++;
+      const pay=reconciledAbsenceCredit(shift,record,booking,row);
+      // A recorded duty basis also identifies the leave amount on older, already-converted rows.
+      if (pay && !row.useDutyTimes && row.absenceDay==null) pay.leave=record.absence.minutes;
+      const shortWork=!!record.intervals?.length && pay?.worked===0;
+      if (pay && (record.minutes!==pay.worked || !!record.roundedWorkInterval!==shortWork ||
+          record.absence.minutes!==pay.leave || row.worked!==pay.worked || row.leave!==pay.leave)) {
+        record.minutes=pay.worked;
+        record.roundedWorkInterval=shortWork;
+        record.absence.minutes=pay.leave;
+        Object.assign(row,pay);
+        Object.assign(record,weekendCredit({ledger},shift,record));
+        changed++;
+      } else if (restoreCredit) changed++;
       continue;
     }
     try {
@@ -638,7 +660,7 @@ export function staffing(data, week, describeGap) {
     const record=actuals.get(shift.id);
     const role=assignedRole(data,shift);
     const duties=confirmedDuties(data,shift,record);
-    const available=shift.status==="Confirmed" && !roleNeedsReview(data,shift,record)
+    const available=!floorCoverExclusion(data,shift,record,p)
       ? coverRanges(shift,record).filter(([start,end])=>end>first*1440 && start<(last+2)*1440) : [];
     const freeTime=[];
     for (const pair of available) {
@@ -1152,6 +1174,20 @@ export function sessionContext(input, previous) {
 function pendingTraining(session, person, entry) {
   return session.people.includes(person) && (!entry || entry.review);
 }
+function trainingTimingOutstanding(data,person,{event,interval,minutes}) {
+  return minutes>0 && !interval && unknownLearning(data,event,person);
+}
+export function trainingRemovalCredit(data,session) {
+  let count=0, paid=0;
+  for (const person of data.people) {
+    const entry=data.ledger.attendance[session.id+"-"+person.id];
+    if (!entry) continue;
+    const facts=attendanceFacts(session,entry);
+    count++;
+    if (!trainingTimingOutstanding(data,person.id,facts)) paid+=facts.paidMinutes;
+  }
+  return {count,paid};
+}
 function* reportTrainingFacts(data,person,planner) {
   for (const session of data.sessions) {
     const entry=data.ledger.attendance[session.id+"-"+person];
@@ -1164,7 +1200,38 @@ function* reportTrainingFacts(data,person,planner) {
     if (recorded) yield recorded;
   }
 }
-function hoursReport(data,weeks,entries,start,planner) {
+function trainingAdjustedWork(data,entries,person,trainingSlots,legacyPartial) {
+  const adjusted=new Map();
+  if (!trainingSlots.length && !legacyPartial.length) return adjusted;
+  // Older partial attendance has only a credit to distribute. Use the stored
+  // rota order (day, id) even when a preview edit has reordered its shifts.
+  const shifts = legacyPartial.length ? data.shifts.slice().sort((a,b) =>
+    a.day - b.day || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)) : data.shifts;
+  for (const shift of shifts) {
+    if (shift.person !== person) continue;
+    const rec = entries.get(shift.id);
+    if (!rec || rec.category !== "Care worked") continue;
+    const worked = coverRanges(shift,rec);
+    const remaining = trainingRelease(worked,trainingSlots,person);
+    const elapsed = intervalMinutes(remaining);
+    const windows = premiumWindows(data,shift,rec);
+    let partial=0,partialPremium=0;
+    for (const slot of legacyPartial) {
+      const lo=slot.day*1440+slot.start, hi=slot.day*1440+slot.end;
+      const during = clipIntervals(remaining, [lo,hi]);
+      const deduction = Math.min(slot.remaining, quarter(intervalMinutes(during)));
+      partial+=deduction;
+      partialPremium+=Math.min(deduction,quarter(eligibleMinutes(during,windows)));
+      slot.remaining-=deduction;
+    }
+    if (!partial && elapsed === intervalMinutes(worked)) continue;
+    const care = Math.max(0,Math.min(quarter(rec.minutes),quarter(elapsed))-partial);
+    const weekend=rec.weekend ? Math.max(0,Math.min(care,quarter(eligibleMinutes(remaining,windows))-partialPremium,quarter(rec.weekend))) : 0;
+    adjusted.set(shift.id,{care,weekend});
+  }
+  return adjusted;
+}
+function hoursReport(data,weeks,entries,start,planner,detailPerson) {
   const outcomes = Array.from(entries.values());
   if (!Number.isInteger(weeks) || weeks < 1 || weeks > 5) throw Error("Choose a valid payroll period.");
   return data.people.map((p) => {
@@ -1176,21 +1243,11 @@ function hoursReport(data,weeks,entries,start,planner) {
         rows[b.week - start][b.category] += b.weekMinutes;
     }
     const trainingSlots = [], legacyPartial = [];
-    for (const a of outcomes.filter(
-      (a) => a.person === p.id && a.day >= start*7 && a.day < (start + weeks)*7,
-    )) {
-      const w = rows[weekOfDay(a.day) - start];
-      if (a.absence) {
-        w[a.absence.category] += quarter(a.absence.minutes);
-      }
-      w["Exceptional paid credit"] += quarter(a.extraPaid || 0);
-      w[a.category] += quarter(a.minutes);
-      w["Weekend worked"] += quarter(a.weekend || 0);
-    }
-    for (const {event,day,interval,minutes,paidMinutes,recordedOnly} of reportTrainingFacts(data,p.id,planner)) {
+    for (const facts of reportTrainingFacts(data,p.id,planner)) {
+      const {event,day,interval,minutes,paidMinutes,recordedOnly}=facts;
       const attendedCredit=quarter(minutes);
       const w = rows[weekOfDay(day) - start];
-      if (minutes>0 && !interval && unknownLearning(data, event, p.id)) {
+      if (trainingTimingOutstanding(data,p.id,facts)) {
         if (w) {
           w["Training to review"] += attendedCredit;
           if (planner) w["Training paid"] += attendedCredit;
@@ -1211,35 +1268,24 @@ function hoursReport(data,weeks,entries,start,planner) {
         w["Training paid"] += planner ? attendedCredit : paidMinutes;
       }
     }
-    // Older partial attendance has only a credit to distribute. Use the stored
-    // rota order (day, id) even when a preview edit has reordered its shifts.
-    const shifts = legacyPartial.length ? data.shifts.slice().sort((a,b) =>
-      a.day - b.day || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)) : data.shifts;
-    if (trainingSlots.length || legacyPartial.length) for (const shift of shifts) {
-      const w = rows[weekOfDay(shift.day)-start];
-      if (shift.person !== p.id) continue;
-      const rec = entries.get(shift.id);
-      if (!rec || rec.category !== "Care worked") continue;
-      const worked = coverRanges(shift,rec);
-      const remaining = trainingRelease(worked,trainingSlots,p.id);
-      const elapsed = intervalMinutes(remaining);
-      const windows = premiumWindows(data,shift,rec);
-      let partial=0,partialPremium=0;
-      for (const slot of legacyPartial) {
-        const lo=slot.day*1440+slot.start, hi=slot.day*1440+slot.end;
-        const during = clipIntervals(remaining, [lo,hi]);
-        const deduction = Math.min(slot.remaining, quarter(intervalMinutes(during)));
-        partial+=deduction;
-        partialPremium+=Math.min(deduction,quarter(eligibleMinutes(during,windows)));
-        slot.remaining-=deduction;
-      }
-      if (!w || (!partial && elapsed === intervalMinutes(worked))) continue;
-      const care = Math.max(0,Math.min(quarter(rec.minutes),quarter(elapsed))-partial);
-      w["Care worked"] += care - quarter(rec.minutes);
-      if (rec.weekend) {
-        const eligible = eligibleMinutes(remaining,windows);
-        w["Weekend worked"] += Math.max(0,Math.min(care,quarter(eligible)-partialPremium,quarter(rec.weekend)))-quarter(rec.weekend);
-      }
+    const adjustments=trainingAdjustedWork(data,entries,p.id,trainingSlots,legacyPartial);
+    const details=detailPerson===p.id ? [] : null;
+    for (const entry of outcomes) {
+      if (entry.person!==p.id) continue;
+      const w=rows[weekOfDay(entry.day)-start];
+      if (!w) continue;
+      const adjusted=adjustments.get(entry.id);
+      const minutes=adjusted?.care ?? quarter(entry.minutes);
+      const weekend=adjusted?.weekend ?? quarter(entry.weekend || 0);
+      const leave=quarter(entry.absence?.minutes ?? 0);
+      const exceptional=quarter(entry.extraPaid ?? 0);
+      w[entry.category]+=minutes;
+      w["Weekend worked"]+=weekend;
+      w["Exceptional paid credit"]+=exceptional;
+      if (entry.absence) w[entry.absence.category]+=leave;
+      if (details) details.push({id:entry.id,day:entry.day,category:entry.category,minutes,weekend,exceptional,
+        absence:entry.absence && {category:entry.absence.category,minutes:leave},
+        assumed:entry.assumed,trainingDeduction:quarter(entry.minutes)-minutes});
     }
     for (const [week, w] of rows.entries()) {
       const {towardsContract, qualifying} = payComponents(w);
@@ -1255,6 +1301,7 @@ function hoursReport(data,weeks,entries,start,planner) {
       payRef: data.ledger.profiles?.[p.id]?.payRef || "",
       rows,
       total: sumReportColumns(rows, payColumns),
+      ...(details && {entries:details}),
     };
   });
 }
@@ -1380,8 +1427,7 @@ export function canRecordAttendance(data,session,id) {
 export function attendanceNeedsTimes(data,session,person) {
   const entry=data.ledger.attendance[session.id+"-"+person];
   if (!entry || entry.review) return session.people.includes(person) && unknownLearning(data,session,person);
-  const {event,interval,minutes}=attendanceFacts(session,entry);
-  return minutes>0 && !interval && unknownLearning(data,event,person);
+  return trainingTimingOutstanding(data,person,attendanceFacts(session,entry));
 }
 export function trainingToReconcile(data,start,end) {
   const outstanding = conflictingAttendance(data,{start,end});
@@ -2205,7 +2251,8 @@ export function dayAssignments(d, day) {
     const work=a.status==="Confirmed" ? clipIntervals(coverRanges(a,r), [lo,hi]) : [];
     if (!plan.length && !work.length && !absentRanges(a,r).some(onDate)) return [];
     const carryIn=confirmedDuties(d,a,r).some(([s,e])=>s<lo && lo<e);
-    return [{shift:a,plan,work,carryIn,available:trainingRelease(work,training,a.person)}];
+    const exclusion=floorCoverExclusion(d,a,r);
+    return [{shift:a,plan,work,carryIn,exclusion,available:exclusion ? [] : trainingRelease(work,training,a.person)}];
   });
 }
 export function payrollPeriods(l) {
@@ -2243,8 +2290,8 @@ export function reopenedPeriod(ledger, end) {
   const latest = payrollPeriods(ledger).findLast(p => p.weeks === end);
   return latest && ledger.unlocks?.findLast(u => u.weeks === end && (u.start ?? 0) === (latest.start ?? 0) && u.version === latest.version);
 }
-export function periodReport(d, start, end) {
-  return payReport(d, end-start, workedEntries(d), start);
+export function periodReport(d, start, end, detailPerson) {
+  return hoursReport(d,end-start,workedEntries(d),start,false,detailPerson);
 }
 export function payrollIssues(data) {
   const refs = new Set(),

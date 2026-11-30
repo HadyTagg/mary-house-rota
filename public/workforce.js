@@ -1,9 +1,9 @@
-import {latestEffective, londonDay, dayOfMinute, lastDutyDay, weekOfDay, dayOfWeek, minuteOfDay} from "./rota-time.js";
+import {latestEffective, londonDay, dayOfMinute, lastDutyDay, dutyDates, weekOfDay, dayOfWeek, minuteOfDay} from "./rota-time.js";
 import {
   roles,
   templates,
   ranges, departureRanges, absenceDuties,
-  overlaps, learningActivities, checkRestoredWork, checkWeeklyTimeOff, confirmedDuties, coverRanges, timingUnresolved,
+  overlaps, clipIntervals, learningActivities, checkRestoredWork, checkWeeklyTimeOff, confirmedDuties, coverRanges, timingUnresolved,
   clock, dateLabel, dutyTime,
   hours, quarter, intervalMinutes, clockMinutes,
   weekendCredit, checkReservedCapacity,
@@ -215,6 +215,20 @@ export function individualLeaveTiming(shift,original,day,start,end,useDutyTimes=
   }
   return {span:spanFor(shift,start,end)};
 }
+// Both departure forms start inside the last duty on the selected date.
+export function departureSuggestion(shift,original,preferredDay) {
+  const plan=ranges(shift);
+  const work=original?.intervals?.length && !timingUnresolved(shift,original) ? original.intervals : plan;
+  const dates=[...dutyDates([...plan,...work])].sort((a,b)=>a-b);
+  const changed=work!==plan && JSON.stringify(work)!==JSON.stringify(plan);
+  const day=dates.includes(preferredDay) ? preferredDay : changed ? lastDutyDay(work.at(-1)[1]) : null;
+  let interval=work.at(-1);
+  if (day!=null) {
+    const window=[day*1440,(day+1)*1440];
+    interval=clipIntervals(work,window).at(-1) ?? clipIntervals(plan,window).at(-1);
+  }
+  return {dates,day,minute:minuteOfDay(Math.floor((interval[0]+interval[1])/2))};
+}
 // An explicitly dated sickness can belong to the planned duty or to a corrected one.
 export function sicknessTiming(shift,original,start,end,civilDay,departure=false) {
   const plan=ranges(shift);
@@ -227,13 +241,17 @@ export function sicknessTiming(shift,original,start,end,civilDay,departure=false
   if (!validDay(civilDay) || !inRange(start,1439) || !inRange(end,1439))
     throw Error("Choose a valid sickness date and times.");
   const lo=civilDay*1440+start;
+  const timing=datedSicknessSpan(worked,plan,lo,departure ? null : lo+clockMinutes(start,end));
+  if (timing) return timing;
+  throw Error("The absence must fall within planned or recorded duty on the selected date.");
+}
+function datedSicknessSpan(worked,plan,lo,finish) {
   for (const basis of [worked,plan]) {
     if (!basis.length) continue;
-    const hi=departure ? basis.at(-1)[1] : lo+clockMinutes(start,end);
+    const hi=finish ?? basis.at(-1)[1];
     if (lo>=basis[0][0] && lo<hi && hi<=basis.at(-1)[1] && basis.some(r=>overlaps(r,[lo,hi])))
       return {span:[lo,hi],basis};
   }
-  throw Error("The absence must fall within planned or recorded duty on the selected date.");
 }
 export function segments(shift, span, duties=ranges(shift)) {
   const rows = [];
@@ -254,6 +272,22 @@ export function absenceCredit(shift, span, basis) {
       .reduce((n, x) => n + x.e - x.s, 0);
   const worked = Math.min(quarter(credit), quarter(elapsed));
   return { worked, leave: quarter(credit) - worked };
+}
+// A reconciled absence retains exact work even when an older planned credit needs repair.
+export function reconciledAbsenceCredit(shift,record,booking,row) {
+  if (!record.reconciledLeave || record.review || !record.intervals || !record.absence?.span) return;
+  const worked=quarter(intervalMinutes(record.intervals));
+  if (booking?.week!=null) return {worked:0,leave:0};
+  if (booking?.category==="Sick leave" && row?.start===null && row.end===null)
+    return {worked:0,leave:quarter(shift.credit)};
+  const span=record.absence.span, original=row?.original ?? record.beforeDeparture;
+  let basis;
+  if (row?.useDutyTimes) basis=leaveBasis(shift,original);
+  else if ((row?.absenceDay ?? record.absence.absenceDay)!=null) {
+    basis=datedSicknessSpan(original ? coverRanges(shift,original) : [],ranges(shift),...span)?.basis;
+    if (!basis) return {worked,leave:record.absence.minutes};
+  }
+  return {worked,leave:absenceCredit(shift,span,basis).leave};
 }
 export function wholeLeaveWeeks(day,count) {
   const first = weekOfDay(day)*7;

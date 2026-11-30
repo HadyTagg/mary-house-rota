@@ -1,7 +1,7 @@
+import {requiredPlannerWeek} from "./public/rota-time.js";
 import {sessionLifetimeSeconds} from "./account-lifetimes.mjs";
 import {rejectedWorkforceScope,rejectedConflictScope,bookingRejection,rejectedTrainingScope,rejectedShiftScope} from "./public/audit-model.js";
 import {auditQuery,appendAudit} from "./audit.mjs";
-import { originalDirectory } from "./seed.mjs";
 import http from "node:http";
 import { readFile } from "node:fs/promises";
 import { database } from "./db.mjs";
@@ -130,16 +130,14 @@ server = http.createServer(async (req, res) => {
       return await file("portal.html");
     }
     if (get && ["/api/planner","/api/planner-version"].includes(r)) {
-      if (!/^-?\d+$/.test(url.searchParams.get("week") || ""))
-        throw denied("Unknown week.", 400);
+      const week=requiredPlannerWeek(url.searchParams.get("week"));
       let viewerPerson;
       const d = await db.read(async c=>{
         const account=await guard()(c);
         const {rows}=await c.query("SELECT person FROM mh_account WHERE account_id=$1",[account.account_id]);
         viewerPerson=rows[0]?.person;
       });
-      const week=Number(url.searchParams.get("week"));
-      const published=publishedWeek(d,week,originalDirectory,viewerPerson);
+      const published=publishedWeek(d,week,undefined,viewerPerson);
       if(r.endsWith("-version"))return json(200,{week,published:published.published,version:published.version});
       await db.tx(async c=>appendAudit(c,await guard()(c),{action:"View published planner",first:week*7,last:week*7+6}));
       return json(200,published);

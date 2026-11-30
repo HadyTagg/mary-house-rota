@@ -1,3 +1,4 @@
+import {originalDirectory} from "./seed.mjs";
 import {dayOfMinute} from "./public/rota-time.js";
 import {roleTitle} from "./public/workforce.js";
 import {
@@ -18,7 +19,7 @@ function publishedTrainingTime(session,version) {
 }
 
 // Every value in this object is rendered in the published planner.
-export function publishedWeek(data, week, legacyDirectory, viewerPerson) {
+export function publishedWeek(data, week, legacyDirectory=originalDirectory, viewerPerson) {
   if (!validWeek(week))
     throw Error("Choose a valid rota week.");
   const p = data.ledger.publications.findLast((p) => p.week === week);

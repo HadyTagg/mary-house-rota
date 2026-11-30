@@ -1,8 +1,8 @@
 """Run the same calculation checks through the PostgreSQL and standalone preview APIs."""
 import sys
 from pathlib import Path
-from playwright.sync_api import sync_playwright
-from findings import disposable_server, launch_browser
+from playwright.sync_api import expect, sync_playwright
+from findings import disposable_server, launch_browser, tab
 from review13 import iso, with_accounts
 
 
@@ -12,6 +12,10 @@ def check(page, view, signer, signer_view, reader, staff, navigate, request, dec
 
     for dates in [dict(first="2026-02-30"), dict(first=iso(2),last=iso(1))]:
         assert "date" in request(page,"audit",dates,422)["error"]
+    for route in ("planner", "planner-version"):
+        for query in ("", "?week=1.0", "?week=2e1"):
+            assert request(reader,route+query,expected=400)["error"] == "Unknown week."
+        assert request(reader,route+"?week=-1")["week"] == -1
     person = "MH001"
     for day, kind, parts in [(0, "Early", [[450, 870]]), (6, "Night", [[1230, 480]])]:
         shift = request(page, "shift", dict(day=day, kind=kind, parts=parts, person=person))
@@ -36,6 +40,34 @@ def check(page, view, signer, signer_view, reader, staff, navigate, request, dec
     assert search(action="session", person="MH00") == []
     state = request(page, "rota")
     decision("attendance", session=state["sessions"][0]["id"], person=person, attendanceMode="full")
+    decision("session", title="Overnight learning", day=7, mode="timed", start=420, end=480, people=[person])
+    course=next(s for s in request(page,"rota")["sessions"] if s["title"]=="Overnight learning")
+    decision("attendance", session=course["id"], person=person, attendanceMode="full")
+    decision("payrollWindow",start=0,length=4)
+    navigate(page,"/manager?week=0")
+    tab(view,"payroll")
+    view.locator("#payPerson").select_option(person)
+    detail=view.locator(".pay .dayline").filter(has=view.locator('[data-actual="'+shift["id"]+'"]'))
+    expect(detail).to_contain_text("Care hours after training · 10.5 h")
+    cells=view.locator(".payScroll tbody tr").first.locator("td")
+    expect(cells.nth(4)).to_have_text("17.5")
+    def check_departure_dates(date_id, time_id):
+        day, time = view.locator(date_id), view.locator(time_id)
+        day.select_option("6")
+        expect(time).to_have_value("22:15")
+        day.select_option("7")
+        expect(time).to_have_value("04:00")
+        time.fill("03:00")
+        day.select_option("6")
+        expect(time).to_have_value("03:00")
+
+    detail.locator("button").click()
+    view.locator("[data-departure]").click()
+    check_departure_dates("#departureDay","#leftTime")
+    navigate(page,"/manager?week=0")
+    view.locator('[data-edit="'+shift["id"]+'"]').first.click()
+    view.locator("[data-sickness]").click()
+    check_departure_dates("#sickDate","#sickTime")
     decision("target", day=0, band="Early", nurse=1, senior=0, support=0)
     decision("publish", week=0, reason="Review effective staffing")
     decision("close", start=0, weeks=4)
@@ -44,7 +76,7 @@ def check(page, view, signer, signer_view, reader, staff, navigate, request, dec
     assert [g["day"] for g in gaps if g["role"] == "Registered nurse"] == list(range(1,7))
     rows = next(p for p in ledger["closed"]["report"] if p["id"] == person)["rows"]
     assert [(r["Care worked"],r["Weekend worked"],r["Training paid"]) for r in rows] == [
-        (1110,690,15),(0,0,0),(1110,690,0),(0,0,0)]
+        (1050,630,15),(0,0,60),(1110,690,0),(0,0,0)]
     print("Verified identical staffing, signed minutes, audit search counts and affected dates.", flush=True)
 
 

@@ -243,3 +243,91 @@ test("audit date inputs round-trip London rota dates, reject impossible dates an
   assert.throws(()=>auditDateBounds({first:"2027-02-29"}),/valid rota/);
   assert.throws(()=>auditDateBounds({first:"2027-02-02",last:"2027-02-01"}),/end date/);
 });
+
+test("the payroll entry list and signed weekly totals apply the same training deductions to each duty", async () => {
+  const {periodReport}=await import("../public/core.js");
+  const data=demoRota(), person=data.people[0].id;
+  data.shifts=[{id:"sun",person,day:6,kind:"Night",parts:[[1200,480]],credit:720,status:"Confirmed",rev:1}];
+  decide(data,"actual",{id:"sun",minutes:720,category:"Care worked",extraPaid:30,extraReason:"Approved",
+    reason:"Confirmed work"});
+  decide(data,"session",{title:"Shift handover",day:7,mode:"timed",start:420,end:480,people:[person]});
+  decide(data,"attendance",{session:data.sessions[0].id,person,attendanceMode:"partial",attendStart:422,attendEnd:455});
+  const report=periodReport(data,0,4,person)[0], [entry]=report.entries;
+  assert.deepEqual([entry.minutes,entry.weekend,entry.exceptional,entry.trainingDeduction],[690,690,30,30]);
+  assert.deepEqual([report.rows[0]["Care worked"],report.rows[0]["Weekend worked"],report.rows[0]["Exceptional paid credit"]],
+    [entry.minutes,entry.weekend,entry.exceptional]);
+  assert.equal(report.rows[1]["Training paid"],30);
+  assert.equal(workedEntries(data).get("sun").minutes,720);
+  decide(data,"close",{start:0,weeks:4});
+  assert.deepEqual(data.ledger.closed.report[0].rows,report.rows);
+  assert.equal(Object.hasOwn(data.ledger.closed.report[0],"entries"),false);
+});
+
+test("day and weekly staffing use the same eligibility while retaining worked duty in payroll", async () => {
+  const {dayAssignments,staffing,saveMetadata}=await import("../public/core.js");
+  for (const reason of ["Staff member ineligible for cover","Role needs review · excluded from cover"]) {
+    const data=demoRota(), person=data.people[0], role=person.role;
+    const shift={id:"early",person:person.id,day:0,kind:"Early",parts:[[450,870]],credit:420,status:"Confirmed",rev:1};
+    saveMetadata(data,shift,null,{},"manager");
+    data.shifts.push(shift);
+    if (reason.startsWith("Role")) data.ledger.roleDates={[person.id]:[{day:0,role:"Support worker"}]};
+    else person.eligible=false;
+    decide(data,"target",{day:0,band:"Early",counts:{[role]:1}});
+    const [entry]=dayAssignments(data,0);
+    assert.deepEqual(entry.work,[[450,870]]);
+    assert.deepEqual([entry.exclusion,entry.available],[reason,[]]);
+    assert.equal(staffing(data,0).find(g=>g.day===0 && g.role===role).have,0);
+    assert.equal(handoverRow(payReport(data,1)[0].total)["Care hours"],420);
+  }
+});
+
+test("converting an older shift credit retains the corrected worked and absent intervals", async () => {
+  const {alignLeaveAttendance,alignShiftCredits,dayAssignments}=await import("../public/core.js");
+  for (const category of ["Annual leave","Compassionate leave","Sick leave"]) {
+    const data=demoRota(), person=data.people[0].id;
+    const shift={id:"duty",person,day:0,kind:"Early",parts:[[480,720]],credit:240,status:"Confirmed",rev:1};
+    data.shifts.push(shift);
+    decide(data,"actual",{id:shift.id,start:480,end:600,category:"Care worked",minutes:120,reason:"Observed earlier finish"});
+    decide(data,"booking",{person,category,rows:[{day:0,shift:shift.id,start:540,end:570,useDutyTimes:true,absenceDay:0}]});
+    const booking=data.ledger.bookings[0], record=data.ledger.actuals[0];
+    const expected=handoverRow(payReport(data,1)[0].total);
+    assert.deepEqual([expected["Care hours"],expected[category]],[90,30]);
+    shift.credit=210;
+    assert.equal(alignShiftCredits(data.ledger,data.shifts).length,1);
+    assert.deepEqual(handoverRow(payReport(data,1)[0].total),expected);
+    assert.deepEqual([booking.rows[0].worked,record.minutes],[90,90]);
+    // A previous upgrade may already have changed the planned credit and left the pay row out of sync.
+    booking.rows[0].worked=record.minutes=210;
+    assert.equal(alignLeaveAttendance(data.ledger,data.shifts),1);
+    assert.equal(alignLeaveAttendance(data.ledger,data.shifts),0);
+    assert.deepEqual(dayAssignments(data,0)[0].work,[[480,540],[570,600]]);
+    assert.deepEqual(handoverRow(payReport(data,1)[0].total),expected);
+  }
+});
+
+test("the training deletion preview counts exactly the paid training currently in payroll", async () => {
+  const {trainingRemovalCredit}=await import("../public/core.js");
+  const data=demoRota(), people=data.people.slice(0,2).map(p=>p.id);
+  decide(data,"session",{title:"Briefing",day:0,mode:"direct",credit:45,people});
+  const session=data.sessions[0];
+  for (const person of people) decide(data,"attendance",{session:session.id,person,attendanceMode:"full"});
+  data.shifts=[{id:"overlap",person:people[0],day:0,kind:"Early",parts:[[450,870]],credit:420,status:"Confirmed",rev:1}];
+  const paid=()=>payReport(data,1).reduce((n,p)=>n+p.total["Training paid"],0);
+  assert.deepEqual(trainingRemovalCredit(data,session),{count:2,paid:45});
+  assert.equal(paid(),45);
+  decide(data,"attendance",{session:session.id,person:people[0],attendanceMode:"partial",attendStart:450,attendEnd:495});
+  assert.deepEqual(trainingRemovalCredit(data,session),{count:2,paid:90});
+  assert.equal(paid(),90);
+  decide(data,"deleteTraining",{id:session.id});
+  assert.equal(paid(),0);
+});
+
+test("departure suggestions stay inside a working interval on the chosen civil date", async () => {
+  const {departureSuggestion}=await import("../public/workforce.js");
+  const shift={day:-1,parts:[[900,930],[180,240]],kind:"Split",credit:90};
+  assert.deepEqual(departureSuggestion(shift),{dates:[-1,0],day:null,minute:210});
+  assert.deepEqual(departureSuggestion(shift,null,-1),{dates:[-1,0],day:-1,minute:915});
+  const night={day:0,parts:[[1200,60]],credit:300};
+  const corrected={minutes:180,intervals:[[1440+1320,2880+60]]};
+  assert.deepEqual(departureSuggestion(night,corrected),{dates:[0,1,2],day:2,minute:30});
+});

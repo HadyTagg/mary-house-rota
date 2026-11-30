@@ -19,6 +19,7 @@ test("Fresh roster and archived publications retain their respective staff direc
   const archived = { week: 1, version: 1, shifts: [], minima: data.minima };
   data.ledger.publications.push(archived);
   const former = publishedWeek(data, 1, originalDirectory).groups.flatMap((group) => group.staff);
+  assert.deepEqual(publishedWeek(data,1),publishedWeek(data,1,originalDirectory));
   assert.equal(former.length, 65);
   assert.ok(former.some((person) => person.name === "Theo Ellis"));
   assert.ok(former.every((person) => !directory.some((current) => current.name === person.name)));

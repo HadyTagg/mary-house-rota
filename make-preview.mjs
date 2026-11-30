@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from "node:fs";
-import { demoRota } from "./seed.mjs";
+import { demoRota, originalDirectory } from "./seed.mjs";
 const read = (p) => readFileSync(new URL(p, import.meta.url), "utf8"),
   local = (p) => read("public/" + p);
 const plain = (s) =>
@@ -35,6 +35,7 @@ const pages = {
 const script =
   "(()=>{const fixture=" +
   JSON.stringify(demoRota()) +
+  ";const originalDirectory=()=>" + JSON.stringify(originalDirectory()) +
   ";const pages=" +
   JSON.stringify(pages) +
   ";\n" +
