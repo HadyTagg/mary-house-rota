@@ -55,6 +55,8 @@ const icons = {
   right: "m9 5 7 7-7 7",
   left: "m15 5-7 7 7 7",
   down: "m5 9 7 7 7-7",
+  pencil: "m14 5 5 5 M4 20l4-1 13-13-4-4L4 15z",
+  lock: "M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3 M12 14v3",
   search: "M20 20l-5-5 M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0",
   filter: "M3 6h18 M6 12h12 M9 18h6",
   early: "M3 17h18 M2 20h20 M7 16a5 5 0 0 1 10 0 M12 3v4 M4 9l3 2 M20 9l-3 2",
@@ -315,8 +317,12 @@ function render(keep = false) {
     sessions = trainingSessionRows("week").filter(row => !row.session.individual),
     sh = data.shifts.filter(s=>weekOfDay(s.day)===week);
   const period = lockedPeriod(data.ledger,week*7);
+  const weekStatus = period
+    ? '<span class="rota-status locked">' + I("lock") + 'Payroll locked</span>'
+    : '<span class="rota-status">' + I("pencil") + 'Working rota</span>';
   main.innerHTML =
-    '<div class="intro"><div><div class="headingline"><h1>Weekly rota</h1>' + (period ? '<span class="pill locked">Payroll locked</span>' : "") + '</div><p class="sub">Mary House, Hastings</p>' +
+    '<div class="intro"><div><div class="headingline"><h1>Weekly rota</h1></div>' +
+    '<div class="sub rota-meta"><span>Mary House, Hastings</span>' + weekStatus + '</div>' +
     window.MaryAccess.weekNavigation(week, weekTitle()) + "</div>" +
     '<div class="actions">' + (tab === "rota" && !period ? button("Copy week","copyWeek")+button("Publish week","publish") + button("Add shift", "add", "btn primary", "plus") : "") + "</div>" +
     "</div>" +

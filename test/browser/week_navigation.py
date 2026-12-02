@@ -18,7 +18,9 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
 
         def check_week(number):
             expect(date).to_have_value(iso(7 * number))
-            if path == "/planner":
+            if path == "/manager":
+                expect(view.locator(".rota-status")).to_have_text("Payroll locked" if 4 <= number < 8 else "Working rota")
+            else:
                 expect(view.locator("#publishedGrid")).to_be_visible()
 
         for width in [320, 390, 768, 1024, 1440]:

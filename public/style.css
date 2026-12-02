@@ -178,7 +178,24 @@ p {
   color: var(--muted);
   border: 1px solid #c9d6c9;
 }
-.locked { background: #faf3e5; color: var(--text-warning); }
+.rota-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.rota-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .4em;
+  min-inline-size: 9em;
+  padding: .25em .65em;
+  border-radius: 1em;
+  background: #e1efe9;
+  color: var(--teal);
+  font-size: var(--text-caption);
+  line-height: var(--leading-compact);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+}
+.rota-status svg { width: 1.15em; height: 1.15em; }
+.rota-status.locked { background: #faf0db; color: var(--text-warning); }
 .draft:before {
   content: "";
   width: 6px;
