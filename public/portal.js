@@ -195,32 +195,49 @@ async function planner() {
   const turn = ++request,
     current = week;
   header();
-  main.innerHTML =
-    '<h1>Weekly planner</h1><p role="status">Loading published week…</p>';
-  const output = await A.call("planner?week=" + current + "&layout=compact");
+  const title =
+    dateLabel(current * 7, { day: "numeric", month: "short" }) +
+    " – " +
+    dateLabel(current * 7 + 6, { day: "numeric", month: "short", year: "numeric" });
+  if (!dollar("#plannerBoard")) {
+    main.innerHTML =
+      '<div class="intro"><div><div class="headingline"><h1>Weekly rota</h1><span id="publicationBadge"></span></div>' +
+      '<p class="sub">Mary House, Hastings</p>' + A.weekNavigation(current, title) +
+      '</div></div><section class="board" id="plannerBoard"></section>';
+    dollar("#jumpWeek").onchange = (e) => { if(e.target.value){ week=weekOfDay(dayFromDateInput(e.target.valueAsNumber)); collapsed.clear(); planner().catch(fail); } };
+    for (const [id, n] of [
+      ["prev", -1],
+      ["next", 1],
+    ])
+      dollar("#" + id).onclick = () => {
+        week += n;
+        filter = "";
+        collapsed.clear();
+        planner().catch(fail);
+      };
+  }
+  dollar("#jumpWeek").value = isoDay(current * 7);
+  dollar(".week-range").textContent = title;
+  dollar("#publicationBadge").replaceChildren();
+  const board = dollar("#plannerBoard");
+  board.innerHTML = '<p role="status">Loading published week…</p>';
+  let output;
+  try {
+    output = await A.call("planner?week=" + current + "&layout=compact");
+  } catch (error) {
+    if (turn === request) board.textContent = error.message;
+    return;
+  }
   if (turn !== request) return;
   listing = output;
   if (!listing.groups?.some(group=>group.role===filter)) filter="";
   if (!A.sim) history.replaceState(null, "", "/planner?week=" + week);
-  const title =
-    dateLabel(week * 7, { day: "numeric", month: "short" }) +
-    " – " +
-    dateLabel(week * 7 + 6, { day: "numeric", month: "short", year: "numeric" });
-  main.innerHTML =
-    '<div class="intro"><div><div class="headingline"><h1>Weekly rota</h1>' +
+  if (listing.published) {
+    dollar("#publicationBadge").innerHTML = '<span class="pill draft">Published · v' + listing.version + '</span>';
+  }
+  board.innerHTML =
     (listing.published
-      ? '<span class="pill draft">Published · v' + listing.version + "</span>"
-      : "") +
-    '</div><p class="sub">Mary House, Hastings</p></div>' +
-    '</div><section class="board"><div class="toolbar"><div class="week-title">' +
-    title +
-    '<div class="weeknav"><button class="arrowbtn" id="prev" aria-label="Previous week" ' +
-    "" +
-    '>‹</button><button class="arrowbtn" id="next" aria-label="Next week" ' +
-    "" +
-    '>›</button></div><input type="date" id="jumpWeek" class="jump-date" aria-label="Go to week containing date" value="' + isoDay(week*7) + '"></div>' +
-    (listing.published
-      ? '<div class="filters"><label class="searchbox"><input id="find" aria-label="Find staff" placeholder="Find staff" value="' +
+      ? '<div class="toolbar"><div class="filters"><label class="searchbox"><input id="find" aria-label="Find staff" placeholder="Find staff" value="' +
         safe(search) +
         '"></label><label class="ctrl"><select id="role" aria-label="Role filter"><option value="">All roles</option>' +
         [...listing.groups].sort((a,b) => a.role.localeCompare(b.role, "en-GB", {sensitivity:"base"}))
@@ -233,22 +250,11 @@ async function planner() {
               "</option>",
           )
           .join("") +
-        "</select></label></div>"
+        "</select></label></div></div>"
       : "") +
-    '</div><div id="publishedGrid">' +
+    '<div id="publishedGrid">' +
     grid() +
-    "</div></section>";
-  dollar("#jumpWeek").onchange = (e) => { if(e.target.value){ week=weekOfDay(dayFromDateInput(e.target.valueAsNumber)); collapsed.clear(); planner().catch(fail); } };
-  for (const [id, n] of [
-    ["prev", -1],
-    ["next", 1],
-  ])
-    dollar("#" + id).onclick = () => {
-      week += n;
-      filter = "";
-      collapsed.clear();
-      planner().catch(fail);
-    };
+    "</div>";
   if (dollar("#find")) {
     dollar("#find").oninput = (e) => {
       search = e.target.value;

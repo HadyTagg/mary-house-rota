@@ -293,9 +293,8 @@ function render(keep = false) {
     sh = data.shifts.filter(s=>weekOfDay(s.day)===week);
   const period = lockedPeriod(data.ledger,week*7);
   main.innerHTML =
-    '<div class="intro"><div><div class="headingline"><h1>Weekly rota</h1><span class="pill draft">' + (period ? "Payroll locked" : "Working rota") + '</span></div><p class="sub">Mary House, Hastings <span aria-hidden="true">·</span> ' +
-    weekTitle() +
-    "</p></div>" +
+    '<div class="intro"><div><div class="headingline"><h1>Weekly rota</h1><span class="pill draft">' + (period ? "Payroll locked" : "Working rota") + '</span></div><p class="sub">Mary House, Hastings</p>' +
+    window.MaryAccess.weekNavigation(week, weekTitle()) + "</div>" +
     '<div class="actions">' + (tab === "rota" && !period ? button("Copy week","copyWeek")+button("Publish week","publish") + button("Add shift", "add", "btn primary", "plus") : "") + "</div>" +
     "</div>" +
     (period && tab!=="payroll" ? lockBanner(period) : "") +
@@ -357,19 +356,8 @@ function render(keep = false) {
       )
       .join("") +
     '</div></div>' +
-    '<div class="toolbar"><div class="week-title">' +
-    weekTitle() +
-    '<div class="weeknav"><button class="arrowbtn" aria-label="Previous week" data-action="prev" ' +
-    "" +
-    ">" +
-    I("left") +
-    '</button><button class="arrowbtn" aria-label="Next week" data-action="next" ' +
-    "" +
-    ">" +
-    I("right") +
-    '</button></div><input class="jump-date" type="date" id="jumpWeek" aria-label="Go to week containing date" value="' + isoDay(week*7) + '"></div>' +
     ((tab === "rota" || Object.hasOwn(staffQueries, tab))
-      ? '<div class="filters">' + staffSearchBox(tab === "rota" ? query : staffQueries[tab]) +
+      ? '<div class="toolbar"><div class="filters">' + staffSearchBox(tab === "rota" ? query : staffQueries[tab]) +
         (tab === "rota" ? '<label class="ctrl">' +
         I("filter") +
         '<select aria-label="Role filter" id="role"><option value="">All roles</option>' +
@@ -386,9 +374,9 @@ function render(keep = false) {
               "</option>",
           )
           .join("") +
-        "</select></label>" : "") + "</div>"
+        "</select></label>" : "") + "</div></div>"
       : "") +
-    '</div><div id="content"></div></section>';
+    '<div id="content"></div></section>';
   content();
   const sc = $(".scroller");
   if (sc) {
@@ -1669,6 +1657,7 @@ document.addEventListener("click", async (ev) => {
     } else tab = cmd;
     gridScroll = [0, 0];
     render();
+    if (cmd === "next" || cmd === "prev") $("#" + cmd).focus({preventScroll:true});
     return;
   }
 });

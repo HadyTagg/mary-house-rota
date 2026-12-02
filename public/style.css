@@ -8,6 +8,7 @@
   font-family: Inter, "Segoe UI", Arial, sans-serif;
   color: var(--ink);
   background: #f3f6f3;
+  scrollbar-gutter: stable;
   font-synthesis: none;
 }
 * {
@@ -335,7 +336,7 @@ h1 {
   display: flex;
   gap: 15px;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   padding: 14px 17px;
 }
 .week-title,
@@ -1049,9 +1050,6 @@ summary {
   .toolbar {
     padding: 10px 9px;
   }
-  .weeknav {
-    margin-left: auto;
-  }
   .week-title {
     width: 100%;
   }
@@ -1390,7 +1388,10 @@ summary {
   min-height: 37px;
   padding: 0 9px;
 }
-.week-title { flex-wrap: wrap; gap: 8px; }
+.week-title { flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.weeknav .jump-date { margin-left: 5px; }
+.intro:has(.week-title) { align-items: flex-start; }
+#plannerBoard { margin-top: 14px; }
 [data-withdraw] { color: #8b332e; border-color: #cfaaa7; }
 .drawer-foot { flex-wrap: wrap; }
 .btn:focus-visible, .jump-date:focus-visible, .field :focus-visible {
