@@ -2143,6 +2143,7 @@ export function applyDecision(data, input, actor, stamp) {
         ),
       ),
       roleLabels: structuredClone(roleList(data)),
+      ...(l.plannerRoleOrder ? {plannerRoleOrder: [...l.plannerRoleOrder]} : {}),
       staff: weeklyDirectory(data,input.week,activities),
       shiftRoles: Object.fromEntries(shifts.map(s=>[s.id,assignedRole(data,s)])),
       minima: structuredClone(data.minima),

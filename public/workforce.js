@@ -34,6 +34,12 @@ export function roleList(d) {
     d.ledger.roleList || roles.map((id) => ({ id, name: id, archived: false }))
   ).map(r=>({...r,name:roleTitle(r.name)})).sort((a,b) => a.name.localeCompare(b.name,"en-GB",{sensitivity:"base"}));
 }
+// Callers supply the alphabetical list so new roles follow the saved groups.
+export function orderedPlannerRoles(labels, order) {
+  if (!order?.length) return labels;
+  const rank = new Map(order.map((id, index) => [id, index]));
+  return [...labels].sort((a, b) => (rank.get(a.id) ?? order.length) - (rank.get(b.id) ?? order.length));
+}
 export function roleName(d, id) {
   return roleList(d).find((r) => r.id === id)?.name || id;
 }
@@ -623,6 +629,13 @@ export function workforceDecision(d, x, actor, stamp) {
       stamp,
       reason: String(x.reason).trim().slice(0, 500),
     });
+  } else if (x.type === "movePlannerRole") {
+    const ids = orderedPlannerRoles(roleList(d), l.plannerRoleOrder).map(role => role.id);
+    if (!ids.includes(x.role) || !ids.includes(x.target) || x.role === x.target ||
+        !["before", "after"].includes(x.position)) throw Error("Choose two different planner roles.");
+    ids.splice(ids.indexOf(x.role), 1);
+    ids.splice(ids.indexOf(x.target) + Number(x.position === "after"), 0, x.role);
+    l.plannerRoleOrder = ids;
   } else if (x.type === "role") {
     const list = roleList(d),
       old = list.find((r) => r.id === x.id),

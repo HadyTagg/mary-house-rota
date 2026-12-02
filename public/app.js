@@ -1,7 +1,8 @@
 import {weekFromQuery, dayFromDateInput, isoDay, dayOfMinute, weekOfDay, minuteOfDay, wholeMinutesFromHours} from "./rota-time.js";
+import {installRoleReordering} from "./role-reorder.js";
 import {installStaffPickers} from "./staff-picker.js";
 import {
-  roleList, roleTitle, isArchived,
+  roleList, orderedPlannerRoles, roleTitle, isArchived,
   roleName,
   contractAt, contractPatternAt,
   agreementConflicts,
@@ -152,6 +153,26 @@ async function reload() {
   }
   weekMemo = null;
 }
+installRoleReordering(main, async (role, target, position) => {
+  if (!collapsed.has(role) || !closePanel()) return;
+  try {
+    await api("decision", {type:"movePlannerRole", role, target, position, rev:data.ledger.rev, operation:crypto.randomUUID()});
+  } catch (error) {
+    // The response can be lost after the transaction commits. Reload the authoritative order.
+    try { await reload(); render(true); } catch { /* Keep the current view available. */ }
+    toast(error.message);
+    return;
+  }
+  try {
+    await reload();
+    render(true);
+    const grip = main.querySelector('[data-role-key="' + CSS.escape(role) + '"] .role-grip');
+    grip?.focus();
+    toast("Planner role order saved");
+  } catch {
+    toast("Role order saved. Refresh to load the updated planner.");
+  }
+});
 function button(label, cmd, cls = "btn", icon = "") {
   return (
     '<button class="' +
@@ -534,15 +555,17 @@ function content() {
   const linkedRows=new Set(alongside.map(c=>c.row));
   const shiftsById=new Map(data.shifts.map(s=>[s.id,s]));
   const shiftRoles=new Map(sh.map(s=>[s.id,assignedRole(data,s)]));
-  roleList(data).forEach(({ id: r, name }, ri) => {
+  orderedPlannerRoles(roleList(data), data.ledger.plannerRoleOrder).forEach(({ id: r, name }) => {
     if (role && role!==r) return;
     const ppl=directory.filter(p=>matchesStaff(p,query) &&
       (p.role===r || p.dayRoles?.includes(r) || sh.some(s=>s.person===p.id && shiftRoles.get(s.id)===r)));
     if (!ppl.length && (query || !g.some(x=>x.role === r))) return;
     matched += ppl.length;
     out +=
-      '<tr class="role-row"><td class="first"><button class="gline" data-group="' +
-      ri +
+      '<tr class="role-row" data-role-key="' + esc(r) + '"><td class="first"><div class="role-heading">' +
+      (collapsed.has(r) ? '<button class="role-grip" aria-keyshortcuts="ArrowUp ArrowDown" aria-label="Reorder ' + esc(name) +
+        '" title="Drag to reorder, or use the up and down arrow keys">⠿</button>' : '') +
+      '<button class="gline" data-group="' + esc(r) +
       '" aria-expanded="' +
       !collapsed.has(r) +
       '">' +
@@ -550,7 +573,7 @@ function content() {
       esc(name) +
       ' <span class="rolecount">' +
       ppl.length +
-      '</span></button></td><td colspan="7"></td></tr>';
+      '</span></button></div></td><td colspan="7"></td></tr>';
     if (collapsed.has(r)) return;
     const orphan = open.filter(gap=>gap.role===r);
     if (orphan.length && !query)
@@ -1626,10 +1649,11 @@ document.addEventListener("click", async (ev) => {
     return;
   }
   if (b.dataset.group !== undefined) {
-    const r = roleList(data)[Number(b.dataset.group)].id;
+    const r = b.dataset.group;
     if (collapsed.has(r)) collapsed.delete(r);
     else collapsed.add(r);
     render(true);
+    document.querySelector('[data-group="' + CSS.escape(r) + '"]')?.focus({preventScroll:true});
     return;
   }
   if (cmd === "publish" && closePanel()) { openPublish(); return; }

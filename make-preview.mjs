@@ -29,7 +29,7 @@ const page = (name, app) =>
       inline("(()=>{" + plain(local("staff-picker.js")) + "\n" + app + "})();"),
     );
 const pages = {
-  manager: page("index.html", core + "\n" + plain(local("app.js"))),
+  manager: page("index.html", plain(local("role-reorder.js")) + "\n" + core + "\n" + plain(local("app.js"))),
   portal: page("portal.html", time+"\n"+plain(local("audit-csv.js"))+"\n"+plain(local("portal.js"))),
 };
 const script =

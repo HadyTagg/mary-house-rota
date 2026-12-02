@@ -8,7 +8,7 @@ import {
   payReport,
 } from "../public/core.js";
 import {
-  roleList,
+  roleList, orderedPlannerRoles,
   contractAt,
   segments,
   spanFor,
@@ -249,4 +249,23 @@ test("Whole-week leave covers Monday to Sunday across the epoch and year boundar
   assert.deepEqual(wholeLeaveWeeks(30,2),[28,41]);
   assert.deepEqual(wholeLeaveWeeks(3,52),[0,363]);
   for (const n of [0,1.5,53,NaN]) assert.equal(wholeLeaveWeeks(4,n),null);
+});
+
+test("Planner order uses stable role IDs and leaves new roles and older issues usable", () => {
+  const d = seed();
+  const ids = () => orderedPlannerRoles(roleList(d), d.ledger.plannerRoleOrder).map(r => r.id);
+  const [first, second, ...rest] = ids();
+  manager(d, {type:"publish", week:0, reason:"Original planner"});
+  manager(d, {type:"movePlannerRole", role:second, target:first, position:"before"});
+  const reordered = [second, first, ...rest];
+  assert.deepEqual(ids(), reordered);
+  manager(d, {type:"publish", week:0, reason:"Reordered planner"});
+  manager(d, {type:"role", id:second, name:"Renamed role", archived:false});
+  manager(d, {type:"role", name:"Additional role", archived:false});
+  const added = roleList(d).find(role => role.name === "Additional Role");
+  assert.deepEqual(ids(), [...reordered, added.id]);
+  assert.throws(() => manager(d, {type:"movePlannerRole", role:second, target:"unknown", position:"after"}));
+  assert.deepEqual(d.ledger.plannerRoleOrder, reordered);
+  assert.equal(d.ledger.publications[0].plannerRoleOrder, undefined);
+  assert.deepEqual(d.ledger.publications[1].plannerRoleOrder, reordered);
 });

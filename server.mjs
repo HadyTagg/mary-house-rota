@@ -25,6 +25,7 @@ const publicFiles = {
 };
 const managerFiles = {
   "/manager": "index.html",
+  "/role-reorder.js": "role-reorder.js",
   "/app.js": "app.js",
   "/workforce.js": "workforce.js",
   "/core.js": "core.js",

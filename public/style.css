@@ -1650,3 +1650,20 @@ summary {
 @media (pointer: coarse) {
   .card-details summary { min-height: 32px; align-items: center; }
 }
+
+.role-heading { display: flex; align-items: center; }
+.role-grip {
+  flex: none;
+  align-self: stretch;
+  min-width: 32px;
+  min-height: 32px;
+  color: var(--teal);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.role-heading:has(.role-grip) { user-select: none; }
+.role-grip:focus-visible { outline-offset: -3px; }
+.role-dragging .role-grip { cursor: grabbing; background: #d2e6dc; }
+.role-row[data-drop="before"] td { box-shadow: inset 0 3px var(--teal); }
+.role-row[data-drop="after"] td { box-shadow: inset 0 -3px var(--teal); }
