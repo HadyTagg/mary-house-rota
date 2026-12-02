@@ -133,7 +133,8 @@ def run(page,staff,base,manager,api,state,decision,allocation,payroll,report,pub
     for w in [0,1]:
         manager(w);act(page,"publish");expect(page.locator("#drawer")).to_contain_text("Preference");commit(page)
         assert state()["ledger"]["publications"][-1]["warnings"][0]["firm"] is False
-    agreement.update({"from":7,"to":20,"kinds":["Split"],"firm":True})
+    # Start after the retained Monday duty. The next Sunday move and copy are still covered.
+    agreement.update({"from":8,"to":20,"kinds":["Split"],"firm":True})
     decision("agreement",**agreement)
     for finish in [1410,30]:
         spec=dict(person=restricted,day=13,kind="Split",parts=[[1230,finish],[60,480]])

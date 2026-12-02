@@ -1,7 +1,8 @@
 import {initAudit,appendAudit} from "./audit.mjs";
-import {recoverPayrollDuties,auditSnapshot,auditChanges,rejectedShiftScope,rejectedTrainingScope,bookingRejection} from "./public/audit-model.js";
+import {recoverPayrollDuties,auditSnapshot,auditChanges,operationAuditEvent,savedShiftEvents,rejectedWorkforceScope,rejectedShiftScope,rejectedTrainingScope,bookingRejection} from "./public/audit-model.js";
 import { Pool } from "pg";
-import EmbeddedPostgres from "embedded-postgres";
+import {fork} from "node:child_process";
+import {once} from "node:events";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { randomBytes, randomUUID } from "node:crypto";
 import path from "node:path";
@@ -14,11 +15,42 @@ import {
   validate, checkPickup, checkStaffingReview,
   saveMetadata,
   migrateShiftKinds,
-  existingOperation, decisionReceipt, payrollPeriods, dateLabel,
+  existingOperation, decisionReceipt, payrollPeriods, payrollOverlapError,
 } from "./public/core.js";
 
-export async function database(initialRota = demoRota) {
-  let cluster, pool;
+async function startLocalDatabase(directory,port) {
+  // A terminal interrupt reaches the HTTP process first. PostgreSQL stays up
+  // while the server finishes requests that have already begun.
+  const child=fork(new URL("./embedded-db.mjs",import.meta.url),[directory,String(port)],{
+    detached:true,windowsHide:true,execArgv:[],stdio:["ignore","ignore","inherit","ipc"]
+  });
+  const exited=once(child,"exit");
+  async function stop() {
+    if (child.connected) child.disconnect();
+    const [code,signal]=await exited;
+    if (code!==0) throw Error("Local PostgreSQL stopped unexpectedly ("+(signal ?? code)+").");
+  }
+  try {
+    const status=await Promise.race([
+      once(child,"message").then(([message])=>message),
+      exited.then(()=>{throw Error("Local PostgreSQL exited before it was ready.")})
+    ]);
+    if (!status.ready) throw Error(status.error || "Local PostgreSQL did not start.");
+  } catch (error) {
+    await stop().catch(()=>{});
+    throw error;
+  }
+  return stop;
+}
+
+export async function database(initialRota = demoRota, beforeClose) {
+  let stopCluster, pool, stopping;
+  const disconnects = new Set();
+  async function drainConnections() {
+    await beforeClose?.();
+    await pool?.end();
+    await Promise.all(disconnects);
+  }
   if (process.env.DATABASE_URL)
     pool = new Pool({ connectionString: process.env.DATABASE_URL });
   else {
@@ -32,30 +64,7 @@ export async function database(initialRota = demoRota) {
       });
     const password = readFileSync(secret, "utf8"),
       port = Number(process.env.ROTA_PG_PORT || 55439);
-    const databaseDir = path.join(dir, "pgdata");
-    cluster = new EmbeddedPostgres({
-      databaseDir,
-      port,
-      user: "rota_local",
-      password,
-      persistent: true,
-      authMethod: "scram-sha-256",
-      autoRehydrateSymlinks: true,
-      postgresFlags: [
-        "-c",
-        "listen_addresses=127.0.0.1",
-        "-c",
-        "unix_socket_directories=",
-        "-c",
-        "timezone=Europe/London",
-      ],
-      onLog: (line) => {
-        if (/FATAL|PANIC/.test(line)) console.error(line);
-      },
-    });
-    if (!existsSync(path.join(databaseDir, "PG_VERSION")))
-      await cluster.initialise();
-    await cluster.start();
+    stopCluster=await startLocalDatabase(dir,port);
     pool = new Pool({
       host: "127.0.0.1",
       port,
@@ -66,8 +75,8 @@ export async function database(initialRota = demoRota) {
   }
   // pool.end() can resolve while idle clients are still disconnecting.
   // Wait for their sockets before sending the embedded server its stop signal.
-  const disconnects = new Set();
-  if (cluster) pool.on("connect", client => {
+  pool.on("error", error => console.error("Idle PostgreSQL connection closed", error.message));
+  if (stopCluster) pool.on("connect", client => {
     const done = new Promise(resolve => client.once("end", resolve));
     disconnects.add(done);
     done.then(() => disconnects.delete(done));
@@ -113,8 +122,7 @@ export async function database(initialRota = demoRota) {
     const conflict = (await c.query(`SELECT period_start,period_end FROM mh_payroll_week
       WHERE week >= $1 AND week < $2 AND NOT ($3::boolean AND period_start=$1 AND period_end=$2)
       ORDER BY week LIMIT 1`,[start,end,resign])).rows[0];
-    if (conflict) throw Error("This payroll period overlaps a signed handover (" +
-      dateLabel(conflict.period_start*7)+" – "+dateLabel(conflict.period_end*7-1)+").");
+    if (conflict) throw payrollOverlapError(conflict.period_start,conflict.period_end);
   }
   await tx(async (c) => {
     await c.query("SELECT pg_advisory_xact_lock(178331)");
@@ -296,6 +304,7 @@ export async function database(initialRota = demoRota) {
           applyDecision(d,input,actor,new Date().toISOString());
         } catch (error) {
           if (["attendance","session","deleteTraining"].includes(input.type)) error.trainingAuditScope=rejectedTrainingScope(d,input);
+          if (["contract","agreement","close","unlock","payrollWindow"].includes(input.type)) error.workforceAuditScope=rejectedWorkforceScope(d,input);
           if (input.type==="booking") error.bookingAuditScope=bookingRejection(d,input);
           if (["actual","departure","withdraw","copyWeek"].includes(input.type)) error.shiftAuditScope=rejectedShiftScope(d,"decision",input);
           throw error;
@@ -343,7 +352,7 @@ export async function database(initialRota = demoRota) {
           ledgerJSON(d.ledger),
         ]);
         const changes=auditChanges(before,auditSnapshot(d),input.type,operation,input.type==="unlock"?String(input.reason).trim().slice(0,500):undefined);
-        if(changes.length!==1 || input.type==="copyWeek")await appendAudit(c,identity,{action:input.type,operation,type:"operation",count:changes.length,first:changes[0]?.first,last:changes[0]?.last});
+        if(changes.length!==1 || input.type==="copyWeek")await appendAudit(c,identity,operationAuditEvent(input.type,operation,changes));
         for(const event of changes)await appendAudit(c,identity,event);
         const result=decisionReceipt(d,input);
         if (input.operation) await c.query("INSERT INTO mh_decision_receipt VALUES($1,$2,sha256(convert_to($3::jsonb::text,'UTF8')),$4)",[...params,result]);
@@ -417,17 +426,10 @@ export async function database(initialRota = demoRota) {
         ]);
         const after=auditSnapshot(d);
         const operation=/^[a-zA-Z0-9_-]{1,100}$/.test(input.operation||"")?input.operation:randomUUID();
-        const events=auditChanges(before,after,prior?"Edit shift":"Add shift",operation);
-        if (!events.length) events.push({action:"Save shift",record:a.id,type:"shift",operation,people:[a.person],first:a.day,last:a.day});
+        const events=savedShiftEvents(before,after,a,prior,operation);
         for (const event of events) await appendAudit(c,identity,event);
         return a;
       }),
-    close: async () => {
-      await pool.end();
-      if (cluster) {
-        await Promise.all(disconnects);
-        await cluster.stop();
-      }
-    },
+    close: () => (stopping ??= drainConnections().finally(() => stopCluster?.())),
   };
 }

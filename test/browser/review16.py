@@ -149,7 +149,10 @@ def workflows(page,v,signer,b,reader,staff,navigate,request,decision):
     payroll(pid);act(v,"closePay");commit(v);frozen=state()["ledger"]["closed"]
     for member,values in resolved.items():report(member,values,version="4/1")
     training(sid,day);expect(v.locator(".pay-lock")).to_contain_text("27 Dec")
-    expect(v.locator("[data-attend]")).to_have_count(0)
+    v.locator(f'[data-attend="{sid},{pid}"]').click()
+    v.locator("#attMode").select_option("full")
+    expect(v.locator("#decisionError")).to_contain_text("27 Dec")
+    expect(v.locator('[data-action="commitDecision"]')).to_be_disabled()
     baseline=state()
     refused=request(signer,"decision",dict(type="attendance",person=pid,session=sid,attendanceMode="full",rev=baseline["ledger"]["rev"]),422)
     for t in ["27/12/2026","Unlock"]:assert t in refused["error"],refused

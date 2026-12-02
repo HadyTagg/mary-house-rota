@@ -138,10 +138,10 @@ def run(page,staff,base,manager,api,state,decision,allocation,payroll,report,pub
     manager();expect(page.locator(".personrow").filter(has_text=directory[pid]["name"])).to_contain_text("Corrected workshop")
     staff_title("Original workshop");publish();staff_title("Corrected workshop")
     train(pid,3,"Moved workshop",id=sid,mode="timed",start=540,end=600,context="separate")
-    attendance(pid,sid,"full",keepDate=True,paid=90,reason="Fictional allowance");manager();publish();staff_title("Moved workshop")
+    attendance(pid,sid,"full",keepDate=True,paid=90,reason="Fictional allowance");manager();publish();staff_title("Corrected workshop")
     assert original in state()["ledger"]["publications"]
     r=state()["ledger"]["attendance"][sid+"-"+pid]
-    assert [r["day"],r["event"]["title"],r["event"]["context"],r["paid"],r["attended"],len(r["history"])]==[2,"Original workshop","separate",90,60,1]
+    assert [r["day"],r["event"]["title"],r["event"]["context"],r["paid"],r["attended"],len(r["history"])]==[2,"Corrected workshop","separate",90,60,1]
     print("PASS MHR-035 title-only edit and original-date move, manager and staff issues, history and approved payment",flush=True)
 
     pid="MH027";night=allocation(pid,34,1230,480,"Night")

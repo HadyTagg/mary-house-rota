@@ -19,6 +19,7 @@ test("Fresh roster and archived publications retain their respective staff direc
   const archived = { week: 1, version: 1, shifts: [], minima: data.minima };
   data.ledger.publications.push(archived);
   const former = publishedWeek(data, 1, originalDirectory).groups.flatMap((group) => group.staff);
+  assert.deepEqual(publishedWeek(data,1),publishedWeek(data,1,originalDirectory));
   assert.equal(former.length, 65);
   assert.ok(former.some((person) => person.name === "Theo Ellis"));
   assert.ok(former.every((person) => !directory.some((current) => current.name === person.name)));
@@ -201,6 +202,12 @@ test("Server checks roles and session revocation on pages, publications, manager
     assert.equal((await access()).status,200);
     const beforeArchive = await login("test.colleague","Individual-Test-Password");
     const issued = await (await request("/api/planner?week=0",beforeArchive)).json();
+    const own=issued.groups.flatMap(g=>g.staff).filter(row=>row.self);
+    assert.deepEqual(own.map(row=>row.name),[person.name]);
+    const managerIssue=await (await request("/api/planner?week=0",m)).json();
+    assert.ok(managerIssue.groups.every(g=>g.staff.every(row=>!row.self)));
+    delete own[0].self;
+    assert.deepEqual(issued,managerIssue);
     await decide({type:"archiveStaff",person:person.id,archived:true});
     assert.equal((await request("/api/planner?week=0",beforeArchive)).status,401);
     assert.equal((await access()).status,422);

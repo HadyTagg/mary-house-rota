@@ -1,15 +1,25 @@
+import {originalDirectory} from "./seed.mjs";
+import {dayOfMinute} from "./public/rota-time.js";
 import {roleTitle} from "./public/workforce.js";
 import {
   clock, validWeek, quarter,
   roles,
   applyDecision,
-  coverRanges, splitDutyDays, dutyTime, actualGridDay, separateAbsence, gridAbsenceRanges, datedWholeAbsence,
+  coverRanges, dutyPlacement, workInCell, splitDutyDays, dutyTime, actualGridDay, separateAbsence, gridAbsenceRanges, datedWholeAbsence,
   trainingRelease,
   timingUnresolved,
 } from "./public/core.js";
 
+function publishedTrainingTime(session,version) {
+  const timed=version>=17 ? session.start!=null : session.start!==null;
+  if (timed) return clock(session.start)+"–"+clock(session.end);
+  if (version>=17 && session.credit%15!==0) return session.credit+(session.credit===1 ? " minute" : " minutes");
+  const minutes=version>=3 ? quarter(session.credit) : session.credit;
+  return (minutes / 60).toLocaleString("en-GB",{maximumFractionDigits:2})+" h";
+}
+
 // Every value in this object is rendered in the published planner.
-export function publishedWeek(data, week, legacyDirectory) {
+export function publishedWeek(data, week, legacyDirectory=originalDirectory, viewerPerson) {
   if (!validWeek(week))
     throw Error("Choose a valid rota week.");
   const p = data.ledger.publications.findLast((p) => p.week === week);
@@ -33,16 +43,13 @@ export function publishedWeek(data, week, legacyDirectory) {
       cell.push(entry);
       dutyRoles.set(entry,p.shiftRoles?.[shift.id] ?? person.role);
     };
-    const day=p.intervalsVersion>=6 ? actualGridDay(shift,record) : p.intervalsVersion===5 ? record?.actualDay ?? shift.day : shift.day;
-    const span=p.intervalsVersion>=6 && separateAbsence(shift,record);
-    const dutyDays=p.intervalsVersion>=8 ? splitDutyDays(shift,record,p.intervalsVersion>=11) : p.intervalsVersion===7 && versionSevenDutyDays(shift,record);
-    const absences=p.intervalsVersion>=8 ? gridAbsenceRanges(shift,record,p.intervalsVersion>=9,p.intervalsVersion>=10,dutyDays,p.intervalsVersion>=12) : (span ? [span] : []);
+    const {day,splitDays:dutyDays,absences,whole,work:duties}=p.intervalsVersion>=16 ?
+      dutyPlacement(shift,record) : historicalPlacement(p,shift,record);
     for (const [start,end] of absences)
-      addDuty(Math.floor(start/1440),{kind:"Unavailable",time:clock(start)+"–"+clock(end)});
-    if (p.intervalsVersion>=9 && datedWholeAbsence(shift,record,p.intervalsVersion>=10,p.intervalsVersion>=12)) continue;
+      addDuty(dayOfMinute(start),{kind:"Unavailable",time:p.intervalsVersion>=16 ? dutyTime([start,end]) : clock(start)+"–"+clock(end)});
+    if (whole) continue;
     const cell=person.days[day-week*7];
     if (!cell && !dutyDays) continue;
-    const duties=p.intervalsVersion ? coverRanges(shift,record) : legacyPublishedRanges(shift,record);
     const release=work=>trainingRelease(work,p.trainingBlocks ?? p.sessions ?? [],shift.person);
     const assignment = p.shiftRoles?.[shift.id];
     const extra = p.intervalsVersion
@@ -59,9 +66,9 @@ export function publishedWeek(data, week, legacyDirectory) {
       : "";
     if (dutyDays) {
       for (const dutyDay of dutyDays) {
-        const startsOnDay=([start])=>Math.floor(start/1440)===dutyDay;
+        const startsOnDay=([start])=>dayOfMinute(start)===dutyDay;
         // Keep training fragments with their duty when it continues past midnight.
-        const work=p.intervalsVersion>=11 ? release(duties.filter(startsOnDay)) : release(duties).filter(startsOnDay);
+        const work=p.intervalsVersion>=11 ? release(workInCell(duties,dutyDays,dutyDay)) : release(duties).filter(startsOnDay);
         addDuty(dutyDay,work.length ?
           {kind:shift.kind,time:work.map(pair=>p.intervalsVersion>=11 ? dutyTime(pair) : pair.map(clock).join("–")).join(" / ")+(p.intervalsVersion>=9 && shift.status==="Requested" ? " · Requested" : "")+(extra ? " · "+extra : "")} :
           {kind:"Unavailable",time:""});
@@ -93,7 +100,7 @@ export function publishedWeek(data, week, legacyDirectory) {
         .get(id)
         ?.days[
           s.day - week * 7
-        ]?.push({ kind: "Training", ...(p.intervalsVersion>=4 ? {status:s.status} : {}), ...(p.intervalsVersion>=3 ? {title:s.title} : {}), time: s.start === null ? ((p.intervalsVersion>=3 ? quarter(s.credit) : s.credit) / 60).toLocaleString("en-GB", { maximumFractionDigits: 2 }) + " h" : clock(s.start) + "–" + clock(s.end) });
+        ]?.push({ kind: "Training", ...(p.intervalsVersion>=4 ? {status:s.status} : {}), ...(p.intervalsVersion>=3 ? {title:s.title} : {}), time:publishedTrainingTime(s,p.intervalsVersion) });
     }
   for (const b of p.bookings ?? [])
     for (const r of b.rows)
@@ -125,24 +132,34 @@ export function publishedWeek(data, week, legacyDirectory) {
   const groups=(p.roleLabels ?? legacyRoles.map(id=>({id,name:id}))).map(role=>{
     const staff=[];
     for (const person of people.values()) {
+      const label={name:person.name,...(viewerPerson===person.id ? {self:true} : {})};
       if (p.intervalsVersion>=14) {
         const days=person.days.map((cell,i)=>cell.filter(entry=>
           (dutyRoles.get(entry) ?? person.dayRoles?.[i] ?? person.role)===role.id));
         if (person.role===role.id || person.dayRoles?.includes(role.id) || days.some(cell=>cell.length))
-          staff.push({name:person.name,days});
-      } else if (person.role===role.id) staff.push({name:person.name,days:person.days});
+          staff.push({...label,days});
+      } else if (person.role===role.id) staff.push({...label,days:person.days});
     }
     return {role:roleTitle(role.name),staff};
   }).filter(group=>group.staff.length).sort((a,b)=>a.role.localeCompare(b.role,"en-GB",{sensitivity:"base"}));
   return { week, published: true, version: p.version, groups };
+}
+function historicalPlacement(p,shift,record) {
+  const day=p.intervalsVersion>=6 ? actualGridDay(shift,record,p.intervalsVersion>=16) : p.intervalsVersion===5 ? record?.actualDay ?? shift.day : shift.day;
+  const span=p.intervalsVersion>=6 && separateAbsence(shift,record,p.intervalsVersion>=15,day);
+  const dutyDays=p.intervalsVersion>=8 ? splitDutyDays(shift,record,p.intervalsVersion>=11) : p.intervalsVersion===7 && versionSevenDutyDays(shift,record);
+  const absences=p.intervalsVersion>=8 ? gridAbsenceRanges(shift,record,p.intervalsVersion>=9,p.intervalsVersion>=10,dutyDays,p.intervalsVersion>=12,p.intervalsVersion>=15,day) : (span ? [span] : []);
+  const whole=p.intervalsVersion>=9 && datedWholeAbsence(shift,record,p.intervalsVersion>=10,p.intervalsVersion>=12);
+  const work=p.intervalsVersion ? coverRanges(shift,record) : legacyPublishedRanges(shift,record);
+  return {day,splitDays:dutyDays,absences,whole,work};
 }
 // Version seven issued two dated duties only when midnight fell strictly inside their break.
 function versionSevenDutyDays(shift,record) {
   if (shift.kind!=="Split" || record?.absence) return null;
   const work=coverRanges(shift,record);
   if (work.length!==2) return null;
-  const secondDay=Math.floor(work[1][0]/1440);
-  return work[0][1]<secondDay*1440 ? [Math.floor(work[0][0]/1440),secondDay] : null;
+  const secondDay=dayOfMinute(work[1][0]);
+  return work[0][1]<secondDay*1440 ? [dayOfMinute(work[0][0]),secondDay] : null;
 }
 export function publishDemo(d) {
   // Leave one future assignment ready for a manager to rehearse a nurse change.

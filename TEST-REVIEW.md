@@ -1,4 +1,186 @@
-# Mary House Rota 1.19.5-test.3
+# Mary House Rota 1.19.6-test.14
+
+From TEST `36ca45b43aa5eaf94df88014bd58e7aee1a95b70`. Move a group course to another week and remove a person who attended. Check the original weekly total, retained review marker, destination week, staff issue and payroll after reconciliation. Book direct durations of 0.10 and 0.20 hours. Check six and twelve minutes on the course and publication, with zero and fifteen minutes paid respectively.
+
+# Mary House Rota 1.19.6-test.13
+
+Starting TEST commit `66ff6e5f060734921e02001793f019c715580a18`.
+
+- With Sunday Night signed at 11.5 care hours, open Monday’s 06:00–07:00 course and keep the nurse absent. Authorise 0.5 paid hours with a reason. Compare the earlier PDF, Monday’s 0.5 paid hours and the new staff issue. Changing to full attendance must identify the Sunday lock. A payment draft opened before another manager signs Monday must identify the new lock after a refused save.
+- Compare a Wednesday 11:00–15:00 duty with the same attendance corrected from Tuesday. Training at 12:00–13:00 leaves both at three care hours and one training hour. Review shift on that gap must open the right duty, and the empty morning interval must offer Add shift alone.
+
+Run `npm test`. Run `python test/browser/training_locks_and_gaps.py --postgres CASE` for `lock`, `direct`, `corrected` and `stale`. Repeat with the standalone HTML path in place of `--postgres`.
+
+# Mary House Rota 1.19.6-test.12
+
+The starting TEST commit was `0e2beaf08dfc31abab988120e6b6caa4744f4e5e`.
+
+- Move a default-context 09:00–10:00 course to the following Monday at 15:00–16:00. Keep two nurses’ original attendance. Reconstruct one historical record whose only copy of the original session is in attendance history. Day view should show both nurses available either side of training. Their open and signed handovers should each show three care hours and one paid training hour for the four-hour duty. Check the earlier staff issue and signed version.
+- Record five minutes of training at 10:00 during a 07:30–14:40 duty. The attendance editor and reopened detail should show five minutes attended and zero paid hours. Cover should resume at 10:05. After training, 425 care minutes round to seven hours. Absence leaves 7.25 care hours. An authorised half-hour payment for an absent attendee should leave factual attendance at zero.
+- Correct the Split starting on 30 January 2027 to 31 January evening and 1 February morning. Sign February from a second session. Verify the pre-existing lock, the stale form, direct refusal and filtered audit CSV. Unlock and record a 04:00 departure. Six care and four sick hours should appear in the originating week.
+
+New publications also show the factual duration of a direct course shorter than a quarter hour. Check that a five-minute attendance on a free date reads “5 minutes” for staff and that an earlier issue still displays its stored version’s wording.
+
+Run `npm test`. Run `python test/browser/training_occurrence.py --postgres retained`, repeat with `short`, and run `python test/browser/departure_lock.py --postgres`. Repeat these three cases with the standalone HTML path in place of `--postgres`.
+
+# Mary House Rota 1.19.6-test.11
+
+The starting TEST commit was `f8d2dd6768b7831a6166513075bbeacdcfb30374`. In PostgreSQL and the standalone preview, the Leave list offered to edit a Payroll-origin Sunday Night absence after the following Monday's period was signed. Save rejected the change. The planner-origin entry already showed the lock. A rejected cancellation of annual leave paid alongside an overnight duty was indexed only on Sunday. Searching either affected date now finds the same audit event while the duty belongs to the employee.
+
+The Leave list, booking forms, Payroll adjustment and save decisions now use the payroll owner's date and the dated duty records, including attendance that an operation restores or proposes. Interval ends are exclusive. The link for annual leave paid alongside work stays with its owner when the shift is reassigned. Payroll's adjustment form and both save paths share the projection of factual attendance and weekend credit before training. Staffing uses exact minutes, and payroll rounds the assignment after combining its worked parts and deducting applicable training.
+
+Run `npm test` and `python test/browser/attendance_adjustment.py --postgres locks`. Repeat with `hours` as the last argument. Substitute the matching standalone HTML path for `--postgres` to run the same workflows on a phone-sized screen. The lock scenario checks both entry routes, a form opened before a second manager signs, both affected dates in audit detail and downloaded CSV, exact midnight, a one-minute carry, a corrected Saturday duty, the originating 11.5-hour PDF and the old staff issue after unlock and re-sign. The hours scenario compares displayed dates and estimates with reloaded work, weekend credit, published cells and individual signed PDFs.
+
+For the fresh cross-period journey, run `python test/browser/shared_duty.py --postgres --journey` and repeat with the standalone HTML path and `--journey --confirmed`. These fixtures include independent managers, annual leave, sickness, on-duty training, issue, sign-off and a reasoned unlock.
+
+# Mary House Rota 1.19.6-test.10
+
+Starting TEST was 1.19.6-test.9 at GitHub `9e09d16759daf9245d792a523f5babfd8d4fc706`. Its packaged commit `367dad5cb5f190d02d73b6ffb0f75830edc7524b` has the same source tree.
+
+| Shared rule | Before and after |
+|---|---|
+| Weekly duty placement | A rostered Sunday Night with annual leave on Monday 02:00–04:00 showed the full shift and “Attendance times unresolved” in the manager grid. The working and published grids now read the same dated work and absence intervals. Day view and the manager's Sunday cell retain the recorded evidence. The manager sees the leave category and staff see Unavailable. |
+| Exact time and paid credit | The Leave form, both sickness routes and their save decisions use the same absence outcome. Attendance and payable credit stay distinct. Staffing checks, Day view and payroll use the same actual training interval subtraction, with rounding in payroll. A short worked interval can provide cover even when care pay rounds to zero. |
+| Concurrent withdrawals | The previous confirmation rejected an unrelated save and continued to show an obsolete warning after a material change. Both save backends recompute the displayed withdrawal using the current record. A changed impact returns the revised warning and keeps the manager’s reason for another deliberate submission. |
+| Dates of a payroll-lock refusal | Cancelling the Monday leave was correctly blocked by the signed Sunday period. The rejection only indexed Monday on a rostered Night. Linked leave decisions now include the protected duty dates in the audit filter alongside the attempted absence date. Separate alongside-work credits retain their own dates. |
+
+The worked Night pays 9.5 care + 2 annual leave in the Sunday assignment’s period. Cancellation restores 11.5 care. An earlier signature and staff issue stay retrievable. Compare both valid representations of attendance and older records without saved absence intervals in `test/shared-duty.test.mjs`.
+
+Run `npm test`. Run `python test/browser/shared_duty.py --postgres` and repeat with the current standalone HTML path. Add `--confirmed` to exercise explicitly confirmed attendance. Add `--journey` for two managers, cancellation and resubmission, a material withdrawal warning, short-work sickness, a five-minute attended course, publication, a cross-period leave refusal, audit CSV, unlock and two signed PDFs. The combined journey uses four weeks in PostgreSQL and five in the phone preview.
+
+# Mary House Rota 1.19.6-test.9
+
+Starting TEST was `1.19.6-test.8`, GitHub `6cefb1faec841493f57db01041c0472e8909830d`, packaged source `bc42f29f7c851f20836b90cffb0874dfc945b115`, tree `0f34b65445d51ff899cc9b920e32460e626b2565`.
+
+| Finding | Reproduce and verify |
+|---|---|
+| MHR-153 | Move a course to the next payroll period. Retain one attendee on the original date, sign the later period and correct only the earlier attendance to 09:10–09:40. Check a 30-minute cover gap and 6.5 care plus 0.5 training hours. Protect the earlier date when it is signed and the destination when moving attendance there. |
+| MHR-154 | Correct a Split by one day, record a Monday 04:00 departure in Payroll and reopen it in the planner. Saving the same facts must keep 6 care, 4 sick and 1 exceptional hour and must preserve the Monday absence in the staff issue. Explicit original planned times remain available. |
+| MHR-155 | On a Sunday 20:30–Monday 08:00 Night, book time off to Monday 02:00. The manager and staff must find 02:00–08:00 work on Monday. Try with rostered work and with confirmed attendance. Check cover, the old issue and 6 care plus 5.5 compassionate hours in the originating week. |
+| MHR-156 | Two managers open sign-off, and later unlock, for the same five-week period. The second submission is stale. Search for each refusal using the first, middle and last dates and compare the event IDs and actors with the downloaded CSV. Test a refused overlapping four-week period and exclude adjacent days. |
+| MHR-157 | Book the only RN for five minutes, mark the duty wholly sick, approve a separate half-hour allowance and cancel the sickness. Confirm five minutes of cover, zero paid care and the half-hour allowance. Repeat above and below the quarter-hour threshold and compare a genuine no-work decision. |
+| MHR-158 | From either date of a Night, book Monday 02:00–04:00 compassionate leave and cancel from Leave. The confirmation must name Monday. A genuine Sunday 22:00–00:00 absence names Sunday. After cancellation the new issue and signed report show the full 11.5-hour Night. |
+| MHR-159 | For a historical course whose attendance must be separate from work, record absence, allocate overlapping care and try switching to attended. Check both entry orders, existing contradictory attendance at sign-off, a free hour, an authorised payment for absence and a modern on-duty course. |
+
+Run `npm test` and the `test/browser/*29*.py` acceptance cases using disposable PostgreSQL and the rebuilt standalone preview. The cancellation case of `review29_leave.py` uses the additional argument `--cancel`. Existing packages retain their previously issued staff rotas and signed handovers.
+
+# Mary House Rota 1.19.6-test.8
+
+Starting TEST was `1.19.6-test.7`, GitHub commit `42634058c0840fabc8fc045912593899cf3f1072`, packaged commit `0c568b32ae9873c82167740292bc9eec0908f455`, with a shared tree of `54598559b6011e47b2048ac876823fa363ae8f8e`.
+
+| Finding | Reproduce and verify |
+|---|---|
+| MHR-147 | Book Monday 02:00–04:00 off on a Sunday Night, once from each date. Compare the dated Leave list, profile, staff issue, origin-week credit and signed PDF. A single two-hour entry belongs on Monday in Leave. |
+| MHR-148 | Correct a Sunday Night to finish at midnight. Sign 3.5 Sunday care hours and book Monday 07:00–08:00 training. Try booking before signing too. Check 06:59, 07:00 and 07:01 finishes. One minute of genuine overlap protects the signed duty. |
+| MHR-149 | Move all of a Monday Night's actual work to Tuesday 11:00–15:00. The working grid must put the Daily shortage on Monday. For a separately starting Split, check both Monday shortages appear on Monday and Tuesday's cell carries neither. Compare Day view, Staffing checks, staff and payroll. |
+| MHR-150 | Confirm a Friday 14:00–18:00 duty and attend an hour of training. Sign, unlock and change the plan to finish at 17:45. The attendance review should show four previously recorded weekend hours before training. Reconfirm the shorter time and compare the original 3 weekend hours with 2.75 on the re-signed PDF. |
+| MHR-151 | Open a one-week contract, sign from another manager's screen, then submit. Compare the stale refusal with a locked refusal. Search all seven dates and adjacent dates, then move an agreement between disjoint periods. Match the dates, person and record in audit detail and CSV. Check the signed 30-hour contract, 3.75 care hours and the original staff issue. |
+| MHR-152 | On a continuous Sunday Night, book Monday 02:00–04:00 off with assumed and explicitly confirmed attendance. Both new staff issues should show Unavailable at those Monday times. Keep the private category in the manager's view and preserve the earlier issues and the original payroll week. |
+
+Run `npm test`. The Chromium cases are in `test/browser/review28_leave.py`, `review28_training.py`, `review28_staffing.py`, `payroll_review28.py` and `review28_audit.py`. Use disposable PostgreSQL and the standalone HTML for the corresponding workflows.
+
+# Mary House Rota 1.19.6-test.7
+
+Starting TEST was `1.19.6-test.6`. GitHub commit `a34b33f119dda30d080cc7d7e23505b94160c693` and packaged commit `44fd7147efe43c4da16b9a85c2130d81222f5bbf` have the same source tree. The cases below also reproduced on the previous TEST package, `1.19.6-test.5`.
+
+| Finding | Shortest reproduction and original result | Expected result and control |
+|---|---|---|
+| MHR-141 | Record absence or partial attendance, move the course and change the posting date in the attendance form. The form selected full attendance and paid the full hour. | Preserve the selected outcome and payment. Check an absence at 0 hours, a 30-minute partial attendance, and an absence with an authorised 15-minute payment. Moving a partial record outside the proposed course times requires the manager to choose valid times. |
+| MHR-142 | Move a group into the next pay period, remove one attendee, retain their earlier attendance and sign the earlier period. The open group could no longer be amended. A rejected move for the current group could also appear under the former attendee. | Amend the open booking for the current attendee. Protect the signed attendance when deleting the course or reattaching that person. Check both periods, the old staff issue and the dates and people in the filtered audit CSV. |
+| MHR-143 | Correct a Sunday Night wholly onto Monday 11:00–15:00 and add a firm restriction. Both weeks refused publication, leaving Sunday's old shift on the staff rota. | Reissue Sunday without the duty. Monday identifies the conflict and retains its last issue. A preference allows Monday's issue with an advisory. Payroll still counts four hours once in the originating week. Check a duty ending at midnight and one continuing for a minute. |
+| MHR-144 | Correct a Sunday Night wholly onto Monday and record training over every working minute. The corrected employee disappeared from Monday Day view. A directly booked Monday colleague was listed. | List both duties and explain the loss of floor cover. The Daily result is 0 of 1, both employees get 1 training hour and zero care. Moving attendance one minute later restores the first minute of cover. A real overnight carry-in keeps its label. |
+| MHR-145 | Record an entire five-minute duty as compassionate or maternity leave through Payroll. It disappeared from the manager's Leave tab even though staff saw Unavailable. | Keep the dated entry visible through sign-off. Compare booking through Leave with recording time off in Payroll. Five and seven minutes pay zero. Eight minutes pay 0.25 hours. |
+| MHR-146 | Amend the title of a separate untimed Monday course while a signed Sunday Night runs to 02:00. The manager's form demanded an unlock for an amendment that the server accepted. | The form and server use the existing course context. Keep the signed three Sunday care hours, amend the Monday course, pay one training hour in the next period and check the new staff issue and audit. Protected on-duty attendance continues to require an unlock. |
+
+Run `npm test`. Use `python test/browser/review27.py --postgres CASE` and repeat with the standalone HTML path in place of `--postgres`. The six repair cases are `attendance-date`, `detached-lock`, `publication-week`, `training-day`, `zero-leave` and `separate-lock`. The independent `journey` checks two managers editing RN cover, annual leave alongside work, sickness at 08:08, a 23:46–03:24 Night with training from 02:07–02:19, consecutive payroll signatures, staff issues, printed PDFs and audit CSVs. PostgreSQL uses a four-week period and the phone preview uses five weeks.
+
+# Mary House Rota 1.19.6-test.6
+
+Starting TEST was `1.19.6-test.5`, GitHub `2ffc6a211ff11dacd90fdd173cfcae2117d5181e`, package `6d32692040e069bbd6a655491ce4437ec21fec5b`. Both had the same source tree.
+
+| Finding | Before repair | Verified outcome |
+|---|---|---|
+| MHR-136 | Moving a named Sunday Late entirely to Monday preserved seven weekend hours. | The corrected and directly booked Monday Late each earn seven care hours and zero weekend hours. The earlier signed Sunday report retains its four hours. Test all four named shifts around Friday to Monday, the Friday Long day setting, training deductions and a Sunday Night continuing at its booked Monday finish. |
+| MHR-137 | A new Monday week of compassionate leave could invalidate training capacity used by the preceding signed Sunday duty. | The booking is refused with the signed period and the minutes short. Its employee and both dates resolve to one blocked audit event in detail and CSV. Verify a different employee’s booking, signed 17-hour Sunday, seven training hours the next week, maternity leave, cancellation and re-signing. |
+| MHR-138 | A removed attendee who kept First Aid appeared at Fire Drill when the group returned to the original slot. | The two people see the correct titles, each attendance is paid once, the prior issue is preserved and a detached attendance requires no further reconciliation. Check spelling-only amendments and historical records. |
+| MHR-139 | Clearing the first duty from a corrected two-date Split rejected its previously accepted Monday second duty. | Save and reopen Monday 01:15–03:15 by itself. The first pair stays empty, the staff issue shows the Monday interval, and signed Payroll credits two care hours once in the originating week. Check restoring both duties and the first only. |
+
+| MHR-140 | On shutdown PostgreSQL could stop before HTTP requests and idle clients had drained. A routine stop sometimes exited with an unhandled connection error. | Hold an ordinary manager save at the writer lock, stop the service, release it and restart. The saved shift, single audit event, previously signed handover and issued week must survive. Repeat with a terminal interrupt and an in-flight transaction longer than five seconds. |
+
+Run `npm test` and `python test/browser/review26.py --postgres CASE` for `premium`, `reservation`, `occurrence`, `second-only`, `precision` and `journey`. Substitute the generated preview path for the phone workflows. The journey uses fresh accounts to shorten two RN shifts, record sickness and annual leave, attend training across the payroll boundary, publish both weeks and print consecutive signed handovers. Review the historical cases below with their original fixtures.
+
+# Mary House Rota 1.19.6-test.5
+
+Starting TEST commits were `be5a3c6a78fd3f3d29deed38ba730405db73cffe` on GitHub and `7d64bbe2f980cb8d7bd09992264ea3c5ba0d21c1` in the packaged history.
+
+| Finding | Acceptance check |
+|---|---|
+| MHR-129 | Move between Early and Late before saving. Check the RN and female Early shortages at 0 of 1 for 07:30–14:30, the selected counting role, the independent Late RN target and each draft’s effective date. |
+| MHR-130 | Select the annual leave week first and last. Both bookings retain the Early and pay 17.5 leave plus 7 care. Check the destination contract default, amendment, cancellation and original signed report. |
+| MHR-131 | Reject adding 16:00–18:00 care that would leave 360 minutes for 420 minutes of training. Check allocation, editing, payroll adjustment, atomic week copy and leave cancellation. Permit 16:00–17:00. Match the refused submissions to the affected person and both dates in audit detail and CSV. Check 17 care hours in the first signed period and 1 care plus 7 training in the next. |
+| MHR-132 | Compare a corrected Monday/Tuesday Split with a direct booking and a Sunday-start control. Each pays four care hours. Only the genuine weekend start earns four weekend hours. Check the originating payroll week, original issue, open PDF and both signed versions. |
+| MHR-133 | Compare Payroll departure and planner sickness. Confirm 07:30–07:35 and 07:30–07:33 cover, the precise start of each gap, zero paid care and respectively seven or zero sick hours. A whole-shift sickness control supplies zero minutes of cover. |
+| MHR-134 | Move a referenced shift to another person in another period, publish and sign. Amend the original employee’s annual leave from two hours to three, verify their own lock, unlock and cancel. The other employee’s signed report retains seven care hours and zero leave. |
+| MHR-135 | Retain First Aid on 30 November and record Fire Drill on 7 December. Verify the manager grid, Training list, both issued weeks and one training hour for each employee. MHR-035 continues to check spelling corrections and preservation of the earlier issue. |
+
+Run `npm test`. Run `python test/browser/review25.py --postgres CASE` with `bands`, `weeks`, `capacity`, `restoration`, `premium`, `minutes`, `detached` and `titles`. Substitute the standalone HTML path for `--postgres` to repeat the manager and staff workflows at phone width. Use fictional accounts and disposable records.
+
+# Mary House Rota 1.19.6-test.4
+
+Starting TEST commits were `edfb6e80078fd8a7b53c6c49e5d13e54f0478ce2` on GitHub and `6c6535528b92df1441f01e590d9f44fc68e0abeb` in the complete package.
+
+| Finding | Acceptance checks |
+|---|---|
+| MHR-123 | Change the effective date before and after editing staffing targets, shift times, a contract pattern and the Friday premium. Check both 0-of-1 shortages, a 14:45 Early finish, 30 contracted hours with two overtime hours on 32 worked, then 36 contracted the next week. A full 13.5-hour Friday Long day earns six weekend hours. Earlier settings, plus untouched fields already effective on the destination date, remain available. |
+| MHR-124 | Add a third attendee to a reconciled group session. Check full Early RN cover and seven care hours with zero training for the absent RN. The second employee has one attended entry and retains the authorised 1.25-hour payment. The new attendee needs a decision. Moving the course to a new date prompts review. |
+| MHR-125 | A Sunday duty of 17 hours leaves eight Monday hours available for separate training. Nine hours require reconciliation. After the Sunday period is signed, the attempted nine-hour decision is rejected, indexed against both dates and visible in the filtered audit CSV. Exact Monday attendance 17:00–19:00 pays two hours in the next period. The Sunday PDF still pays 17 care hours. |
+| MHR-126 | Confirm 07:30–07:35 with blank clock fields, then explicitly with both times. Both keep five minutes of RN cover and zero paid care hours. Choosing no work moves the start of the shortage back from 07:35 to 07:30. Check publication and three signed versions across two unlocks. |
+| MHR-127 | Book and re-save 23:00–00:00. Also enter and re-save those times for a direct-hours attendance. The Night has precisely 60 minutes without RN cover. Its signed report pays 10.5 care hours and one training hour. Midnight starts are valid and zero-duration courses are refused. |
+| MHR-128 | Open either corrected Split duty. The manager sees Monday 7 December 20:00–22:00 and Tuesday 8 December 01:00–03:00. Both issued cells agree and the originating week pays all four hours once. |
+
+Run `npm test`. For the manager and staff workflows run `python test/browser/review24.py --postgres CASE`, using `settings-first`, `date-first`, `members`, `neighbour`, `short`, `midnight` and `split`. Use the standalone HTML path in place of `--postgres` for the phone-sized preview. The cases use disposable fictional data, rendered PDFs, expanded audit detail and downloaded CSVs.
+
+# Mary House Rota 1.19.6-test.3
+
+Starting TEST commits were `205cdf3e1182430ceea4f3f315cb47324d1249af` on GitHub and `d5be7738773dcfc874d0c67e41085fce7f1fb929` in the complete package.
+
+| Finding | Regression fixture and expected outcome |
+|---|---|
+| MHR-118 | With care 08:00–00:00, either booking order leaves 480 minutes available for separate attendance. Training and Payroll flag 540 minutes. Confirming 00:00–08:00 gives 16 care and 8 training hours. The on-duty and authorised paid-absence controls retain their respective treatment. |
+| MHR-119 | The Thursday Custom duty corrected to Friday 14:00–17:00 and a directly booked Friday duty both pay 3 care and 3 weekend hours. Changing the Friday Late start to 14:15 changes each weekend credit to 2.75. Reopening v1 still shows 3. |
+| MHR-120 | A one-shift or seven-hour firm cap applying from Friday checks the whole working week. An additional Thursday or Friday is refused in either entry order. Moving and copying into this conflict preserve earlier assignments and the previous issue. A preference permits publication with an advisory. |
+| MHR-121 | Selecting Registered Nurse before or after entering the effective Monday gives the same dated history. The earlier Support Worker and later RN duties appear under their recorded roles, and the new RN allocations meet the target. |
+| MHR-122 | Both five and ten minutes of booked annual leave prompt for pickup consent. Cancellation adds zero shifts. Confirmation adds one. Staff see the five-minute case change over at 14:25. The signed totals are respectively 10 care and zero annual leave, or 9.75 care and 0.25 annual leave. |
+
+Run `npm test`. The new manager and staff workflows use `python test/browser/review23.py --postgres CASE` with `separate`, `weekend`, `limits`, `roles` and `pickup`. Replace `--postgres` with the standalone HTML path to run each on the phone preview. The tests use fictional records and inspect reloaded decisions, publications, payroll PDFs, audit detail and filtered CSVs.
+
+# Mary House Rota 1.19.6-test.2
+
+The starting TEST trees matched the reviewed GitHub commit `ef1c2abd2c83b434053f6aee9ec28d8c0749bbbf` and packaged source commit `85d8a2fc1e8cda9eeb88ff3c1318e062a532f9fc`. This release uses fictional staff and disposable test databases.
+
+| Finding | Regression and acceptance |
+|---|---|
+| MHR-112 | A Thursday/Friday Split and two separate Custom duties each earn 4 care and 3 weekend hours. With Friday Late starting at 14:15 and half an hour spent in training, each earns 3.5 care and 2.25 weekend hours. Original and corrected signed versions are independently printable. A separate sickness case checks the stored weekend minutes and Sunday Night retains 11.5 weekend hours. The earlier Sunday-to-Monday Split case retains all 10 weekend hours. |
+| MHR-113 | A profile opened before a dated role change includes the archived RN role effective that day. Changing the email updates only the email in audit. Earlier RN cover, the staff issue and the following Monday’s Support Worker role survive the save. New duties cannot use the archived role. |
+| MHR-114 | Five minutes of full attendance with unknown times blocks sign-off when the attendee has a shift. Confirming 10:00–10:05 removes five minutes of cover. The signed handover pays 7 care hours and zero training. Marking the attendee absent instead pays 7.25 care hours and keeps full cover. |
+| MHR-115 | Three shifts ending at 14:37 earn 21 hours and fit a 21.25-hour limit. Three ending at 14:38 earn 21.75 and breach a 21.5-hour firm limit. Saving and publication agree. The checks cover advisory limits, moves, atomic week copy, separate shift counts, wholly sick assignments and rounding a Split once. |
+| MHR-116 | Two staff accounts named Alex Sample see **You** beside their own Early or Late duty, including after filtering, reopening and a profile rename. Identity comes from the signed-in account. The team payload includes display fields and the viewer’s own marker. Earlier issues keep their frozen names and duties. |
+| MHR-117 | Rounding a 0.4-hour input to 0.50 hours and paying 0.25 hours for a historical 20-minute course are expected. A title-only edit retains all 20 booked minutes, its reconciled attendance and its duration history. A deliberate duration edit to 0.4 hours records the change to 30 minutes. |
+
+Run `npm test`. Run `python test/browser/review22.py --postgres CASE` for `pay`, `profile`, `training`, `limits`, `identity` and `duration`. Repeat with the standalone HTML path in place of `--postgres`. These cases exercise authenticated manager and staff screens, compare rendered Chromium PDF rows and inspect audit detail and downloaded CSV.
+
+# Prior test release 1.19.6-test.1
+
+Reviewed TEST was GitHub commit `bba0c6ff3edd76c9f138062ad062c1ea598b9f97` and packaged commit `b0cf833ad35df2bd39bc488c21a2b08ddc7bbbff`. The reviewed build accepted Monday's restricted Split duty and rejected a permitted Night when the latest finish was blank. The regression cases reproduce both failures before the fix.
+
+| Finding | Regression and acceptance |
+|---|---|
+| MHR-110 | A Sunday 20:00–22:00 / Monday 01:00–03:00 Split conflicts with Monday’s 09:00–17:00 firm agreement on allocation, move, week copy and publication of either week. The conflict identifies Monday’s duty. Existing issues and assignments survive refusals. A preference permits publication with an advisory. Under the firm rule, a corrected Monday 10:00–12:00 duty publishes, with four care hours credited to the original week. Weekly limits count one assignment. A continuous Night keeps its original duty date across midnight and a return from sickness. |
+| MHR-111 | A 20:30–08:00 Night passes an earliest start of 20:00, a latest finish of 08:00, or both. 19:59 and 08:01 fail their respective limits. With an explicit midnight finish, 20:30–00:00 passes and 00:01 fails. Publication applies the same rules to saved shifts. Accepted Nights retain 11.5 care hours, or 3.5 for the midnight finish. |
+
+Run `npm test`. Run `python test/browser/review21.py --postgres split` and repeat with `night`. Replace `--postgres` with the standalone preview path to run the phone cases. The workflows use fictional manager and staff accounts and check saved state, issued staff cells, payroll PDFs, audit detail and filtered CSV.
+
+# Prior test release 1.19.5-test.3
 
 The previous TEST head matched the reviewed commit `7ab8024d44d5fdebd56d9a3e32bf98056b8e6aa0`. The ZIP includes the resulting commit in BUILD.txt and the TEST Git bundle. These checks use disposable fictional records and separate manager and staff sessions.
 

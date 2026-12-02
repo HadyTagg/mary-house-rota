@@ -1,5 +1,6 @@
-import {ranges,validDay,validWeek,copySourceShifts,absenceDuties,leaveTypes,trainingImpactDays} from "./core.js";
-import {roleList,spanFor,individualLeaveTiming,sicknessTiming,attendanceBeforeSickness} from "./workforce.js";
+import {dayOfMinute, lastDutyDay, rotaDateInput} from "./rota-time.js";
+import {sessionContext,clockMinutes,affectedDutyRanges,attendanceChangeRanges,payrollLocked,ranges,validDay,validWeek,copySourceShifts,absenceDuties,leaveTypes,payrollPeriods,trainingImpactDays,trainingBookingDays,trainingFinish} from "./core.js";
+import {bookingRowShift,roleList,spanFor,individualLeaveTiming,sicknessTiming,attendanceBeforeSickness} from "./workforce.js";
 // Build audit records from committed domain objects. Unlisted fields never leave this projection.
 const fields = "departure duties absenceDay context actualDay roleDay id person day week start end from to weeks title name role sex email payRef archived contract pattern once days kinds limit maxShifts firm kind parts credit status category minutes attended paid attendedInterval fullAttendance review weekMinutes keepShifts duration mode people version length minimum roles band nurse senior support chef counts times female rows shift creditShift leave worked span cutoff absence intervals extraPaid eligible".split(" ");
 function pickAudit(obj) {
@@ -38,6 +39,26 @@ export function recoverPayrollDuties(ledger,events) {
   }
   return changed;
 }
+// Full-text audit searches require each whole word, in any order.
+export function auditSearchTerms(text) {
+  return [...new Set(text.normalize("NFC").toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? [])];
+}
+export function auditEventTerms(event) {
+  // Row IDs and timestamps have their own filters. Only the event document is indexed.
+  const {id,stamp,...document}=event;
+  return auditSearchTerms(JSON.stringify(document));
+}
+export function auditFilters(input) {
+  const fields=["q","actor","person","since","until","first","last","action","outcome","id","operation","anchor","before"];
+  return Object.fromEntries(fields.filter(key=>input[key]).map(key=>[key,String(input[key]).slice(0,200)]));
+}
+export function auditDateBounds(filters) {
+  const first=filters.first ? rotaDateInput(filters.first) : null;
+  const last=filters.last ? rotaDateInput(filters.last) : null;
+  if (Number.isNaN(first) || Number.isNaN(last)) throw Error("Enter a valid rota or payroll date.");
+  if (first!=null && last!=null && last<first) throw Error("The end date must be on or after the start date.");
+  return {first,last};
+}
 function mergeAuditSpans(spans) {
   const result=[];
   for (const [a,b] of spans.filter(pair=>pair.every(Number.isInteger)).sort((x,y)=>x[0]-y[0])) {
@@ -60,7 +81,7 @@ function shiftAuditSpan(day,parts) {
 }
 function civilSpan(interval) {
   if (!Array.isArray(interval) || interval.length!==2 || !interval.every(Number.isInteger) || interval[1]<=interval[0]) return [];
-  return [[Math.floor(interval[0]/1440),Math.ceil(interval[1]/1440)-1]];
+  return [[dayOfMinute(interval[0]),lastDutyDay(interval[1])]];
 }
 // Use the same overnight interpretation as the booking form, including for a rejected save.
 export function rejectedBookingScope(rows,shifts,storedRows=[],actuals=[],weeks=[]) {
@@ -93,7 +114,7 @@ export function rejectedBookingScope(rows,shifts,storedRows=[],actuals=[],weeks=
       }
       if (validDay(row.absenceDay) && Number.isInteger(row.start) && Number.isInteger(row.end)) {
         const lo=row.absenceDay*1440+row.start;
-        spans.push(...civilSpan([lo,lo+(row.end-row.start+1440)%1440]));
+        spans.push(...civilSpan([lo,lo+clockMinutes(row.start,row.end)]));
         continue;
       }
       try {
@@ -110,6 +131,26 @@ export function rejectedBookingScope(rows,shifts,storedRows=[],actuals=[],weeks=
 export function bookingRejection(data,input) {
   const booking=data.ledger.bookings?.find(b=>b.id===input.id);
   const scope=rejectedBookingScope(Array.isArray(input.rows) ? input.rows : [],data.shifts,booking?.rows,data.ledger.actuals,[input.week,booking?.week]);
+  // A Monday absence may be refused by the Sunday period that owns the assignment.
+  // Include protected duty dates as well as the civil dates of the attempted booking.
+  const protectedDates=[];
+  for (const row of [...(booking?.rows ?? []),...(Array.isArray(input.rows) ? input.rows : [])]) {
+    const shift=row && bookingRowShift(data,booking?.person ?? input.person,row);
+    if (!shift) continue;
+    const actual=data.ledger.actuals.find(r=>r.id===shift.id);
+    const restored=booking?.rows.includes(row) ? row.original : undefined;
+    for (const range of attendanceChangeRanges(shift,actual,restored)) {
+      for (const [first,last] of civilSpan(range)) {
+        for (let day=first;day<=last;day++)
+          if (payrollLocked(data.ledger,day)) protectedDates.push([day,day]);
+      }
+    }
+  }
+  if (protectedDates.length) {
+    scope.spans=mergeAuditSpans([...(scope.spans ?? []),...protectedDates]);
+    scope.first=scope.spans[0][0];
+    scope.last=scope.spans.at(-1)[1];
+  }
   const person=data.people.find(p=>p.id===(booking?.person ?? input.person ?? data.shifts.find(s=>s.id===scope.record)?.person));
   return {...scope,people:person ? [person.id] : [],names:person ? [person.name] : []};
 }
@@ -139,9 +180,8 @@ export function rejectedShiftScope(data,route,input) {
         pair.every(t=>Number.isInteger(t) && t>=0 && t<1440))) return [[day,day]];
     return shiftAuditSpan(day,parts);
   }
-  const original=mergeAuditSpans([...dates(shift?.day ?? actual?.day,shift?.parts),
-    ...(actual?.intervals || []).flatMap(civilSpan),
-    ...(absenceDuties(shift,actual) ?? []).flatMap(civilSpan)]);
+  const originalRanges=input.type==="actual" ? attendanceChangeRanges(shift,actual) : affectedDutyRanges(shift,actual);
+  const original=mergeAuditSpans([...dates(shift?.day ?? actual?.day),...originalRanges.flatMap(civilSpan)]);
   const originalPerson=shift?.person ?? actual?.person;
   if (withdraw) {
     const profile=data.people.find(p=>p.id===originalPerson);
@@ -171,6 +211,49 @@ export function rejectedShiftScope(data,route,input) {
     scope:{original:{person:originalPerson,spans:original},proposed:{person:profiles.find(p=>p.id===proposedPerson)?.id,spans:proposed}},
     spans,first:spans[0]?.[0],last:spans.at(-1)?.[1],people:profiles.map(p=>p.id),names:profiles.map(p=>p.name)};
 }
+// A one-week contract and a dated agreement use the same civil dates on a
+// refused change as on a completed one. An agreement move can reach two ranges.
+export function rejectedWorkforceScope(data,input) {
+  if (["close","unlock","payrollWindow"].includes(input.type)) return rejectedPayrollScope(data.ledger,input);
+  let spans,record;
+  if (input.type==="contract" && validWeek(input.week)) {
+    const start=input.week*7;
+    spans=[[start,start+(input.once ? 6 : 0)]];
+    if (data.people.some(p=>p.id===input.person)) record=[input.person,input.week,!!input.once].join("/");
+  } else if (input.type==="agreement") {
+    const old=data.ledger.agreements?.find(a=>a.id===input.id && a.person===input.person);
+    record=old?.id;
+    const proposed=[input.from,input.to];
+    spans=mergeAuditSpans([
+      ...(old ? [[old.from,old.to]] : []),
+      ...(proposed.every(validDay) && input.from<=input.to ? [proposed] : proposed.filter(validDay).map(day=>[day,day])),
+    ]);
+  }
+  if (!spans?.length) return {};
+  return {type:input.type,record,spans,first:spans[0][0],last:spans.at(-1)[1]};
+}
+// Audit the dates on the submitted form, even after another manager signs or unlocks it.
+export function rejectedPayrollScope(ledger,input) {
+  let start=input.start, end=input.weeks, type, record;
+  if (input.type==="unlock") {
+    const period=payrollPeriods(ledger).find(p=>p.weeks===end && p.version===input.version);
+    if (!period) return {};
+    start=period.start ?? 0;
+    type="payroll unlock";
+    record=start+"/"+period.version;
+  } else if (input.type==="payrollWindow") {
+    if (![4,5].includes(input.length)) return {};
+    end=start+input.length;
+    type="payroll settings";
+    record="period";
+  } else if (input.type==="close") {
+    start=start ?? ledger.closed?.weeks ?? 0;
+    type="signed payroll";
+  } else return {};
+  if (!validWeek(start) || !validWeek(end) || end<=start || end-start>5) return {};
+  const first=start*7,last=end*7-1;
+  return {type,...(record ? {record} : {}),first,last,spans:[[first,last]]};
+}
 export function rejectedTrainingScope(data,input) {
   const attendance=input.type==="attendance";
   const id=attendance ? input.session : input.id;
@@ -179,10 +262,20 @@ export function rejectedTrainingScope(data,input) {
   const people=new Set(attendance ? [input.person] : [...(session?.people || []),
     ...(Array.isArray(input.people) ? input.people : [])]);
   const days=new Set([session?.day,input.day].filter(validDay));
-  if (session) for (const day of trainingImpactDays(data,session,attendance ? input.person : undefined,attendance ? input : undefined)) days.add(day);
+  if (input.type==="session") {
+    if (session) for (const day of trainingBookingDays(data,session)) days.add(day);
+    if (validDay(input.day) && Array.isArray(input.people)) {
+      const timed=input.mode==="timed";
+      const proposed={id,day:input.day,people:input.people,context:sessionContext(input,session),
+        start:timed ? input.start : null,end:timed ? trainingFinish(input.start,input.end) : null};
+      for (const day of trainingBookingDays(data,proposed)) days.add(day);
+    }
+  } else if (session) {
+    for (const day of trainingImpactDays(data,session,attendance ? input.person : undefined,attendance ? input : undefined)) days.add(day);
+  }
   for (const p of data.people) {
     const entry=session && data.ledger.attendance[session.id+"-"+p.id];
-    if (entry && (!attendance || p.id===input.person)) {
+    if (entry && (input.type==="deleteTraining" || people.has(p.id))) {
       people.add(p.id);
       days.add(entry.day ?? entry.event?.day ?? session.day);
     }
@@ -203,7 +296,7 @@ function bookingDays(rows,partsFor,outcomeSpans) {
     if (parts?.length) {
       if (row.start==null) return result.concat(shiftAuditSpan(row.day,parts));
       const lo=validDay(row.absenceDay) ? row.absenceDay*1440+row.start : row.day*1440+row.start+(row.start<parts[0][0]?1440:0);
-      return result.concat(civilSpan([lo,lo+(row.end-row.start+1440)%1440]));
+      return result.concat(civilSpan([lo,lo+clockMinutes(row.start,row.end)]));
     }
     return result.concat(outcomeSpans?.get(row.shift)||[]);
   });
@@ -245,7 +338,7 @@ export function auditSnapshot(d) {
     records.set(type+"/"+id,{type,id:String(id),people,names:people.map(id=>d.people.find(p=>p.id===id)?.name||id),
       first,last,spans:type==="shift" ? shiftAuditSpan(first,value.parts) :
         type==="leave" ? mergeAuditSpans(bookingDays(value.rows,partsFor)) :
-        mergeAuditSpans([[first,last ?? first],...civilSpan(value.absence?.span),...(absenceDuties(null,value) || []).flatMap(civilSpan),...(value.intervals||[]).map(([s,e])=>[Math.floor(s/1440),Math.floor((e-1)/1440)])]),
+        mergeAuditSpans([[first,last ?? first],...civilSpan(value.absence?.span),...(absenceDuties(null,value) || []).flatMap(civilSpan),...(value.intervals||[]).flatMap(civilSpan)]),
       value:pickAudit(value),privateNotes:value.notes,privateReason:value.reason,privateExtraReason:type==="outcome" ? value.extraReason || undefined : undefined});
   };
   for(const s of d.shifts)add("shift",s.id,s,s.person,s.day);
@@ -267,6 +360,19 @@ export function auditSnapshot(d) {
     for(const a of l[key]||[])add(type,[a.week??a.start??0,a.version].join("/"),a,null,(a.week??a.start??0)*7,a.weeks!=null?a.weeks*7-1:a.week*7+6);
   }
   return records;
+}
+// Keep disjoint affected dates when one decision changes multiple records.
+export function operationAuditEvent(action,operation,changes) {
+  const spans=mergeAuditSpans(changes.flatMap(event=>auditSpans(event)));
+  return {action,operation,type:"operation",count:changes.length,spans,first:spans[0]?.[0],last:spans.at(-1)?.[1]};
+}
+
+export function savedShiftEvents(before,after,shift,prior,operation) {
+  const events=auditChanges(before,after,prior ? "Edit shift" : "Add shift",operation);
+  if (events.length) return events;
+  const spans=shiftAuditSpan(shift.day,shift.parts);
+  return [{action:"Save shift",record:shift.id,type:"shift",operation,people:[shift.person],
+    spans,first:spans[0][0],last:spans.at(-1)[1]}];
 }
 export function auditChanges(before,after,action,operation,unlockReason) {
   const events=[];

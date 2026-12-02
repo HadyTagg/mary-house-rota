@@ -1,16 +1,22 @@
-import {rejectedConflictScope,bookingRejection,rejectedTrainingScope,rejectedShiftScope} from "./public/audit-model.js";
+import {requiredPlannerWeek} from "./public/rota-time.js";
+import {sessionLifetimeSeconds} from "./account-lifetimes.mjs";
+import {rejectedWorkforceScope,rejectedConflictScope,bookingRejection,rejectedTrainingScope,rejectedShiftScope} from "./public/audit-model.js";
 import {auditQuery,appendAudit} from "./audit.mjs";
-import { originalDirectory } from "./seed.mjs";
 import http from "node:http";
 import { readFile } from "node:fs/promises";
 import { database } from "./db.mjs";
 import { accountStore, denied } from "./accounts.mjs";
 import { publishedWeek } from "./published.mjs";
-const db = await database(),
+let server;
+function drainRequests() {
+  if (server?.listening) return new Promise(resolve => server.close(resolve));
+}
+const db = await database(undefined, drainRequests),
   accounts = await accountStore(db);
 const publicFiles = {
   "/": "portal.html",
   "/staff-picker.js": "staff-picker.js",
+  "/rota-time.js": "rota-time.js",
   "/access.js": "access.js",
   "/audit-csv.js":"audit-csv.js",
   "/portal.js": "portal.js",
@@ -29,7 +35,7 @@ const managerViews = new Set([
   "/training",
   "/settings",
 ]);
-const server = http.createServer(async (req, res) => {
+server = http.createServer(async (req, res) => {
   res.setHeader("Cache-Control", "no-store, private, max-age=0");
   res.setHeader("Vary", "Cookie");
   res.setHeader("X-Content-Type-Options", "nosniff");
@@ -68,7 +74,7 @@ const server = http.createServer(async (req, res) => {
       "mh_session=" +
         (t || "") +
         "; Path=/; HttpOnly; SameSite=Strict; Max-Age=" +
-        (t ? 28800 : 0) +
+        (t ? sessionLifetimeSeconds : 0) +
         (req.socket.encrypted ? "; Secure" : ""),
     );
   const guard = (required) => (c) => accounts.session(c, token, required);
@@ -124,11 +130,14 @@ const server = http.createServer(async (req, res) => {
       return await file("portal.html");
     }
     if (get && ["/api/planner","/api/planner-version"].includes(r)) {
-      if (!/^-?\d+$/.test(url.searchParams.get("week") || ""))
-        throw denied("Unknown week.", 400);
-      const d = await db.read(guard());
-      const week=Number(url.searchParams.get("week"));
-      const published=publishedWeek(d,week,originalDirectory);
+      const week=requiredPlannerWeek(url.searchParams.get("week"));
+      let viewerPerson;
+      const d = await db.read(async c=>{
+        const account=await guard()(c);
+        const {rows}=await c.query("SELECT person FROM mh_account WHERE account_id=$1",[account.account_id]);
+        viewerPerson=rows[0]?.person;
+      });
+      const published=publishedWeek(d,week,undefined,viewerPerson);
       if(r.endsWith("-version"))return json(200,{week,published:published.published,version:published.version});
       await db.tx(async c=>appendAudit(c,await guard()(c),{action:"View published planner",first:week*7,last:week*7+6}));
       return json(200,published);
@@ -213,13 +222,15 @@ const server = http.createServer(async (req, res) => {
         const shift=d?.rows[0], pid=input.person??shift?.person??(Array.isArray(input.people)?input.people[0]:null);
         const person=typeof pid==="string"?(await c.query("SELECT id,name FROM mh_person WHERE id=$1",[pid])).rows[0]:null;
         const day=[input.day,input.rows?.[0]?.day,shift?.day,Number.isInteger(input.week)?input.week*7:null,Number.isInteger(input.start)&&["close","payrollWindow"].includes(input.type)?input.start*7:null].find(Number.isInteger);
+        const workforceScope=r==="/api/decision" && ["contract","agreement","close","unlock","payrollWindow"].includes(input.type)
+          ? e.workforceAuditScope ?? rejectedWorkforceScope(await db.readRota(c),input) : {};
         const trainingScope=r==="/api/decision" && ["attendance","session","deleteTraining"].includes(input.type)
           ? e.trainingAuditScope ?? rejectedTrainingScope(await db.readRota(c),input) : {};
         const shiftScope=e.shiftAuditScope ?? (r==="/api/shift" || (r==="/api/decision" && ["actual","departure","withdraw","copyWeek"].includes(input.type))
           ? rejectedShiftScope(await db.readRota(c),r.slice(5),input) : {});
         const action=r==="/api/login"?"Sign in":r==="/api/shift"?(input.id?"Edit shift":"Add shift"):r==="/api/decision"&&/^[A-Za-z]{1,32}$/.test(input.type)?input.type:r.startsWith("/api/audit")||r==="/audit"?"Audit access":"Request";
         await appendAudit(c,actor,{action,source:actor?"account":"anonymous",...(typeof input.operation==="string" && /^[\w-]{1,100}$/.test(input.operation)?{operation:input.operation}:{}),outcome:status>=500||r==="/api/login"?"failed":"blocked",
-          route:["/api/login","/api/password","/api/accounts","/api/shift","/api/decision","/api/audit"].includes(r)?r:"page",status,first:day,last:day,record:shift?.id,people:person?[person.id]:[],names:person?[person.name]:[],...bookingScope,...trainingScope,...shiftScope,...rejectedConflictScope(e.conflictScope,shiftScope.spans ? shiftScope : bookingScope),
+          route:["/api/login","/api/password","/api/accounts","/api/shift","/api/decision","/api/audit"].includes(r)?r:"page",status,first:day,last:day,record:shift?.id,people:person?[person.id]:[],names:person?[person.name]:[],...bookingScope,...workforceScope,...trainingScope,...shiftScope,...rejectedConflictScope(e.conflictScope,shiftScope.spans ? shiftScope : bookingScope),
           attemptedUsername:r==="/api/login"?String(input.username||"").slice(0,64):undefined,
           explanation:e.conflictScope?(e.conflictExplanation ?? "Overlapping duties"):/lock/i.test(e.message)?"Payroll locked":status===409?"Stale revision":status>=500?"Save failed":"Request rejected"});
       });
@@ -250,7 +261,6 @@ let stopping = false;
 async function stop() {
   if (stopping) return;
   stopping = true;
-  await new Promise(resolve => server.close(resolve));
   await db.close();
   process.exit();
 }

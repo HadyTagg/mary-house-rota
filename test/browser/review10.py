@@ -105,8 +105,11 @@ def run(page,staff,base,manager,api,state,decision,allocation,payroll,report,pub
     decision("close",start=9,weeks=13)
     before=state();adjust(split,8);page.locator("[data-departure]").click()
     expect(page.locator("#departureDay")).to_have_value("63")
-    page.locator("#leftTime").fill("04:00");page.locator("#departureReason").fill("Private departure fixture")
-    act(page,"commitDecision");expect(page.locator("#decisionError")).to_contain_text("Payroll is locked")
+    expect(page.locator("#decisionError")).to_contain_text("1 Feb 2027")
+    expect(page.locator('[data-action="commitDecision"]')).to_be_disabled()
+    blocked=decision("departure",422,id=split["id"],absenceDay=63,finish=240,category="Sick leave",
+                     worked=360,leave=240,reason="Private departure fixture")
+    assert "01/02/2027" in blocked["error"]
     assert state()==before
     filters=dict(person=pid,q=split["id"],outcome="blocked")
     rows,e=audit_csv(page,base,"departure",first="2027-02-01",last="2027-02-01",**filters)

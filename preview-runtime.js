@@ -59,17 +59,21 @@ const save = () => {
   }
 };
 const remember = (s) => {
+  if (s) s.expires ??= Date.now() + sessionLifetimeSeconds * 1000;
   loginState = s;
   try {
     if (s) sessionStorage.setItem(authKey, JSON.stringify(s));
     else sessionStorage.removeItem(authKey);
   } catch {}
 };
+// Older simulated sessions did not store their creation time. Start their clock on first use.
+if (loginState && loginState.expires == null) remember(loginState);
 const identity = () =>
   backing.accounts.find(
     (a) =>
       a.username === loginState?.username &&
-      a.revision === loginState.revision &&
+      a.revision === loginState.revision && loginState.expires > Date.now() &&
+      (!a.deadline || a.deadline > Date.now()) &&
       a.active,
   );
 const reject = (message, status = 422) => {
@@ -104,32 +108,42 @@ const simulator = (window.MarySimulator = {
 });
 function demoEvent(a,event){
   const list=(backing.audit??=[]);
+  if (event.record && (!event.outcome || event.outcome==="completed")) {
+    const previous=list.findLast(e=>e.type===event.type && e.record===event.record && e.outcome==="completed");
+    if (previous) event.related=previous.id;
+  }
   const spans=auditSpans(event);
   if (spans.length && event.action!=="unlock" && (!event.outcome || event.outcome==="completed")) {
-    const unlock=list.findLast(e=>e.type==="payroll unlock" && auditSpans(e).some(([lo,hi])=>spans.some(([a,b])=>a<=hi && b>=lo)));
+    const unlock=list.findLast(e=>e.type==="payroll unlock" && e.outcome==="completed" && auditSpans(e).some(([lo,hi])=>spans.some(([a,b])=>a<=hi && b>=lo)));
     if (unlock) event.lastUnlock=unlock.id;
   }
   const person=backing.rota.people.find(p=>p.id===a?.person);
   list.push({id:String(list.length+1),stamp:new Date().toISOString(),operation:crypto.randomUUID(),source:"browser demo",outcome:"completed",
     actor:a?{id:a.auditId??(a.auditId=crypto.randomUUID()),username:a.username,name:person?.name||a.name,role:a.access}:null,...event});
 }
-function demoSearch(x,a){
+function demoSearch(input,a){
+  const x=auditFilters(input), exportAll=input.export===true;
+  const words=x.q && auditSearchTerms(x.q);
   const all=backing.audit||[],anchor=Number(x.anchor||all.length);
   const contains=(v,q)=>JSON.stringify(v??"").toLowerCase().includes(q.toLowerCase());
-  const day=t=>Math.floor((Date.parse(t)-Date.UTC(2026,10,30))/86400000);
+  const {first,last}=auditDateBounds(x);
   const parts=new Map(), outcomes=auditContext(all);
   const projected=all.map(e=>{
     const spans=auditSpans(e,parts.get(e.record),parts,outcomes);
     if(e.type==="shift" && e.changes?.parts) parts.set(e.record,e.changes.parts.after);
-    return {...e,spans,...(e.type==="contract" && spans.length ? {last:spans.at(-1)[1]} : {})};
+    if (words) {
+      const terms=new Set(auditEventTerms(e));
+      if (!words.length || !words.every(word=>terms.has(word))) return null;
+    }
+    return {...e,spans,...(["contract","payroll unlock"].includes(e.type) && spans.length ? {last:spans.at(-1)[1]} : {})};
   });
-  const hits=projected.filter(e=>+e.id<=anchor&&(!x.before||+e.id<+x.before)&&(!x.id||e.id===String(x.id))&&(!x.operation||e.operation===x.operation)&&
-    (!x.actor||contains(e.actor,x.actor))&&(!x.person||contains([e.people,e.names],x.person))&&(!x.q||contains(e,x.q))&&
+  const hits=projected.filter(e=>e && +e.id<=anchor&&(!x.before||+e.id<+x.before)&&(!x.id||e.id===String(x.id))&&(!x.operation||e.operation===x.operation)&&
+    (!x.actor||contains(e.actor,x.actor))&&(!x.person||e.people?.includes(x.person)||contains(e.names,x.person))&&
     (!x.action||e.action===x.action)&&(!x.outcome||e.outcome===x.outcome)&&(!x.since||Date.parse(e.stamp)>=Date.parse(x.since))&&
-    (!x.until||Date.parse(e.stamp)<=Date.parse(x.until))&&((!x.first&&!x.last)||auditSpans(e).some(([lo,hi])=>(!x.first||hi>=day(x.first))&&(!x.last||lo<=day(x.last))))).reverse();
-  const rows=x.export?hits:hits.slice(0,25);
-  demoEvent(a,{action:x.export?"Export audit CSV":x.id?"View audit event":"Search audit",count:rows.length});
-  return {rows,anchor,more:!x.export&&hits.length>25,coverage:backing.audit[0].stamp};
+    (!x.until||Date.parse(e.stamp)<=Date.parse(x.until))&&((!x.first&&!x.last)||e.spans.some(([lo,hi])=>(!x.first||hi>=first)&&(!x.last||lo<=last)))).reverse();
+  const rows=exportAll?hits:hits.slice(0,25);
+  demoEvent(a,{scope:x,action:exportAll?"Export audit CSV":x.id?"View audit event":"Search audit",count:rows.length});
+  return {rows,anchor,more:!exportAll&&hits.length>25,coverage:backing.audit[0].stamp};
 }
 async function previewRequest(raw, init) {
     try {
@@ -166,7 +180,7 @@ async function previewRequest(raw, init) {
         demoEvent(a,{action:"Sign out"});save();
         remember(null);
       } else {
-        if (!a || (a.deadline && a.deadline < Date.now()))
+        if (!a)
           reject("Sign in to continue.", 401);
         if (r === "me")
           result = {
@@ -194,17 +208,22 @@ async function previewRequest(raw, init) {
           save();
         } else {
           if (a.temporary) reject("Set your own password.", 403);
-          if (r === "planner-version"){const w=publishedWeek(d,Number(u.searchParams.get("week")));result={week:w.week,published:w.published,version:w.version};}
-          else if (r === "planner") {
-            const first=7*Number(u.searchParams.get("week"));demoEvent(a,{action:"View published planner",first,last:first+6});save();
-            result = publishedWeek(d, Number(u.searchParams.get("week")));
+          if (r === "planner" || r === "planner-version") {
+            const week=requiredPlannerWeek(u.searchParams.get("week"));
+            const published=publishedWeek(d,week,undefined,a.person);
+            if (r==="planner-version") result={week,published:published.published,version:published.version};
+            else {
+              demoEvent(a,{action:"View published planner",first:week*7,last:week*7+6});save();
+              result=published;
+            }
           } else {
             if (a.access !== "Manager") reject("Manager access required.", 403);
             const aligned=alignShiftCredits(d.ledger,d.shifts).length;
+            const changedLeave=alignLeaveAttendance(d.ledger,d.shifts);
             const recovered=d.ledger.actuals.some(r=>r.wholeShiftAbsent && !r.duties && !r.beforeDeparture?.intervals) &&
               recoverPayrollDuties(d.ledger,[...backing.audit].reverse());
             if (recovered) d.ledger.rev++;
-            if (alignLeaveAttendance(d.ledger,d.shifts) || aligned || recovered) save();
+            if (upgradeLedger(d.ledger,d.shifts) || aligned || changedLeave || recovered) save();
             if(r==="audit"){result=demoSearch(x,a);save();}
             else if(r==="view"){if (!x.operation || !backing.audit.some(e=>e.operation===x.operation && e.actor?.id===a.auditId && e.action==="View "+x.view && e.outcome==="completed")) demoEvent(a,{...(x.operation?{operation:x.operation}:{}),action:"View "+x.view,first:x.first,last:x.last,people:[x.person].filter(Boolean),record:typeof x.record==="string" ? x.record.slice(0,100) : undefined});save();}
             else if (r === "rota") result = { ...d, actor: a.username };
@@ -227,7 +246,7 @@ async function previewRequest(raw, init) {
               }
               const op=x.operation || crypto.randomUUID();
               const changes=auditChanges(auditSnapshot(d),auditSnapshot(next),x.type,op,x.type==="unlock"?x.reason:undefined);
-              if(changes.length!==1 || x.type==="copyWeek")demoEvent(a,{action:x.type,operation:op,count:changes.length});
+              if(changes.length!==1 || x.type==="copyWeek")demoEvent(a,operationAuditEvent(x.type,op,changes));
               for(const change of changes)demoEvent(a,change);
               result=decisionReceipt(next,x);
               if (x.operation) (backing.receipts??={})[key]={signature,result};
@@ -253,7 +272,7 @@ async function previewRequest(raw, init) {
               saveMetadata(d, s, prior, x, a.username);
               d.shifts = d.shifts.filter((v) => v.id !== s.id).concat(s);
               d.ledger.rev++;
-              for(const event of auditChanges(before,auditSnapshot(d),prior?"Edit shift":"Add shift",x.operation||crypto.randomUUID()))demoEvent(a,event);
+              for(const event of savedShiftEvents(before,auditSnapshot(d),s,prior,x.operation||crypto.randomUUID()))demoEvent(a,event);
               save();result = s;
             } else if (r === "accounts" && !init.body) {
               result = {
@@ -316,7 +335,7 @@ async function previewRequest(raw, init) {
                       v !== target &&
                       v.active &&
                       v.access === "Manager" &&
-                      v.pass,
+                      v.pass && (!v.deadline || v.deadline > Date.now()),
                   )
                 )
                   reject("Keep at least one active manager.");
@@ -326,7 +345,7 @@ async function previewRequest(raw, init) {
                 const temp = crypto.randomUUID();
                 await setDemoPassword(target, temp);
                 target.temporary = true;
-                target.deadline = Date.now() + 86400000;
+                target.deadline = Date.now() + temporaryPasswordLifetimeSeconds * 1000;
                 result = { username, temporaryPassword: temp };
               } else reject("Unknown account action.");
               demoEvent(a,{action:"Account "+x.action,type:"account",record:target.auditId??(target.auditId=crypto.randomUUID()),target:username,names:[d.people.find(p=>p.id===target.person)?.name ?? target.name],people:[target.person].filter(Boolean)});
@@ -348,11 +367,12 @@ async function previewRequest(raw, init) {
           const x=init.body?JSON.parse(init.body):{};
           const scope=r==="decision" && x.type==="booking" ? bookingRejection(backing.rota,x) : {};
           const person=x.person;
+          const workforceScope=r==="decision" ? rejectedWorkforceScope(backing.rota,x) : {};
           const trainingScope=r==="decision" && ["attendance","session","deleteTraining"].includes(x.type) ? rejectedTrainingScope(backing.rota,x) : {};
           const shiftScope=rejectedShiftScope(backing.rota,r,x);
           demoEvent(r==="login"?null:identity(),{action:r==="decision"?x.type:r==="shift"?(x.id?"Edit shift":"Add shift"):r,
             ...(typeof x.operation==="string" && /^[\w-]{1,100}$/.test(x.operation) ? {operation:x.operation} : {}),attemptedUsername:r==="login"?x.username:undefined,
-            outcome:r==="login" || e.status>=500 ? "failed" : "blocked",first:x.day,last:x.day,explanation:e.conflictScope?(e.conflictExplanation ?? "Overlapping duties"):/lock/i.test(e.message)?"Payroll locked":e.code==="STALE" || e.status===409?"Stale revision":undefined,people:[person].filter(Boolean),names:backing.rota.people.filter(p=>p.id===person).map(p=>p.name),...scope,...trainingScope,...shiftScope,...rejectedConflictScope(e.conflictScope,shiftScope.spans ? shiftScope : scope)});save();}
+            outcome:r==="login" || e.status>=500 ? "failed" : "blocked",first:x.day,last:x.day,explanation:e.conflictScope?(e.conflictExplanation ?? "Overlapping duties"):/lock/i.test(e.message)?"Payroll locked":e.code==="STALE" || e.status===409?"Stale revision":undefined,people:[person].filter(Boolean),names:backing.rota.people.filter(p=>p.id===person).map(p=>p.name),...scope,...workforceScope,...trainingScope,...shiftScope,...rejectedConflictScope(e.conflictScope,shiftScope.spans ? shiftScope : scope)});save();}
       }catch{}
       return {
         ok: false,

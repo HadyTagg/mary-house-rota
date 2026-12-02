@@ -96,7 +96,7 @@ def workflows(page,v,signer,b,reader,staff,navigate,request,decision):
             result.click()
             expect(v.locator("#"+control+" option:checked")).to_contain_text(people[person]+" · "+role)
         for date_field,control in [("quickDay","quickPerson"),("when","who")]:
-            for day,label in [(3,"Registered Nurse"),(0,"Support Worker"),(5,"Relief Coordinator"),(0,"Support Worker"),(3,"Registered Nurse")]:
+            for day,label in [(2,"Support Worker"),(3,"Registered Nurse"),(2,"Support Worker"),(0,"Support Worker"),(5,"Relief Coordinator"),(0,"Support Worker"),(3,"Registered Nurse")]:
                 v.locator("#"+date_field).fill(iso(day))
                 picker(control,pid,label)
             picker(control,"MH007","Senior Support");picker(control,pid,"Registered Nurse")

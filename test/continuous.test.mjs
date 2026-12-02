@@ -663,7 +663,7 @@ test("Planner uses pending bookings and then attended training, while payroll ho
   assert.equal(handoverColumns[handoverColumns.indexOf("Overtime hours")+1],"Care hours");
 });
 
-test("Planner follows moved group bookings while payroll flags retained outcomes for removed attendees", () => {
+test("Planner counts retained attendance on the original date after removal from a moved group", () => {
   const d=nurseFixture(), person=d.people[0].id;
   change(d,{type:"profile",name:"Fictional colleague",role:"Chef",sex:"Not recorded",contract:420,payRef:"T-2"});
   const other=d.people[1].id;
@@ -672,7 +672,8 @@ test("Planner follows moved group bookings while payroll flags retained outcomes
   const id=d.sessions[0].id;
   change(d,{type:"attendance",session:id,person,attendanceMode:"full"});
   change(d,{...booking,id,day:28,people:[other]});
-  assert.equal(plannerWeekHours(d,0).get(person).total,0);
+  assert.equal(plannerWeekHours(d,0).get(person).total,60);
+  assert.equal(plannerWeekHours(d,4).get(person).training,0);
   assert.equal(plannerWeekHours(d,4).get(other).total,60);
   assert.equal(trainingToReconcile(d,0,4).length,1);
   assert.throws(()=>change(d,{type:"close",start:0,weeks:4}),/attendance/);

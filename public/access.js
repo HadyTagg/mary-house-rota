@@ -1,3 +1,4 @@
+import {currentWeek} from "./rota-time.js";
 (() => {
   const sim = window.MARY_SIM;
   const path = () => (sim ? sim.path() : location.pathname);
@@ -117,16 +118,6 @@
   });
   if (broadcast) broadcast.onmessage = recheck;
   setInterval(recheck, 12000);
-  function currentWeek() {
-    const parts = new Intl.DateTimeFormat("en-GB", {
-      timeZone: "Europe/London",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).formatToParts(new Date());
-    const n = (type) => Number(parts.find((p) => p.type === type).value);
-    return Math.floor((Date.UTC(n("year"), n("month")-1, n("day")) - Date.UTC(2026,10,30))/604800000);
-  }
   window.MaryAccess = {
     sim: !!sim,
     path,

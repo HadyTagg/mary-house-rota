@@ -54,6 +54,8 @@ test("MHR-067 firm and advisory weekly limits include the recorded hours of ever
   actual(d,b,1,[[480,840]]);
   assert.deepEqual(issueConflicts(d,0),[]);
   actual(d,b,1,[[480,841]]);
+  assert.deepEqual(issueConflicts(d,0),[]);
+  actual(d,b,1,[[480,848]]);
   assert.throws(()=>issue(d,0),/6 hours/);
   agreement(d,person,{id:d.ledger.agreements[0].id,firm:false});issue(d,0);
   assert.equal(d.ledger.publications.at(-1).warnings[0].firm,false);
