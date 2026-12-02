@@ -76,11 +76,11 @@ test("MHR-069 all weekly leave types retain dated unavailable duties, including 
     const r=d.ledger.actuals.find(a=>a.id===s.id);
     delete r.absence.duties;
     alignLeaveAttendance(d.ledger,d.shifts);
-    assert.deepEqual(issue(d,1)[0],[{kind:"Unavailable",time:"01:00–08:00"}]);
-    assert.deepEqual(issue(d,0)[6],[{kind:"Unavailable",time:"20:30–23:30"}]);
+    assert.deepEqual(issue(d,1)[0],[]);
+    assert.deepEqual(issue(d,0)[5],[{kind:"Unavailable",time:"Sun 6 Dec 20:30–23:30 (3 h) / Mon 7 Dec 01:00–08:00 (7 h)"}]);
     const saved=structuredClone(d.ledger.publications);
     change(d,"booking",{id:d.ledger.bookings[0].id,rows:[]});
-    assert.deepEqual(issue(d,1)[0],[{kind:"Split",time:"01:00–08:00"}]);
+    assert.deepEqual(issue(d,1)[0],[]);
     assert.deepEqual(d.ledger.publications.slice(0,2),saved);
   }
 });

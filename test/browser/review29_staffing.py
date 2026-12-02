@@ -65,11 +65,10 @@ def run(page, view, other, other_view, reader, staff, navigate, request, decisio
             public[pid,week]=slot(staff).inner_text()
     print("staff:",public,"manager:",private,flush=True)
     for pid in people:
-        assert "Unavailable" in public[pid,3] and "20:30–02:00 next day" in public[pid,3]
-        assert "Compassionate" not in public[pid,3] and "Night" not in public[pid,3]
-        assert "02:00–08:00" in public[pid,4] and "Night" in public[pid,4]
-        assert "Compassionate leave" in private[pid,3] and "20:30–02:00 next day" in private[pid,3]
-        assert "02:00–08:00" in private[pid,4]
+        assert "Unavailable" in public[pid,3] and "Mon 28 Dec 00:00–02:00 (2 h)" in public[pid,3]
+        assert "Compassionate" not in public[pid,3] and "Mon 28 Dec 02:00–08:00" in public[pid,3]
+        assert "Compassionate leave" in private[pid,3] and "Mon 28 Dec 02:00–08:00" in private[pid,3]
+        assert public[pid,4].strip()==private[pid,4].strip()=="–"
     assert all(prev in request(page,"rota")["ledger"]["publications"] for prev in previous)
     gaps=[g for g in issue[4]["gaps"] if g["day"]==28 and g.get("shiftDay")==27]
     assert [(g["start"],g["end"],g["have"],g["need"]) for g in gaps]==[(0,120,0,2)],gaps

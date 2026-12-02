@@ -50,8 +50,8 @@ test("MHR-077 revised issues date corrected whole sickness while a v11 issue ret
   for (const week of [0,1]) decide("publish",{week,reason:"Fictional issue"});
   const name=data.people.find(p=>p.id===person).name;
   const cell=(week,day)=>publishedWeek(data,week).groups.flatMap(g=>g.staff).find(p=>p.name===name).days[day];
-  assert.deepEqual(cell(0,6),[]);
-  assert.deepEqual(cell(1,0),[{kind:"Unavailable",time:"11:00–15:00"}]);
+  assert.deepEqual(cell(0,6),[{kind:"Unavailable",time:"Mon 7 Dec 11:00–15:00 (4 h)"}]);
+  assert.deepEqual(cell(1,0),[]);
   for (const issue of data.ledger.publications) issue.intervalsVersion=11;
   assert.deepEqual(cell(0,6),[{kind:"Unavailable",time:""}]);
   assert.deepEqual(cell(1,0),[]);

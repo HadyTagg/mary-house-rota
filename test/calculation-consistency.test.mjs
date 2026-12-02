@@ -331,3 +331,30 @@ test("departure suggestions stay inside a working interval on the chosen civil d
   const corrected={minutes:180,intervals:[[1440+1320,2880+60]]};
   assert.deepEqual(departureSuggestion(night,corrected),{dates:[0,1,2],day:2,minute:30});
 });
+
+test("dated overnight card portions show exact elapsed minutes across midnight",async()=>{
+  const {cardTime}=await import("../public/core.js");
+  const midnight=7*1440;
+  assert.equal(cardTime([[midnight-5,midnight+5]],6,true),
+    "Sun 6 Dec 23:55–00:00 (5 min) / Mon 7 Dec 00:00–00:05 (5 min)");
+  assert.equal(cardTime([[midnight-5,midnight]],6,true),"23:55–00:00 (5 min)");
+  assert.equal(shiftCredit([[1435,5]]),15);
+});
+
+test("the same saved Night and Monday duty retain their distinct cards across issue versions",async()=>{
+  const {publishedWeek}=await import("../published.mjs");
+  const d=demoRota(), person=d.people[0].id;
+  d.shifts.push({id:"night",day:6,person,kind:"Night",parts:[[1230,480]],credit:690,status:"Confirmed",rev:1},
+    {id:"monday",day:7,person,kind:"Late",parts:[[840,1260]],credit:420,status:"Confirmed",rev:1});
+  decide(d,"booking",{person,category:"Sick leave",rows:[{day:6,shift:"night",absenceDay:7,start:240,end:480,departure:true}]});
+  for (const week of [0,1]) decide(d,"publish",{week,reason:"Verify cover"});
+  const cells=(data,week)=>publishedWeek(data,week).groups.flatMap(g=>g.staff).find(p=>p.name===d.people[0].name).days;
+  const monday={kind:"Late",time:"14:00–21:00"};
+  assert.deepEqual(cells(d,1)[0],[monday]);
+  assert.equal(cells(d,0)[6].length,1);
+  assert.match(cells(d,0)[6][0].time,/Unavailable Mon 7 Dec 04:00–08:00 \(4 h\)/);
+  assert.doesNotMatch(JSON.stringify(cells(d,0)),/sick/i);
+  const old=structuredClone(d);
+  for (const snapshot of old.ledger.publications) snapshot.intervalsVersion=17;
+  assert.deepEqual(cells(old,1)[0],[{kind:"Unavailable",time:"04:00–08:00"},monday]);
+});

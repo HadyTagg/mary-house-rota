@@ -21,30 +21,25 @@ function cell(data,week,day) {
   return publishedWeek(data,week).groups.flatMap(g=>g.staff).find(p=>p.name==="Orla Fenwick").days[day];
 }
 
-test("MHR-155 the first working minute determines the remaining Night duty’s grid date after leave",()=>{
+test("MHR-155 remaining Night work is dated on its rostered card after leave",()=>{
   for (const confirmed of [false,true]) {
     for (const [finish,date] of [[1439,sunday],[0,monday],[1,monday],[120,monday],[479,monday]]) {
       const {data,shift}=fixture(confirmed,finish);
       const record=data.ledger.actuals[0];
       assert.equal(actualGridDay(shift,record),date);
       assert.deepEqual(coverRanges(shift,record),[[date*1440+finish,monday*1440+480]]);
-      if (date===monday) {
-        assert.equal(cell(data,3,6)[0].kind,"Unavailable");
-        assert.equal(cell(data,4,0)[0].kind,"Night");
-      } else {
-        assert.equal(cell(data,3,6)[0].kind,"Night");
-        assert.deepEqual(cell(data,4,0),[]);
-      }
+      assert.equal(cell(data,3,6)[0].kind,"Night");
+      assert.deepEqual(cell(data,4,0),[]);
       if (finish===120) {
-        assert.deepEqual(cell(data,3,6),[{kind:"Unavailable",time:"20:30–02:00 next day"}]);
-        assert.deepEqual(cell(data,4,0),[{kind:"Night",time:"02:00–08:00"}]);
+        assert.match(cell(data,3,6)[0].time,/Mon 28 Dec 02:00–08:00/);
+        assert.match(cell(data,3,6)[0].time,/Unavailable Sun 27 Dec 20:30–00:00 .*Mon 28 Dec 00:00–02:00/);
         const row=payReport(data,4)[0].total;
         assert.equal(row["Care worked"],360);
         assert.equal(row["Compassionate leave"],330);
         const old=structuredClone(data);
         for (const issue of old.ledger.publications) issue.intervalsVersion=15;
         assert.deepEqual(cell(old,3,6),confirmed ? [{kind:"Unavailable",time:"20:30–02:00"}] : [{kind:"Night",time:"02:00–08:00"}]);
-        assert.deepEqual(cell(old,4,0),confirmed ? cell(data,4,0) : []);
+        assert.deepEqual(cell(old,4,0),confirmed ? [{kind:"Night",time:"02:00–08:00"}] : []);
       }
     }
   }

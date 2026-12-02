@@ -79,14 +79,14 @@ test("MHR-063 issuing uses corrected overnight hours and time windows while keep
   assert.equal(d.ledger.actuals[0].minutes,600);
 });
 
-test("MHR-064 new issues place whole sickness on both corrected duty dates and lock both before cancellation",()=>{
+test("MHR-064 new issues list both corrected sickness dates on the original shift and lock both before cancellation",()=>{
   for (const route of ["booking","actual"]) {
     const d=demoRota(),s=shift(d,5,overnight);
     actual(d,s,overnight,6);
     if (route==="booking") change(d,route,{person,category:"Sick leave",rows:[{day:5,shift:s.id,start:null,end:null}]});
     else change(d,route,{id:s.id,category:"Sick leave",minutes:600,reason:"All duties sick"});
-    assert.deepEqual(publish(d,0)[6],[{kind:"Unavailable",time:"20:30–23:30"}]);
-    assert.deepEqual(publish(d,1)[0],[{kind:"Unavailable",time:"01:00–08:00"}]);
+    assert.deepEqual(publish(d,0)[5],[{kind:"Unavailable",time:"Sun 6 Dec 20:30–23:30 (3 h) / Mon 7 Dec 01:00–08:00 (7 h)"}]);
+    assert.deepEqual(publish(d,1)[0],[]);
     change(d,"close",{start:1,weeks:5});
     assert.throws(()=>route==="booking" ? change(d,"booking",{id:d.ledger.bookings[0].id,rows:[]}) :
       change(d,"clearSickness",{id:s.id,reason:"Restore both duties"}),/locked/);
@@ -95,8 +95,8 @@ test("MHR-064 new issues place whole sickness on both corrected duty dates and l
 
 test("MHR-065 newly issued dated duties keep their Requested label and staffing stays unconfirmed",()=>{
   const d=demoRota(),s=shift(d,6,overnight,"Split",person,"Requested");
-  assert.deepEqual(publish(d,0)[6],[{kind:"Split",time:"20:30–23:30 · Requested"}]);
-  assert.deepEqual(publish(d,1)[0],[{kind:"Split",time:"01:00–08:00 · Requested"}]);
+  assert.deepEqual(publish(d,0)[6],[{kind:"Split",time:"20:30–23:30 / Mon 7 Dec 01:00–08:00 · Requested"}]);
+  assert.deepEqual(publish(d,1)[0],[]);
   const next=structuredClone(d);next.shifts[0].status="Confirmed";
   change(next,"target",{day:6,band:"Night",counts:{"Registered nurse":1}});
   change(d,"target",{day:6,band:"Night",counts:{"Registered nurse":1}});

@@ -133,6 +133,23 @@ export function dutyTime([start,end]) {
   const nextDay=end>(dayOfMinute(start)+1)*1440;
   return clock(start)+"–"+clock(end)+(nextDay ? " next day" : "");
 }
+// The weekly card belongs to the rostered date. Split its display at midnight
+// using exact elapsed minutes. Payroll rounding is applied separately per entry.
+export function cardTime(intervals,rosterDay,showDuration=false) {
+  const parts=[];
+  for (const [start,end] of intervals) {
+    for (let lo=start;lo<end;) {
+      const day=dayOfMinute(lo), hi=Math.min(end,(day+1)*1440);
+      const dated=day!==rosterDay || start!==lo || end!==hi;
+      const prefix=dated ? dateLabel(day,{weekday:"short",day:"numeric",month:"short"})+" " : "";
+      const elapsed=hi-lo, h=Math.floor(elapsed/60), m=elapsed%60;
+      const duration=[h && h+" h",m && m+" min"].filter(Boolean).join(" ");
+      parts.push(prefix+clock(lo)+"–"+clock(hi)+(showDuration ? " ("+duration+")" : ""));
+      lo=hi;
+    }
+  }
+  return parts.join(" / ");
+}
 export function splitDutyDays(shift,record,includeOvernight=true) {
   if (shift.kind!=="Split") return null;
   const work=coverRanges(shift,record);
@@ -391,7 +408,7 @@ export function attendanceChangeRanges(shift,current,restored,proposed) {
     if (other) intervals.push(...affectedDutyRanges(shift,other));
   return intervals;
 }
-// Both current weekly rotas use this placement before applying their privacy labels.
+// Preserve the civil-date layout of publication versions 16 and 17.
 export function dutyPlacement(shift,record) {
   const work=coverRanges(shift,record);
   const day=actualGridDay(shift,record);
@@ -2067,6 +2084,9 @@ export function applyDecision(data, input, actor, stamp) {
     requireOpenDates(l,input.week*7,input.week*7+6);
     const shifts=weekAssignments(data,input.week);
     const shiftIds=new Set(shifts.map(s=>s.id));
+    const attendance=new Map(l.actuals.map(r=>[r.id,r]));
+    const dutyDays=dutyDates(shifts.filter(s=>weekOfDay(s.day)===input.week)
+      .flatMap(s=>coverRanges(s,attendance.get(s.id))));
     const activities=learningActivities(data).filter(s=>weekOfDay(s.day)===input.week);
     const warnings = issueConflicts(data,input.week,input.week*7,shifts);
     if (warnings.some((x) => x.firm))
@@ -2090,10 +2110,10 @@ export function applyDecision(data, input, actor, stamp) {
       reason,
       gaps,
       dailyMet,
-      intervalsVersion: 17,
+      intervalsVersion: 18,
       trainingBlocks: structuredClone(
         floorTraining(data).filter(
-          (s) => s.day >= input.week * 7 && s.day <= input.week * 7 + 7,
+          (s) => weekOfDay(s.day)===input.week || dutyDays.has(s.day),
         ),
       ),
       warnings,
@@ -2239,6 +2259,13 @@ export function trainingRelease(intervals, sessions, person) {
   }
   return out;
 }
+// Subtracting available time from the duty counts overlapping training blocks once.
+export function shiftTrainingCover(work,sessions,person) {
+  const available=trainingRelease(work,sessions,person);
+  const blocked=intervalMinutes(available)===intervalMinutes(work) ? [] :
+    available.reduce((parts,[lo,hi])=>subtractInterval(parts,lo,hi),work);
+  return {available,blocked};
+}
 export function dayAssignments(d, day) {
   const lo = day * 1440,
     hi = lo + 1440,
@@ -2249,10 +2276,11 @@ export function dayAssignments(d, day) {
     const onDate=interval=>overlaps(interval,[lo,hi]);
     const plan=ranges(a).filter(onDate);
     const work=a.status==="Confirmed" ? clipIntervals(coverRanges(a,r), [lo,hi]) : [];
-    if (!plan.length && !work.length && !absentRanges(a,r).some(onDate)) return [];
+    const absence=clipIntervals(absentRanges(a,r),[lo,hi]);
+    if (!plan.length && !work.length && !absence.length) return [];
     const carryIn=confirmedDuties(d,a,r).some(([s,e])=>s<lo && lo<e);
     const exclusion=floorCoverExclusion(d,a,r);
-    return [{shift:a,plan,work,carryIn,exclusion,available:exclusion ? [] : trainingRelease(work,training,a.person)}];
+    return [{shift:a,plan,work,absence,carryIn,exclusion,available:exclusion ? [] : trainingRelease(work,training,a.person)}];
   });
 }
 export function payrollPeriods(l) {
