@@ -1229,7 +1229,7 @@ function quickShift(person, day = week * 7) {
       })
       .join("");
     drawer.querySelector('[data-action="quickDetails"]').disabled =
-      !$("#quickPerson").value || payrollLocked(data.ledger,readDay("quickDay"));
+      !$("#quickPerson").value || !Number.isInteger(readDay("quickDay")) || payrollLocked(data.ledger,readDay("quickDay"));
   }
   $("#quickPerson").onchange = options;
   $("#quickDay").onchange = () => {
@@ -1432,7 +1432,7 @@ function dayPanel(d) {
       " scheduled shifts</h3>" +
       sh
         .map(
-          ({ shift: a, available, work, plan, carryIn, exclusion, absence }) =>
+          ({ shift: a, available, work, recordedWork, plan, carryIn, exclusion, absence }) =>
             '<div class="dayline"><span>' +
             esc(getPerson(a.person).name+" ("+roleText(assignedRole(data,a))+")") +
             " · " +
@@ -1447,6 +1447,7 @@ function dayPanel(d) {
             '<button class="chip" data-edit="'+esc(a.id)+'" data-dutyday="'+d+'">'+esc(a.kind)+
             (a.day!==d ? " from "+short(a.day) : "")+
             (plan.length ? '<span class="time">Planned '+cardTime(clipIntervals(plan,[d*1440,(d+1)*1440]),d)+'</span>' : "")+
+            (recordedWork && work.length ? '<span class="time">Worked '+cardTime(work,d)+'</span>' : "")+
             (absence.length ? '<span class="segment away">Unavailable '+cardTime(absence,d)+'</span>' : "")+
             g.filter(gap=>affected(data,gap,coverDetails).includes(a.id))
               .map(gap=>'<span class="flag">'+gapLabel(gap)+' · '+gapTime(gap)+'</span>').join('')+
@@ -1718,8 +1719,18 @@ document.addEventListener("change", (ev) => {
     $("#" + ev.target.id)?.focus();
     return;
   }
-  if (ev.target.id === "jumpWeek" && ev.target.value && closePanel()) {
-    week = weekOfDay(readDay("jumpWeek")); weekMemo = null; render(); return;
+  if (ev.target.id === "jumpWeek") {
+    const chosen = weekOfDay(readDay("jumpWeek"));
+    if (!validWeek(chosen) || !closePanel()) {
+      ev.target.value = isoDay(week * 7);
+      return;
+    }
+    week = chosen;
+    weekMemo = null;
+    gridScroll = [0, 0];
+    render();
+    $("#jumpWeek").focus({preventScroll:true});
+    return;
   }
   if (ev.target.id === "role") {
     role = ev.target.value;

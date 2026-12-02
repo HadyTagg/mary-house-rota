@@ -15,7 +15,8 @@ function course(d,day,start,end,context="on") {
   return d.sessions.at(-1);
 }
 const mark=(d,s,mode)=>change(d,"attendance",{person,session:s.id,attendanceMode:mode});
-test("MHR-091 cover acknowledgements follow the affected shortfall across assignments",()=>{
+test("MHR-091 cover acknowledgements follow the affected shortfall across assignments",t=>{
+  t.mock.method(Date, "now", () => Date.parse("2026-11-30T12:00:00Z"));
   const d=demoRota();change(d,"target",{day:0,band:"Early",counts:{"Registered nurse":1}});
   const a=add(d,"A",person,0,450,870,"Early"),b=add(d,"B","MH002",0,450,870,"Early");
   const edit={...a,parts:[[450,720]],credit:270};

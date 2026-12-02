@@ -57,7 +57,8 @@ test("MHR-094 standalone annual credit and authorised payment for absence are in
   decide(d,"close",{start:0,weeks:4});const row=d.ledger.closed.report[0].rows[0];
   assert.deepEqual([row["Training attended"],row["Training paid"],row["Annual leave"],row["Maternity leave"]],[60,120,240,240]);
 });
-test("MHR-095 a smaller but still present deficit must be reviewed when the displayed result changes",()=>{
+test("MHR-095 a smaller but still present deficit must be reviewed when the displayed result changes",t=>{
+  t.mock.method(Date, "now", () => Date.parse("2026-11-30T12:00:00Z"));
   const d=demoRota();decide(d,"target",{day:0,band:"Early",counts:{[rn]:2}});
   const a=allocate(d,"A",person,0,[[450,720]],270), b=allocate(d,"B","MH002",0,[[450,870]],420);
   const proposal={...a,parts:[[450,870]],credit:420};
@@ -71,7 +72,8 @@ test("MHR-095 a smaller but still present deficit must be reviewed when the disp
   assert.throws(()=>checkStaffingReview(d,a,proposal,prior.review),{code:"STALE"});
   checkStaffingReview(d,a,proposal,next.review);
 });
-test("MHR-096 allocation and reopening read the target on both sides of Sunday midnight",()=>{
+test("MHR-096 allocation and reopening read the target on both sides of Sunday midnight",t=>{
+  t.mock.method(Date, "now", () => Date.parse("2026-11-30T12:00:00Z"));
   const d=demoRota();decide(d,"target",{day:6,band:"Early",counts:{[rn]:0}});
   decide(d,"target",{day:7,band:"Early",counts:{[rn]:2}});
   const s={id:"s",person,day:6,kind:"Split",parts:[[1080,1200],[450,870]],credit:540,status:"Confirmed"};

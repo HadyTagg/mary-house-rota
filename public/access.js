@@ -1,4 +1,4 @@
-import {currentWeek, isoDay} from "./rota-time.js";
+import {currentWeek, isoDay, validWeek} from "./rota-time.js";
 (() => {
   const sim = window.MARY_SIM;
   const path = () => (sim ? sim.path() : location.pathname);
@@ -126,8 +126,8 @@ import {currentWeek, isoDay} from "./rota-time.js";
     currentWeek,
     weekNavigation(week, title) {
       return '<nav class="week-title" aria-label="Week navigation">' +
-        '<div class="weeknav"><button class="arrowbtn" id="prev" data-action="prev" aria-label="Previous week">‹</button>' +
-        '<button class="arrowbtn" id="next" data-action="next" aria-label="Next week">›</button>' +
+        '<div class="weeknav"><button class="arrowbtn" id="prev" data-action="prev" aria-label="Previous week"' + (validWeek(week - 1) ? "" : " disabled") + '>‹</button>' +
+        '<button class="arrowbtn" id="next" data-action="next" aria-label="Next week"' + (validWeek(week + 1) ? "" : " disabled") + '>›</button>' +
         '<input type="date" id="jumpWeek" class="jump-date" aria-label="Go to week containing date" value="' + isoDay(week*7) + '"></div>' +
         '<span class="week-range" aria-live="polite">' + title + '</span></nav>';
     },

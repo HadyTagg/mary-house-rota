@@ -1,4 +1,4 @@
-import {dateLabel, dayFromDateInput, isoDay, weekFromQuery, weekOfDay, clock} from "./rota-time.js";
+import {dateLabel, dayFromDateInput, isoDay, validWeek, weekFromQuery, weekOfDay, clock} from "./rota-time.js";
 import {auditCsv} from "./audit-csv.js";
 import {installStaffPickers} from "./staff-picker.js";
 installStaffPickers();
@@ -102,9 +102,8 @@ function grid() {
   if (!listing?.published)
     return '<p class="empty-published">This week’s planner hasn’t been published yet.</p>';
   const groups = listing.groups
-    .map((g, i) => ({
+    .map(g => ({
       ...g,
-      i,
       staff: g.staff.filter(
         (p) =>
           (!filter || g.role === filter) &&
@@ -134,16 +133,16 @@ function grid() {
       .map(
         (g) =>
           '<tr class="role-row"><td class="first"><button class="gline" data-collapse="' +
-          g.i +
+          safe(g.role) +
           '" aria-expanded="' +
-          !collapsed.has(g.i) +
+          !collapsed.has(g.role) +
           '">' +
-          (collapsed.has(g.i) ? "▸ " : "▾ ") +
+          (collapsed.has(g.role) ? "▸ " : "▾ ") +
           safe(g.role) +
           ' <span class="rolecount">' +
           g.staff.length +
           '</span></button></td><td colspan="7"></td></tr>' +
-          (collapsed.has(g.i)
+          (collapsed.has(g.role)
             ? ""
             : g.staff
                 .map(
@@ -204,7 +203,13 @@ async function planner() {
       '<div class="intro"><div><div class="headingline"><h1>Weekly rota</h1><span id="publicationBadge"></span></div>' +
       '<p class="sub">Mary House, Hastings</p>' + A.weekNavigation(current, title) +
       '</div></div><section class="board" id="plannerBoard"></section>';
-    dollar("#jumpWeek").onchange = (e) => { if(e.target.value){ week=weekOfDay(dayFromDateInput(e.target.valueAsNumber)); collapsed.clear(); planner().catch(fail); } };
+    dollar("#jumpWeek").onchange = e => {
+      const chosen = weekOfDay(dayFromDateInput(e.target.valueAsNumber));
+      if (!validWeek(chosen)) { e.target.value = isoDay(week * 7); return; }
+      week = chosen;
+      collapsed.clear();
+      planner().catch(fail);
+    };
     for (const [id, n] of [
       ["prev", -1],
       ["next", 1],
@@ -216,6 +221,11 @@ async function planner() {
         planner().catch(fail);
       };
   }
+  listing = null;
+  dollar("#newIssue")?.remove();
+  dollar("#prev").disabled = !validWeek(current - 1);
+  dollar("#next").disabled = !validWeek(current + 1);
+  if (!A.sim) history.replaceState(null, "", "/planner?week=" + current);
   dollar("#jumpWeek").value = isoDay(current * 7);
   dollar(".week-range").textContent = title;
   dollar("#publicationBadge").replaceChildren();
@@ -225,13 +235,16 @@ async function planner() {
   try {
     output = await A.call("planner?week=" + current + "&layout=compact");
   } catch (error) {
-    if (turn === request) board.textContent = error.message;
+    if (turn === request) {
+      board.innerHTML = '<p role="status"></p><button class="btn">Retry week</button>';
+      board.querySelector("p").textContent = error.message;
+      board.querySelector("button").onclick = () => planner().catch(fail);
+    }
     return;
   }
   if (turn !== request) return;
   listing = output;
   if (!listing.groups?.some(group=>group.role===filter)) filter="";
-  if (!A.sim) history.replaceState(null, "", "/planner?week=" + week);
   if (listing.published) {
     dollar("#publicationBadge").innerHTML = '<span class="pill draft">Published · v' + listing.version + '</span>';
   }
@@ -272,9 +285,13 @@ function fail(e) {
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-collapse]");
   if (b) {
-    const k = Number(b.dataset.collapse);
+    const k = b.dataset.collapse;
+    const board = dollar("#publishedGrid");
+    const {scrollTop, scrollLeft} = board.querySelector(".scroller");
     if (!collapsed.delete(k)) collapsed.add(k);
-    dollar("#publishedGrid").innerHTML = grid();
+    board.innerHTML = grid();
+    board.querySelector(".scroller").scrollTo(scrollLeft, scrollTop);
+    board.querySelector('[data-collapse="' + CSS.escape(k) + '"]').focus({preventScroll:true});
   }
 });
 async function accounts(message = "") {
@@ -406,12 +423,17 @@ async function auditScreen(){
  [["q","Search","search"],["actor","Changed by","text"],["person","Affected staff member","text"],["since","Action from (UTC)","datetime-local"],["until","Action until (UTC)","datetime-local"],["first","Rota or payroll from","date"],["last","Rota or payroll through","date"],["action","Exact action","text"]].map(([id,label,type])=>'<label class="field">'+label+'<input name="'+id+'" type="'+type+'"></label>').join("")+
  '<label class="field">Outcome<select name="outcome"><option value="">All outcomes</option><option>completed</option><option>blocked</option><option>failed</option></select></label><button class="btn primary">Search</button></form><div class="actions"><button class="btn" id="auditExport">Export filtered CSV</button><button class="btn" id="auditPrev">Previous</button><button class="btn" id="auditNext">Next</button></div><p id="auditStatus" role="status"></p><div id="auditRows"></div></section>';
  const form=dollar("#auditFilters"),box=dollar("#auditRows"),status=dollar("#auditStatus");
- let filters={},anchor,before,pages=[],result,serial=0;
- async function load(){
+ const prev=dollar("#auditPrev"), next=dollar("#auditNext"), exportButton=dollar("#auditExport");
+ let filters={},anchor,pages=[],result,serial=0;
+ async function load(nextPages = pages){
    const turn=++serial;
+   prev.disabled = next.disabled = exportButton.disabled = true;
+   status.textContent = "Loading audit events…";
+   box.replaceChildren();
    try{
-    const r=await A.call("audit",{...filters,anchor,before});if(turn!==serial)return;
-    result=r;anchor=r.anchor;
+    const r=await A.call("audit",{...filters,anchor,before:nextPages.at(-1)});if(turn!==serial)return;
+    result=r;anchor=r.anchor;pages=nextPages;
+    exportButton.disabled=false;
     dollar("#coverage").textContent=(A.sim?"Demonstration history stored in this browser. ":"")+"Coverage began "+auditTime(r.coverage)+".";
     status.textContent="Page "+(pages.length+1)+" · "+r.rows.length+" events";
     dollar("#auditPrev").disabled=!pages.length;dollar("#auditNext").disabled=!r.more;
@@ -435,11 +457,17 @@ async function auditScreen(){
         }
       }catch(e){status.textContent=e.message;}
     });
-   }catch(e){status.textContent=e.message;}
+   }catch(e){
+     if(turn!==serial)return;
+     status.textContent=e.message+" ";
+     const retry=document.createElement("button");
+     retry.className="btn";retry.textContent="Retry search";retry.onclick=()=>load(nextPages);
+     status.append(retry);
+   }
  }
- form.onsubmit=e=>{e.preventDefault();filters=Object.fromEntries(new FormData(form));for(const k of ["since","until"])if(filters[k])filters[k]+="Z";anchor=before=null;pages=[];load();};
- dollar("#auditNext").onclick=()=>{pages.push(before);before=result.rows.at(-1).id;load();};
- dollar("#auditPrev").onclick=()=>{before=pages.pop();load();};
+ form.onsubmit=e=>{e.preventDefault();filters=Object.fromEntries(new FormData(form));for(const k of ["since","until"])if(filters[k])filters[k]+="Z";anchor=null;load([]);};
+ next.onclick=()=>load([...pages,result.rows.at(-1).id]);
+ prev.onclick=()=>load(pages.slice(0,-1));
  dollar("#auditExport").onclick=async()=>{
    try{const r=await A.call("audit",{...filters,anchor,export:true});const url=URL.createObjectURL(new Blob(["\uFEFF",auditCsv(r.rows)],{type:"text/csv;charset=utf-8"}));
    const link=document.createElement("a");link.href=url;link.download="Mary-House-audit.csv";link.click();setTimeout(()=>URL.revokeObjectURL(url),3000);status.textContent=r.rows.length+" events exported.";}catch(e){status.textContent=e.message;}
@@ -522,7 +550,7 @@ async function checkPublishedVersion() {
     notice.setAttribute("role", "status");
     notice.innerHTML =
       'A newer planner has been issued. <button class="btn">Load published week</button>';
-    main.prepend(notice);
+    dollar("#plannerBoard").before(notice);
     notice.querySelector("button").onclick = () => planner().catch(fail);
   } catch {
   } finally {

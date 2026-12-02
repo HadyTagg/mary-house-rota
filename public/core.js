@@ -2296,7 +2296,8 @@ export function dayAssignments(d, day) {
     if (!plan.length && !work.length && !absence.length) return [];
     const carryIn=confirmedDuties(d,a,r).some(([s,e])=>s<lo && lo<e);
     const exclusion=floorCoverExclusion(d,a,r);
-    return [{shift:a,plan,work,absence,carryIn,exclusion,available:exclusion ? [] : trainingRelease(work,training,a.person)}];
+    const recordedWork = !!r?.intervals?.length && !r.pending && !r.assumed && !r.review;
+    return [{shift:a,plan,work,recordedWork,absence,carryIn,exclusion,available:exclusion ? [] : trainingRelease(work,training,a.person)}];
   });
 }
 export function payrollPeriods(l) {
