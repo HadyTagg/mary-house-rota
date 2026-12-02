@@ -1,6 +1,6 @@
 import {originalDirectory} from "./seed.mjs";
 import {dayOfMinute,lastDutyDay} from "./public/rota-time.js";
-import {bookingRowShift,roleTitle} from "./public/workforce.js";
+import {bookingRowShift,roleTitle,orderedPlannerRoles} from "./public/workforce.js";
 import {
   clock, validWeek, quarter,
   roles,
@@ -160,7 +160,9 @@ export function publishedWeek(data, week, legacyDirectory=originalDirectory, vie
       if (cell?.every(item=>item.kind==="Training")) cell.push({kind:"Unavailable",time:""});
     }
   }
-  const groups=(p.roleLabels ?? legacyRoles.map(id=>({id,name:id}))).map(role=>{
+  const labels = [...(p.roleLabels ?? legacyRoles.map(id => ({id, name:id})))];
+  labels.sort((a,b) => roleTitle(a.name).localeCompare(roleTitle(b.name),"en-GB",{sensitivity:"base"}));
+  const groups = orderedPlannerRoles(labels, p.plannerRoleOrder).map(role=>{
     const staff=[];
     for (const person of people.values()) {
       const label={name:person.name,...(viewerPerson===person.id ? {self:true} : {})};
@@ -172,7 +174,7 @@ export function publishedWeek(data, week, legacyDirectory=originalDirectory, vie
       } else if (person.role===role.id) staff.push({...label,days:person.days});
     }
     return {role:roleTitle(role.name),staff};
-  }).filter(group=>group.staff.length).sort((a,b)=>a.role.localeCompare(b.role,"en-GB",{sensitivity:"base"}));
+  }).filter(group=>group.staff.length);
   return { week, published: true, version: p.version, groups };
 }
 function historicalPlacement(p,shift,record) {

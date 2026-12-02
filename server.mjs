@@ -20,10 +20,12 @@ const publicFiles = {
   "/access.js": "access.js",
   "/audit-csv.js":"audit-csv.js",
   "/portal.js": "portal.js",
+  "/typography.css": "typography.css",
   "/style.css": "style.css",
 };
 const managerFiles = {
   "/manager": "index.html",
+  "/role-reorder.js": "role-reorder.js",
   "/app.js": "app.js",
   "/workforce.js": "workforce.js",
   "/core.js": "core.js",

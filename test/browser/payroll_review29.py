@@ -1,4 +1,6 @@
 """A short rostered duty must return after cancelling sickness, with the latest allowance."""
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 import sys
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
@@ -10,9 +12,15 @@ from review15 import audit_events
 
 def workflow(page, view, second, other, reader, staff, navigate, request, decision):
     nurse = "MH001"
+    # Live staffing checks omit past dates. Exercise a future Monday on every run.
+    epoch = date.fromisoformat(iso(0))
+    today = datetime.now(ZoneInfo("Europe/London")).date()
+    week = max(0, (today - epoch).days // 7 + 1)
+    day = week * 7
+    monday = date.fromisoformat(iso(day)).strftime("%a %-d %b")
 
     def manager():
-        navigate(page, "/manager?week=0")
+        navigate(page, f"/manager?week={week}")
         expect(view.locator(".personrow").first).to_be_visible()
 
     def pay():
@@ -28,7 +36,7 @@ def workflow(page, view, second, other, reader, staff, navigate, request, decisi
         return request(page, "rota")["ledger"]["publications"][-1]
 
     def staff_cell():
-        navigate(reader, "/planner?week=0")
+        navigate(reader, f"/planner?week={week}")
         return staff.locator(".personrow").filter(has_text="Orla Fenwick").locator("td").first
 
     def printed_week():
@@ -36,9 +44,9 @@ def workflow(page, view, second, other, reader, staff, navigate, request, decisi
         act(view, "printPay")
         assert_pdf_week(printed(page, view), 0, {1:.5,4:0,9:0,11:.5})
 
-    decision("payrollWindow",start=0,length=4)
-    decision("target",day=0,band="Early",counts={"Registered nurse":1})
-    duty=request(page,"shift",dict(person=nurse,day=0,kind="Early",parts=[[450,455]]))
+    decision("payrollWindow",start=week,length=4)
+    decision("target",day=day,band="Early",counts={"Registered nurse":1})
+    duty=request(page,"shift",dict(person=nurse,day=day,kind="Early",parts=[[450,455]]))
     key=duty["id"]
     first=issue()
     expect(staff_cell()).to_contain_text("07:30–07:35")
@@ -60,13 +68,13 @@ def workflow(page, view, second, other, reader, staff, navigate, request, decisi
     view.locator("#clearReason").fill("Verified five minute attendance")
     commit(view)
     final=issue()
-    issue_gaps=[(g["start"],g["end"],g["have"]) for g in final["gaps"] if g["day"]==0 and g["role"]=="Registered nurse"]
+    issue_gaps=[(g["start"],g["end"],g["have"]) for g in final["gaps"] if g["day"]==day and g["role"]=="Registered nurse"]
     manager()
-    view.locator('[data-day="0"]').first.click()
+    view.locator(f'[data-day="{day}"]').first.click()
     day_text=view.locator("#drawer").inner_text()
     manager()
     tab(view,"checks")
-    checks=view.locator(".issue-card").filter(has_text="Mon 30 Nov").filter(has_text="Early").first.inner_text()
+    checks=view.locator(".issue-card").filter(has_text=monday).filter(has_text="Early").first.inner_text()
     staff_text=staff_cell().inner_text()
     pay()
     printed_week()
@@ -76,10 +84,10 @@ def workflow(page, view, second, other, reader, staff, navigate, request, decisi
     printed_week()
     state=request(page,"rota")
     assert first in state["ledger"]["publications"] and sick in state["ledger"]["publications"]
-    changes=audit_events(page,view,navigate,request,"clearSickness",nurse,"completed","rowan.ellis",key,first=iso(0),last=iso(0))
+    changes=audit_events(page,view,navigate,request,"clearSickness",nurse,"completed","rowan.ellis",key,first=iso(day),last=iso(day))
     assert len(changes)>=1 and "Private fictional allowance" not in str(changes)
     prints=audit_events(page,view,navigate,request,"View print payroll",nurse,"completed","rowan.ellis")
-    assert sorted(row["record"] for row in prints)==["4/1","open"]
+    assert sorted(row["record"] for row in prints)==[f"{week+4}/1","open"]
     print("MHR-157", "issue gaps",issue_gaps,"staff",staff_text,"manager",day_text[:700],
           "printed open/signed care=0 sick=0 exceptional=0.5",flush=True)
     assert issue_gaps==[(455,870,0)] and "07:30–07:35" in staff_text

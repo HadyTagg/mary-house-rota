@@ -352,6 +352,7 @@ export function auditSnapshot(d) {
   for(const a of l.actuals)add("outcome",a.id,a,a.person,a.day);
   for(const a of l.contractChanges||[])add("contract",[a.person,a.week,a.once].join("/"),a,a.person,a.week*7,a.week*7+(a.once ? 6 : 0));
   for(const a of l.agreements||[])add("agreement",a.id,a,a.person,a.from,a.to);
+  if (l.plannerRoleOrder) add("planner layout","role order",{roles:l.plannerRoleOrder});
   for(const a of roleList(d))add("role",a.id,a);
   for(const [person,list] of Object.entries(l.roleDates||{}))for(const a of list)add("role assignment",person+"/"+a.day,a,person,a.day);
   for(const key of ["targets","shiftTimes","fridayLong"])for(const a of l[key]||[])add(key,[a.day,a.band||""].join("/"),a,null,a.day);

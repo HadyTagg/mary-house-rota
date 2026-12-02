@@ -1,0 +1,46 @@
+"""Check shared planner type, browser text scaling and the payroll print cascade."""
+import sys
+from pathlib import Path
+
+from playwright.sync_api import expect, sync_playwright
+
+from findings import disposable_server, launch_browser, tab
+from review13 import with_accounts
+
+
+def run(page, manager, signer, other, reader, staff, navigate, request, decision):
+    request(page, "shift", dict(person="MH001", day=0, kind="Night", parts=[[1230, 480]]))
+    decision("publish", week=0, reason="Check published shift typography")
+    navigate(page, "/manager?week=0")
+    navigate(reader, "/planner?week=0")
+    for width in [320, 390, 768, 1440]:
+        for host, view in [(page, manager), (reader, staff)]:
+            host.set_viewport_size({"width": width, "height": 900})
+            expect(view.locator(".chip .time").first).to_be_visible()
+            # Change the browser's default font size, as a user can in Settings.
+            session = host.context.new_cdp_session(host)
+            try:
+                for base in [16, 20]:
+                    session.send("Page.setFontSizes", {"fontSizes": {"standard": base}})
+                    for selector, ratio in [(".time", .75), (".shiftline", .875), (".person", .875), ("#jumpWeek", 1)]:
+                        expect(view.locator(selector).first).to_have_css("font-size", f"{base * ratio:g}px")
+                    assert view.locator("html").evaluate("el => el.scrollWidth <= el.clientWidth"), (width, base)
+            finally:
+                session.send("Page.setFontSizes", {"fontSizes": {"standard": 16}})
+                session.detach()
+    tab(manager, "payroll")
+    cells = manager.locator(".payScroll th, .payScroll td")
+    assert cells.count() > 1
+    for medium, size in [("screen", 14), ("print", 10 * 96 / 72)]:
+        page.emulate_media(media=medium)
+        sizes = cells.evaluate_all("cells => [...new Set(cells.map(el => parseFloat(getComputedStyle(el).fontSize)))]")
+        assert len(sizes) == 1 and abs(sizes[0] - size) < .01, (medium, sizes)
+
+
+if __name__ == "__main__":
+    with sync_playwright() as pw, launch_browser(pw.chromium) as browser:
+        if len(sys.argv) > 1:
+            with_accounts(browser, Path(sys.argv[1]).resolve().as_uri(), None, run)
+        else:
+            with disposable_server() as (url, password):
+                with_accounts(browser, url, password, run)

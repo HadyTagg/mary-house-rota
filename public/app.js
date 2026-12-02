@@ -1,7 +1,8 @@
 import {weekFromQuery, dayFromDateInput, isoDay, dayOfMinute, weekOfDay, minuteOfDay, wholeMinutesFromHours} from "./rota-time.js";
+import {installRoleReordering} from "./role-reorder.js";
 import {installStaffPickers} from "./staff-picker.js";
 import {
-  roleList, roleTitle, isArchived,
+  roleList, orderedPlannerRoles, roleTitle, isArchived,
   roleName,
   contractAt, contractPatternAt,
   agreementConflicts,
@@ -152,6 +153,26 @@ async function reload() {
   }
   weekMemo = null;
 }
+installRoleReordering(main, async (role, target, position) => {
+  if (!collapsed.has(role) || !closePanel()) return;
+  try {
+    await api("decision", {type:"movePlannerRole", role, target, position, rev:data.ledger.rev, operation:crypto.randomUUID()});
+  } catch (error) {
+    // The response can be lost after the transaction commits. Reload the authoritative order.
+    try { await reload(); render(true); } catch { /* Keep the current view available. */ }
+    toast(error.message);
+    return;
+  }
+  try {
+    await reload();
+    render(true);
+    const grip = main.querySelector('[data-role-key="' + CSS.escape(role) + '"] .role-grip');
+    grip?.focus();
+    toast("Planner role order saved");
+  } catch {
+    toast("Role order saved. Refresh to load the updated planner.");
+  }
+});
 function button(label, cmd, cls = "btn", icon = "") {
   return (
     '<button class="' +
@@ -293,9 +314,8 @@ function render(keep = false) {
     sh = data.shifts.filter(s=>weekOfDay(s.day)===week);
   const period = lockedPeriod(data.ledger,week*7);
   main.innerHTML =
-    '<div class="intro"><div><div class="headingline"><h1>Weekly rota</h1><span class="pill draft">' + (period ? "Payroll locked" : "Working rota") + '</span></div><p class="sub">Mary House, Hastings <span aria-hidden="true">·</span> ' +
-    weekTitle() +
-    "</p></div>" +
+    '<div class="intro"><div><div class="headingline"><h1>Weekly rota</h1><span class="pill draft">' + (period ? "Payroll locked" : "Working rota") + '</span></div><p class="sub">Mary House, Hastings</p>' +
+    window.MaryAccess.weekNavigation(week, weekTitle()) + "</div>" +
     '<div class="actions">' + (tab === "rota" && !period ? button("Copy week","copyWeek")+button("Publish week","publish") + button("Add shift", "add", "btn primary", "plus") : "") + "</div>" +
     "</div>" +
     (period && tab!=="payroll" ? lockBanner(period) : "") +
@@ -357,19 +377,8 @@ function render(keep = false) {
       )
       .join("") +
     '</div></div>' +
-    '<div class="toolbar"><div class="week-title">' +
-    weekTitle() +
-    '<div class="weeknav"><button class="arrowbtn" aria-label="Previous week" data-action="prev" ' +
-    "" +
-    ">" +
-    I("left") +
-    '</button><button class="arrowbtn" aria-label="Next week" data-action="next" ' +
-    "" +
-    ">" +
-    I("right") +
-    '</button></div><input class="jump-date" type="date" id="jumpWeek" aria-label="Go to week containing date" value="' + isoDay(week*7) + '"></div>' +
     ((tab === "rota" || Object.hasOwn(staffQueries, tab))
-      ? '<div class="filters">' + staffSearchBox(tab === "rota" ? query : staffQueries[tab]) +
+      ? '<div class="toolbar"><div class="filters">' + staffSearchBox(tab === "rota" ? query : staffQueries[tab]) +
         (tab === "rota" ? '<label class="ctrl">' +
         I("filter") +
         '<select aria-label="Role filter" id="role"><option value="">All roles</option>' +
@@ -386,9 +395,9 @@ function render(keep = false) {
               "</option>",
           )
           .join("") +
-        "</select></label>" : "") + "</div>"
+        "</select></label>" : "") + "</div></div>"
       : "") +
-    '</div><div id="content"></div></section>';
+    '<div id="content"></div></section>';
   content();
   const sc = $(".scroller");
   if (sc) {
@@ -546,15 +555,17 @@ function content() {
   const linkedRows=new Set(alongside.map(c=>c.row));
   const shiftsById=new Map(data.shifts.map(s=>[s.id,s]));
   const shiftRoles=new Map(sh.map(s=>[s.id,assignedRole(data,s)]));
-  roleList(data).forEach(({ id: r, name }, ri) => {
+  orderedPlannerRoles(roleList(data), data.ledger.plannerRoleOrder).forEach(({ id: r, name }) => {
     if (role && role!==r) return;
     const ppl=directory.filter(p=>matchesStaff(p,query) &&
       (p.role===r || p.dayRoles?.includes(r) || sh.some(s=>s.person===p.id && shiftRoles.get(s.id)===r)));
     if (!ppl.length && (query || !g.some(x=>x.role === r))) return;
     matched += ppl.length;
     out +=
-      '<tr class="role-row"><td class="first"><button class="gline" data-group="' +
-      ri +
+      '<tr class="role-row" data-role-key="' + esc(r) + '"><td class="first"><div class="role-heading">' +
+      (collapsed.has(r) ? '<button class="role-grip" aria-keyshortcuts="ArrowUp ArrowDown" aria-label="Reorder ' + esc(name) +
+        '" title="Drag to reorder, or use the up and down arrow keys">⠿</button>' : '') +
+      '<button class="gline" data-group="' + esc(r) +
       '" aria-expanded="' +
       !collapsed.has(r) +
       '">' +
@@ -562,7 +573,7 @@ function content() {
       esc(name) +
       ' <span class="rolecount">' +
       ppl.length +
-      '</span></button></td><td colspan="7"></td></tr>';
+      '</span></button></div></td><td colspan="7"></td></tr>';
     if (collapsed.has(r)) return;
     const orphan = open.filter(gap=>gap.role===r);
     if (orphan.length && !query)
@@ -1218,7 +1229,7 @@ function quickShift(person, day = week * 7) {
       })
       .join("");
     drawer.querySelector('[data-action="quickDetails"]').disabled =
-      !$("#quickPerson").value || payrollLocked(data.ledger,readDay("quickDay"));
+      !$("#quickPerson").value || !Number.isInteger(readDay("quickDay")) || payrollLocked(data.ledger,readDay("quickDay"));
   }
   $("#quickPerson").onchange = options;
   $("#quickDay").onchange = () => {
@@ -1421,7 +1432,7 @@ function dayPanel(d) {
       " scheduled shifts</h3>" +
       sh
         .map(
-          ({ shift: a, available, work, plan, carryIn, exclusion, absence }) =>
+          ({ shift: a, available, work, recordedWork, plan, carryIn, exclusion, absence }) =>
             '<div class="dayline"><span>' +
             esc(getPerson(a.person).name+" ("+roleText(assignedRole(data,a))+")") +
             " · " +
@@ -1436,6 +1447,7 @@ function dayPanel(d) {
             '<button class="chip" data-edit="'+esc(a.id)+'" data-dutyday="'+d+'">'+esc(a.kind)+
             (a.day!==d ? " from "+short(a.day) : "")+
             (plan.length ? '<span class="time">Planned '+cardTime(clipIntervals(plan,[d*1440,(d+1)*1440]),d)+'</span>' : "")+
+            (recordedWork && work.length ? '<span class="time">Worked '+cardTime(work,d)+'</span>' : "")+
             (absence.length ? '<span class="segment away">Unavailable '+cardTime(absence,d)+'</span>' : "")+
             g.filter(gap=>affected(data,gap,coverDetails).includes(a.id))
               .map(gap=>'<span class="flag">'+gapLabel(gap)+' · '+gapTime(gap)+'</span>').join('')+
@@ -1638,10 +1650,11 @@ document.addEventListener("click", async (ev) => {
     return;
   }
   if (b.dataset.group !== undefined) {
-    const r = roleList(data)[Number(b.dataset.group)].id;
+    const r = b.dataset.group;
     if (collapsed.has(r)) collapsed.delete(r);
     else collapsed.add(r);
     render(true);
+    document.querySelector('[data-group="' + CSS.escape(r) + '"]')?.focus({preventScroll:true});
     return;
   }
   if (cmd === "publish" && closePanel()) { openPublish(); return; }
@@ -1669,6 +1682,7 @@ document.addEventListener("click", async (ev) => {
     } else tab = cmd;
     gridScroll = [0, 0];
     render();
+    if (cmd === "next" || cmd === "prev") $("#" + cmd).focus({preventScroll:true});
     return;
   }
 });
@@ -1705,8 +1719,18 @@ document.addEventListener("change", (ev) => {
     $("#" + ev.target.id)?.focus();
     return;
   }
-  if (ev.target.id === "jumpWeek" && ev.target.value && closePanel()) {
-    week = weekOfDay(readDay("jumpWeek")); weekMemo = null; render(); return;
+  if (ev.target.id === "jumpWeek") {
+    const chosen = weekOfDay(readDay("jumpWeek"));
+    if (!validWeek(chosen) || !closePanel()) {
+      ev.target.value = isoDay(week * 7);
+      return;
+    }
+    week = chosen;
+    weekMemo = null;
+    gridScroll = [0, 0];
+    render();
+    $("#jumpWeek").focus({preventScroll:true});
+    return;
   }
   if (ev.target.id === "role") {
     role = ev.target.value;
