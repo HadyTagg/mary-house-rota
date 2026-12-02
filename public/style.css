@@ -59,8 +59,6 @@ svg {
 .flex,
 .btn,
 .pill,
-.metric,
-.metric-icon,
 .weeknav,
 .tabs,
 .legend,
@@ -228,63 +226,6 @@ p {
 }
 .btn.primary:hover {
   background: #154f45;
-}
-.metrics {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 13px;
-  margin: 22px 0 20px;
-}
-.metric {
-  width: 100%;
-  text-align: left;
-  background: #fff;
-  border: 1px solid var(--line);
-  border-radius: 11px;
-  gap: 13px;
-  padding: 15px 17px;
-  min-height: 76px;
-}
-.metric.action:hover {
-  border-color: #9fb5ac;
-}
-.metric-icon {
-  height: 39px;
-  width: 39px;
-  border-radius: 11px;
-  justify-content: center;
-  background: #edf4ef;
-  color: var(--text-success);
-}
-.metric-icon.warn {
-  background: #fbecdf;
-  color: var(--text-warning);
-}
-.metric-icon.train {
-  background: #eeebfa;
-  color: var(--text-training);
-}
-.metric-value {
-  display: block;
-  font-weight: var(--weight-semibold);
-  font-size: var(--text-panel);
-  line-height: var(--leading-heading);
-  letter-spacing: -0.65px;
-}
-.metric-label {
-  display: block;
-  font-size: var(--text-compact);
-  color: var(--muted);
-  margin-top: 3px;
-}
-.metric-detail {
-  margin-left: auto;
-  font-size: var(--text-caption);
-  color: var(--muted);
-  text-align: right;
-}
-.metric .arrow {
-  margin-left: auto;
 }
 .board {
   border: 1px solid #cedbd4;
@@ -909,21 +850,7 @@ summary {
   }
 }
 @media (max-width: 850px) {
-  .board-note,
-  .metric-detail {
-    display: none;
-  }
-  .metrics {
-    gap: 8px;
-  }
-  .metric {
-    padding: 11px;
-    gap: 8px;
-  }
-  .metric-icon {
-    width: 32px;
-    height: 32px;
-  }
+  .board-note { display: none; }
   .toolbar {
     align-items: flex-start;
     flex-wrap: wrap;
@@ -966,29 +893,6 @@ summary {
   }
   .intro {
     padding: 0 3px;
-  }
-  .metric {
-    align-items: flex-start;
-    min-height: 63px;
-    padding: 8px;
-    gap: 5px;
-  }
-  .metric-icon {
-    flex: none;
-    width: 25px;
-    height: 26px;
-    border-radius: 7px;
-  }
-  .metric-icon svg {
-    width: 15px;
-    height: 15px;
-  }
-  .metric .arrow {
-    display: none;
-  }
-  .metrics {
-    margin: 14px 0 12px;
-    gap: 5px;
   }
   .headingline {
     gap: 7px;
@@ -1075,12 +979,6 @@ summary {
   .issue-card {
     flex-wrap: wrap;
   }
-}
-@media (max-width: 420px) {
-  .metric-icon { display: none; }
-}
-.metric-detail {
-  line-height: var(--leading-body);
 }
 .flag {
   flex-wrap: wrap;
@@ -1780,4 +1678,125 @@ body:has(> #connectionVeil) > :not(#connectionVeil) {
 }
 @media print {
   .compact-head > :not(h3) { display: none !important; }
+}
+
+.rota-intro {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "heading actions" "week metrics";
+  align-items: start;
+  gap: 10px 18px;
+  margin-bottom: 12px;
+}
+.rota-intro > .week-title { grid-area: week; margin: 0; }
+.rota-intro > .actions { grid-area: actions; align-self: end; justify-content: space-between; }
+.metrics {
+  grid-area: metrics;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  min-width: 19.5rem;
+}
+.metric {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  grid-template-areas: "icon value arrow" "icon label label";
+  align-items: center;
+  align-content: center;
+  column-gap: 5px;
+  min-height: 37px;
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: white;
+  color: var(--ink);
+  text-align: start;
+}
+.metric-icon {
+  grid-area: icon;
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 6px;
+  background: #e5f1eb;
+  color: var(--teal);
+}
+.metric-icon svg { width: 1rem; height: 1rem; }
+.metric-value {
+  grid-area: value;
+  font-size: var(--text-body);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.metric-short {
+  grid-area: label;
+  font-size: var(--text-caption);
+  line-height: var(--leading-heading);
+  color: var(--muted);
+}
+.metric > svg {
+  grid-area: arrow;
+  width: .65rem;
+  height: .65rem;
+  color: var(--muted);
+}
+.metric-book .metric-icon { background: #eeebf6; color: #645383; }
+.metric-alert { border-color: #e4c79c; background: #fff8ec; }
+.metric-alert .metric-icon { background: #f6e5c7; color: var(--text-warning); }
+.metric-alert .metric-value { color: var(--text-warning); }
+button.metric:hover { border-color: #84a49b; background: var(--pale); }
+button.metric-alert:hover { border-color: #bb935d; background: #fbefd9; }
+.metric-label, .metric-detail {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+@media (max-width: 45em) {
+  .rota-intro {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: none;
+    gap: 6px;
+  }
+  .rota-intro > .week-title, .rota-intro > .actions, .metrics { grid-area: auto; }
+  .rota-intro > .actions, .metrics { width: min(100%, 22rem); min-width: 0; }
+  .rota-intro > .actions > .btn { flex: 1 1 auto; }
+}
+@media (max-width: 23em) {
+  .metric {
+    grid-template-areas: "icon value value" "label label arrow";
+    column-gap: 4px;
+    padding-inline: 6px;
+  }
+  .metric-icon { width: 1.25rem; height: 1.25rem; }
+  .rota-intro > .actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+  .rota-intro > .actions > .btn { height: 100%; padding-inline: 4px; gap: 3px; }
+}
+
+/* Give the manager's rota the space left after the actual header, filters and legend. */
+@media screen {
+  body:has(.rota-board) { display: flex; flex-direction: column; height: 100dvh; }
+  body:has(.rota-board) > #mast { flex: none; }
+  main:has(.rota-board) {
+    width: 100%;
+    margin: 0 auto;
+    flex: 1 0 auto;
+    display: flex;
+    flex-direction: column;
+  }
+  .rota-board, .rota-board #content {
+    display: flex;
+    flex-direction: column;
+    flex: 1 0 auto;
+    min-width: 0;
+  }
+  .rota-board .scroller {
+    flex: 1 0 12rem;
+    height: 12rem;
+    min-height: 12rem;
+  }
 }
