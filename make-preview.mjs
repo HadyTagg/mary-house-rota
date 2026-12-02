@@ -19,8 +19,8 @@ const bridge = `(()=>{
 const page = (name, app) =>
   local(name)
     .replace(
-      /<link rel="stylesheet" href="\/style\.css"\s*\/?>/,
-      () => "<style>" + local("style.css") + "</style>",
+      /<link rel="stylesheet" href="\/(typography\.css|style\.css)"\s*\/?>/g,
+      (_, file) => "<style>" + local(file) + "</style>",
     )
     .replace('<script type="module" src="/access.js"></script>', () =>
       inline(bridge + "(()=>{" + time + "\n" + plain(local("access.js")) + "})();"),
@@ -46,7 +46,7 @@ const script =
   plain(read("account-lifetimes.mjs")) + "\n" + read("preview-runtime.js") +
   "})();";
 const output =
-  '<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mary House · Simulated account preview</title><style>body{margin:0;display:flex;flex-direction:column;height:100dvh;background:#f3f6f3;font:14px system-ui}.demo{background:#e9f1df;color:#294530;text-align:center;padding:5px}#screen{flex:1;min-height:0}iframe{display:block;width:100%;height:100%;border:0}</style></head><body><div class="demo">Simulated login · Fictional test data · Build 1.19.6-test.14</div><div id="screen"></div>' +
+  '<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mary House · Simulated account preview</title><style>' + local("typography.css") + 'body{margin:0;display:flex;flex-direction:column;height:100dvh;background:#f3f6f3;font-size:var(--text-compact)}.demo{background:#e9f1df;color:#294530;text-align:center;padding:5px}#screen{flex:1;min-height:0}iframe{display:block;width:100%;height:100%;border:0}</style></head><body><div class="demo">Simulated login · Fictional test data · Build 1.19.6-test.14</div><div id="screen"></div>' +
   inline(script) +
   "</body></html>";
 writeFileSync(process.argv[2] || "Mary_House_Rota_Preview.html", output);

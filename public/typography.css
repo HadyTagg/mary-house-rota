@@ -1,0 +1,35 @@
+/* Shared by the application, printable reports and standalone preview. */
+:root {
+  --font-ui: Inter, "Segoe UI", Arial, sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  --text-caption: 0.75rem;
+  --text-compact: 0.875rem;
+  --text-body: 1rem;
+  --text-subheading: 1.125rem;
+  --text-section: 1.25rem;
+  --text-panel: 1.5rem;
+  --text-title: clamp(1.75rem, 1.25rem + 1.5vw, 2.25rem);
+  --text-print-table: 10pt;
+  --weight-regular: 400;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+  --leading-body: 1.45;
+  --leading-compact: 1.3;
+  --leading-heading: 1.2;
+  font-family: var(--font-ui);
+  font-size: 100%;
+  line-height: var(--leading-body);
+}
+body { font-size: var(--text-body); }
+button, input, select, textarea { font: inherit; }
+h1, h2, h3, h4 {
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-heading);
+}
+h1 { font-size: var(--text-title); letter-spacing: -0.025em; }
+h2 { font-size: var(--text-panel); }
+h3 { font-size: var(--text-section); }
+h4 { font-size: var(--text-body); }
+b, strong, th { font-weight: var(--weight-bold); }
+small { font-size: var(--text-caption); }
+pre, code, .credential { font-family: var(--font-mono); }

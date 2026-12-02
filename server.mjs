@@ -20,6 +20,7 @@ const publicFiles = {
   "/access.js": "access.js",
   "/audit-csv.js":"audit-csv.js",
   "/portal.js": "portal.js",
+  "/typography.css": "typography.css",
   "/style.css": "style.css",
 };
 const managerFiles = {
