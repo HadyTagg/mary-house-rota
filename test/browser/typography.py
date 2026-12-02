@@ -13,6 +13,10 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     decision("publish", week=0, reason="Check published shift typography")
     navigate(page, "/manager?week=0")
     navigate(reader, "/planner?week=0")
+    for view in (manager, staff):
+        logo = view.get_by_role("img", name="Martha Trust", exact=True)
+        expect(logo).to_be_visible()
+        logo.evaluate("image => image.decode()")
     for width in [320, 390, 768, 1440]:
         for host, view in [(page, manager), (reader, staff)]:
             host.set_viewport_size({"width": width, "height": 900})

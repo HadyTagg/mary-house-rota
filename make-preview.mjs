@@ -16,6 +16,7 @@ const bridge = `(()=>{
  window.addEventListener("message",e=>{if(e.source!==parent||e.data?.type!=="mh-result")return;const done=pending.get(e.data.id);if(!done)return;pending.delete(e.data.id);done({ok:e.data.ok,status:e.data.status,json:async()=>e.data.value});});
  window.MARY_SIM={path:()=>route.split("?")[0],search:()=>route.split("?")[1]||"",navigate:path=>parent.postMessage({type:"mh-go",path},"*"),fetch:(url,init)=>new Promise(done=>{const id=++serial;pending.set(id,done);parent.postMessage({type:"mh-request",id,url,init},"*");})};
 })();`;
+const logoData = "data:image/png;base64," + readFileSync(new URL("./public/martha-trust-logo.png", import.meta.url)).toString("base64");
 const page = (name, app) =>
   local(name)
     .replace(
@@ -27,7 +28,8 @@ const page = (name, app) =>
     )
     .replace(/<script type="module" src="[^"]+"><\/script>/, () =>
       inline("(()=>{" + plain(local("staff-picker.js")) + "\n" + app + "})();"),
-    );
+    )
+    .replaceAll("/martha-trust-logo.png", logoData);
 const pages = {
   manager: page("index.html", plain(local("role-reorder.js")) + "\n" + core + "\n" + plain(local("app.js"))),
   portal: page("portal.html", time+"\n"+plain(local("audit-csv.js"))+"\n"+plain(local("portal.js"))),
@@ -46,7 +48,7 @@ const script =
   plain(read("account-lifetimes.mjs")) + "\n" + read("preview-runtime.js") +
   "})();";
 const output =
-  '<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mary House · Simulated account preview</title><style>' + local("typography.css") + 'body{margin:0;display:flex;flex-direction:column;height:100dvh;background:#f3f6f3;font-size:var(--text-compact)}.demo{background:#e9f1df;color:var(--ink);text-align:center;padding:5px}#screen{flex:1;min-height:0}iframe{display:block;width:100%;height:100%;border:0}</style></head><body><div class="demo">Simulated login · Fictional test data · Build 1.19.6</div><div id="screen"></div>' +
+  '<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="' + logoData + '"><title>Martha Trust · Mary House rota preview</title><style>' + local("typography.css") + 'body{margin:0;display:flex;flex-direction:column;height:100dvh;background:var(--canvas);font-size:var(--text-compact)}.demo{background:var(--sky-pale);color:var(--ink);text-align:center;padding:5px}#screen{flex:1;min-height:0}iframe{display:block;width:100%;height:100%;border:0}</style></head><body><div class="demo">Simulated login · Fictional test data · Build 1.19.6</div><div id="screen"></div>' +
   inline(script) +
   "</body></html>";
 writeFileSync(process.argv[2] || "Mary_House_Rota_Preview.html", output);

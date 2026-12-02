@@ -115,7 +115,9 @@ import {currentWeek, isoDay, validWeek} from "./rota-time.js";
   });
   if (broadcast) broadcast.onmessage = recheck;
   setInterval(recheck, 12000);
+  const logo = '<img class="trust-logo" src="/martha-trust-logo.png" width="260" height="239" alt="Martha Trust">';
   window.MaryAccess = {
+    logo,
     sim: !!sim,
     path,
     go,
@@ -131,7 +133,7 @@ import {currentWeek, isoDay, validWeek} from "./rota-time.js";
     header(element,me,week,current) {
       const brand = document.createElement("div");
       brand.className = "brand";
-      brand.innerHTML = '<span class="brandicon">M</span>Mary House';
+      brand.innerHTML = logo + "<span>Mary House rota</span>";
       const nav = document.createElement("nav");
       nav.className = "topright";
       nav.setAttribute("aria-label","Main menu");

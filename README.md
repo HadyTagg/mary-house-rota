@@ -1,4 +1,6 @@
-# Mary House Rota 1.19.6
+# Martha Trust · Mary House Rota 1.19.6
+
+The rota uses the [Martha Trust website’s](https://www.marthatrust.org.uk/) navy (`#1C3563`), sky blue (`#33A8DF`) and leaf green (`#76BA43`). The floral [web masthead artwork](https://www.marthatrust.org.uk/wp-content/uploads/MarthaTrustLogo@2x-1.png) is bundled locally and embedded in the standalone preview. The [press office](https://www.marthatrust.org.uk/about-us/news-and-media/media-and-press-office/) provides print and digital versions.
 
 The live branch includes the compact overnight rota cards from test commit `1f32b5869b79a6292c3d8bf9f7bc4bbc36079ac1`. See the calculation reference in `RULES.md` for the rules used across the rota, staffing checks and payroll handover.
 

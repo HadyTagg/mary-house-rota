@@ -1,8 +1,14 @@
 /* Shared by the application, printable reports and standalone preview. */
 :root {
-  --ink: #1c3131;
-  --muted: #50645e;
-  --teal: #12665a;
+  --brand-navy: #1c3563;
+  --brand-sky: #33a8df;
+  --brand-green: #76ba43;
+  --brand-purple: #672b82;
+  --ink: var(--brand-navy);
+  --muted: #475c73;
+  --action: #105c82;
+  --canvas: #f5f8fb;
+  --sky-pale: #e7f5fc;
   --text-success: #285a40;
   --text-warning: #754318;
   --text-danger: #923534;
