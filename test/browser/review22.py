@@ -1,4 +1,5 @@
 """Exact duty dates and times, rounded payroll, historical roles and staff identity."""
+from tab_controls import tab_control
 import sys
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
@@ -34,7 +35,7 @@ def workflows(page, view, second, other, reader, staff, navigate, request, decis
     def pdf(pid, expected, version=None):
         pay(pid)
         if version:
-            view.locator("#handoverChoice").select_option("4/" + str(version))
+            tab_control(view, "handoverChoice").select_option("4/" + str(version))
         prepare_print(view)
         act(view, "printPay")
         assert_pdf_week(printed(page, view), 0, expected)

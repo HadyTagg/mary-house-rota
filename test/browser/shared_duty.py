@@ -1,4 +1,5 @@
 """One RN, one Night across periods, two entry histories and one dated absence."""
+from tab_controls import tab_control
 from datetime import date
 from pathlib import Path
 import sys
@@ -37,7 +38,7 @@ def overnight(page, view, second, other, reader, staff, navigate, request, decis
         tab(view, "payroll")
         view.locator("#payPerson").select_option(person)
         if version:
-            view.locator("#handoverChoice").select_option(version)
+            tab_control(view, "handoverChoice").select_option(version)
         prepare_print(view)
         act(view, "printPay")
         assert_pdf_week(printed(page, view), weeks-1, {1:11.5, 4:care, 6:annual})
@@ -121,7 +122,7 @@ def overnight(page, view, second, other, reader, staff, navigate, request, decis
     original=issue(weeks-1)
     manager(weeks)
     tab(view, "leave")
-    view.locator("#leaveStaff").select_option(person)
+    tab_control(view, "leaveStaff").select_option(person)
     act(view,"teamLeave")
     view.locator("#leaveType").select_option("Annual leave")
     view.locator("#leaveDateMode").select_option("dates")
@@ -174,7 +175,7 @@ def overnight(page, view, second, other, reader, staff, navigate, request, decis
     commit(view)
     manager(weeks)
     tab(view,"leave")
-    view.locator("#leaveStaff").select_option(person)
+    tab_control(view, "leaveStaff").select_option(person)
     booking=view.locator(".listitem").filter(has_text=name)
     expect(booking).to_contain_text(monday_label)
     booking.locator("[data-cancelbooking]").click()
@@ -194,7 +195,7 @@ def overnight(page, view, second, other, reader, staff, navigate, request, decis
             manager(1)
             tab(view,"payroll")
             view.locator("#payPerson").select_option(pid)
-            view.locator("#handoverChoice").select_option(f"{weeks}/1")
+            tab_control(view, "handoverChoice").select_option(f"{weeks}/1")
             prepare_print(view)
             act(view,"printPay")
             assert_pdf_week(printed(page,view),1,expected)

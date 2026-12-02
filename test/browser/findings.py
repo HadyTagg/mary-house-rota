@@ -42,7 +42,10 @@ def login(v,user,password):
     v.locator("#username").fill(user);v.locator("#password").fill(password);v.locator("#loginForm button").click()
 
 def act(v,name):
-    v.locator('[data-action="'+name+'"]').first.click()
+    button = v.locator('[data-action="'+name+'"]').first
+    if name == "printPay" and not button.is_visible():
+        v.get_by_text("Handover options", exact=True).click()
+    button.click()
 
 def tab(v,name):
     v.locator('.tab[data-action="'+name+'"]').click()

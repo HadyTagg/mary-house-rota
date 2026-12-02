@@ -1,4 +1,5 @@
 """MHR-149. Link staffing gaps to the weekly cell where a manager can see them."""
+from tab_controls import tab_control
 import sys
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
@@ -96,7 +97,7 @@ def workflow(page,v,other,ov,reader,staff,navigate,request,decision):
     act(v,"closePay")
     commit(v)
     pay()
-    v.locator("#handoverChoice").select_option("4/1")
+    tab_control(v, "handoverChoice").select_option("4/1")
     prepare_print(v)
     act(v,"printPay")
     assert_pdf_week(printed(page,v),0,{4:4})

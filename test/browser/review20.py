@@ -1,4 +1,5 @@
 """Run with --postgres or a preview path, then role-change, signature, capacity or pickers."""
+from tab_controls import tab_control
 import sys
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
@@ -174,7 +175,7 @@ def workflows(page,v,signer,b,reader,staff,navigate,request,decision):
         page.reload()
         expect(v.locator("#handoverChoice")).to_have_value("4/2")
         expect(v.locator("#payPerson")).to_have_value("MH001");assert_print({1:5,4:5})
-        v.locator("#handoverChoice").select_option("4/1");assert_print({1:4,4:4})
+        tab_control(v, "handoverChoice").select_option("4/1");assert_print({1:4,4:4})
         audit_rows=audit("View print payroll","MH001","completed","rowan.ellis")
         assert sorted(r["record"] for r in audit_rows)==["4/1","4/1","4/2"]
         for start,recover in [(8,"retry"),(12,"reload")]:

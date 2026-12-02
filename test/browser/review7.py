@@ -1,4 +1,5 @@
 """Civil dates, payroll corrections, retained training and rejected operations on disposable records."""
+from tab_controls import tab_control
 import csv
 import json
 from datetime import date, timedelta
@@ -76,7 +77,7 @@ def run(page,staff,base,manager,api,state,decision,allocation,payroll,report,pub
         page.locator(f'[data-actual="{s["id"]}"]').click()
     def pay(person,expected,signed=False):
         manager();payroll(person)
-        if signed:page.locator("#handoverChoice").select_option("4/1")
+        if signed:tab_control(page, "handoverChoice").select_option("4/1")
         report(expected)
     previous=state()["ledger"]["publications"]
     assert len(previous)==2 and all(p["intervalsVersion"]==7 for p in previous)

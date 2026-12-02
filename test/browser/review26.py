@@ -1,4 +1,5 @@
 """User-visible differential checks on fresh manager and staff accounts."""
+from tab_controls import tab_control
 import sys
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
@@ -41,7 +42,7 @@ def workflows(page,v,second,other,reader,staff,navigate,request,decision):
     def pdf(pid,rows,version=None):
         pay(pid)
         if version:
-            v.locator("#handoverChoice").select_option(version)
+            tab_control(v, "handoverChoice").select_option(version)
         prepare_print(v)
         act(v,"printPay")
         text=printed(page,v)
@@ -166,7 +167,7 @@ def workflows(page,v,second,other,reader,staff,navigate,request,decision):
             manager()
             expect(v.locator(".personrow").filter(has_text=names[pid]).locator("td").first).to_contain_text(title)
             tab(v,"training")
-            v.locator("#trainingStaff").select_option(pid)
+            tab_control(v, "trainingStaff").select_option(pid)
             expect(v.locator(".listitem strong").first).to_have_text(title)
         sign()
         for pid in [a,b]:

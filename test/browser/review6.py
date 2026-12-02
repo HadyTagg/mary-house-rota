@@ -1,4 +1,5 @@
 """Acceptance journeys for MHR-048 through MHR-052 using fictional PostgreSQL records."""
+from tab_controls import tab_control
 from datetime import date, timedelta
 import json
 from playwright.sync_api import expect
@@ -43,7 +44,7 @@ def run(page,staff,base,manager,api,state,decision,allocation,payroll,report,pub
     def line(pid):return page.locator(".dayline").filter(has_text=names[pid])
     def pay(pid,values,week=0,version=None):
         manager(week);payroll(pid)
-        if version:page.locator("#handoverChoice").select_option(f"{week+4}/{version}")
+        if version:tab_control(page, "handoverChoice").select_option(f"{week+4}/{version}")
         report(values)
     def adjust(s):
         manager(s["day"]//7);payroll(s["person"])
@@ -144,7 +145,7 @@ def run(page,staff,base,manager,api,state,decision,allocation,payroll,report,pub
     figures[pid]={1:1,4:1};pay(pid,figures[pid])
     manager();payroll(pid);act(page,"closePay");commit(page)
     for pid,expected in figures.items():pay(pid,expected,0,1)
-    manager();payroll("MH012");page.locator("#handoverChoice").select_option("4/1")
+    manager();payroll("MH012");tab_control(page, "handoverChoice").select_option("4/1")
     vals=[float(row.locator("td").nth(4).inner_text()) for row in page.locator(".payScroll tbody tr").all()]
     assert vals==[1,0,0,0]
     decision("unlock",weeks=4,version=1,reason="Cancel annual leave")

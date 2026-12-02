@@ -1,4 +1,5 @@
 """Compare the manager's available actions with recorded duties and signed handovers."""
+from tab_controls import tab_control
 import sys
 from pathlib import Path
 
@@ -36,7 +37,7 @@ def journey(case):
         def pdf(week, row, care, training, version=None):
             pay(week)
             if version:
-                view.locator("#handoverChoice").select_option(version)
+                tab_control(view, "handoverChoice").select_option(version)
             prepare_print(view)
             act(view, "printPay")
             document = printed(page, view)

@@ -1,4 +1,5 @@
 """Effective-date forms, attendance and cover on fictional PostgreSQL and phone accounts."""
+from tab_controls import tab_control
 import sys
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
@@ -44,7 +45,7 @@ def workflows(page,v,second,other,reader,staff,navigate,request,decision):
     def pdf(pid,rows,version=None):
         pay(pid)
         if version:
-            v.locator("#handoverChoice").select_option(version)
+            tab_control(v, "handoverChoice").select_option(version)
         prepare_print(v)
         act(v,"printPay")
         text=printed(page,v)

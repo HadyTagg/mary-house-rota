@@ -1,4 +1,5 @@
 """Calendar dates of individual leave on a continuous overnight duty."""
+from tab_controls import tab_control
 import sys
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
@@ -16,7 +17,7 @@ def run(page,v,signer,sview,reader,staff,navigate,request,decision):
     def leave(w,pid):
         manager(w)
         tab(v,"leave")
-        v.locator("#leaveStaff").select_option(pid)
+        tab_control(v, "leaveStaff").select_option(pid)
     def issue(w):
         manager(w)
         act(v,"publish")
@@ -28,7 +29,7 @@ def run(page,v,signer,sview,reader,staff,navigate,request,decision):
         tab(v,"payroll")
         v.locator("#payPerson").select_option(pid)
         if signed:
-            v.locator("#handoverChoice").select_option("4/1")
+            tab_control(v, "handoverChoice").select_option("4/1")
         prepare_print(v)
         act(v,"printPay")
         assert_pdf_week(printed(page,v),week,values)
@@ -73,7 +74,7 @@ def run(page,v,signer,sview,reader,staff,navigate,request,decision):
     print("Leave tab, 21–27 Dec / 28 Dec–3 Jan, from Sunday and Monday forms:",results,flush=True)
     for pid in people:
         leave(4,pid)
-        v.locator("#leaveScope").select_option("all")
+        tab_control(v, "leaveScope").select_option("all")
         item=v.locator(".listitem").filter(has_text=names[pid])
         expect(item).to_have_count(1)
         print("All dates:",item.inner_text(),flush=True)

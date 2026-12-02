@@ -1,4 +1,5 @@
 """MHR-153. Correct a retained attendance while the later course is signed."""
+from tab_controls import tab_control
 import sys
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
@@ -42,7 +43,7 @@ def scenario(page,v,second,other,reader,staff,navigate,request,decision):
         tab(v,"payroll")
         v.locator("#payPerson").select_option(pid)
         if version:
-            v.locator("#handoverChoice").select_option(version)
+            tab_control(v, "handoverChoice").select_option(version)
 
     def pdf(pid,version,care,training):
         payroll(pid,version)

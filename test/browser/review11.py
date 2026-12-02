@@ -1,4 +1,5 @@
 """Corrected whole absences on reviewed databases and through the current manager and staff screens."""
+from tab_controls import tab_control
 from playwright.sync_api import expect
 from review3 import audit_csv
 from upgrade import prepare_source
@@ -56,7 +57,7 @@ def run(page,staff,base,manager,api,state,decision,allocation,payroll,report,pub
         assert "already has a shift" in result["error"]
     def pay(pid,values,version=None):
         manager();payroll(pid)
-        if version:page.locator("#handoverChoice").select_option(version)
+        if version:tab_control(page, "handoverChoice").select_option(version)
         report(values)
         assert [float(r.locator("td").nth(1).inner_text()) for r in page.locator(".payScroll tbody tr").all()]==[values[1],0,0,0]
     def day_no_work(pid):

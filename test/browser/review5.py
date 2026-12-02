@@ -1,4 +1,5 @@
 """Manager, staff, audit CSV and rendered payroll acceptance for MHR-040–047."""
+from tab_controls import tab_control
 import json
 from datetime import date, timedelta
 from playwright.sync_api import expect
@@ -26,7 +27,7 @@ def run(page,staff,base,manager,api,state,decision,allocation,payroll,report,pub
             extraPaid=extra,extraReason="Independent allowance",reason="Fictional attendance")
     def figures(person,expected,version=None):
         manager();payroll(person)
-        if version: page.locator("#handoverChoice").select_option(f"4/{version}")
+        if version: tab_control(page, "handoverChoice").select_option(f"4/{version}")
         report(expected)
     def entry(s):return next(a for a in state()["ledger"]["actuals"] if a["id"]==s["id"])
     def training(title,day,people,**when):

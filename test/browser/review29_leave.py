@@ -1,4 +1,5 @@
 """Reopen a payroll departure in the planner and compare its dated, signed outcome."""
+from tab_controls import tab_control
 from pathlib import Path
 import sys
 from playwright.sync_api import expect, sync_playwright
@@ -29,7 +30,7 @@ def run(page,v,signer,sv,reader,staff,navigate,request,decision):
         v.locator("#payPerson").select_option(person)
     def pdf(signed,care=6):
         payroll()
-        if signed:v.locator("#handoverChoice").select_option("4/1")
+        if signed:tab_control(v, "handoverChoice").select_option("4/1")
         prepare_print(v)
         act(v,"printPay")
         assert_pdf_week(printed(page,v),3,{1:care+5,4:care,9:4,11:1})
@@ -141,7 +142,7 @@ def cancellation(page,v,signer,sv,reader,staff,navigate,request,decision):
     def leave(w,pid):
         manager(w)
         tab(v,"leave")
-        v.locator("#leaveStaff").select_option(pid)
+        tab_control(v, "leaveStaff").select_option(pid)
     decision("payrollWindow",start=0,length=4)
     for pid,day in [("MH001",27),("MH002",28),("MH003",27)]:
         request(page,"shift",dict(person=pid,kind="Night",day=27,parts=[[1230,480]]))
@@ -191,7 +192,7 @@ def cancellation(page,v,signer,sv,reader,staff,navigate,request,decision):
         manager(3)
         tab(v,"payroll")
         v.locator("#payPerson").select_option(pid)
-        v.locator("#handoverChoice").select_option("4/1")
+        tab_control(v, "handoverChoice").select_option("4/1")
         prepare_print(v)
         act(v,"printPay")
         assert_pdf_week(printed(page,v),3,{1:11.5,4:11.5,7:0})

@@ -1,4 +1,5 @@
 """Exercise the cross-period Leave lock and the figures shown before Payroll saves."""
+from tab_controls import tab_control
 import json
 import sys
 from pathlib import Path
@@ -42,7 +43,7 @@ def checks(page, view, signer, other, reader, staff, navigate, request, decision
     def pdf(pid, week, values, version=None):
         pay(pid)
         if version:
-            view.locator("#handoverChoice").select_option(version)
+            tab_control(view, "handoverChoice").select_option(version)
         prepare_print(view)
         act(view, "printPay")
         assert_pdf_week(printed(page, view), week, values)
@@ -83,7 +84,7 @@ def checks(page, view, signer, other, reader, staff, navigate, request, decision
             confirm(s, s["credit"]/60 if s["credit"]%60 else s["credit"]//60, 0)
         manager(3)
         tab(view,"leave")
-        view.locator("#leaveStaff").select_option(linked["person"])
+        tab_control(view, "leaveStaff").select_option(linked["person"])
         act(view,"teamLeave")
         view.locator("#leaveType").select_option("Compassionate leave")
         view.locator("#leaveDateMode").select_option("dates")
@@ -101,7 +102,7 @@ def checks(page, view, signer, other, reader, staff, navigate, request, decision
         def entry(s):
             manager(3)
             tab(view,"leave")
-            view.locator("#leaveStaff").select_option(s["person"])
+            tab_control(view, "leaveStaff").select_option(s["person"])
             return view.locator(".listitem").filter(has_text=names[s["person"]])
 
         entry(night).locator("[data-actual]").click()

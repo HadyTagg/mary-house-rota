@@ -1,4 +1,5 @@
 """MHR-159. A course retained from the original PostgreSQL session tables."""
+from tab_controls import tab_control
 import sys
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
@@ -60,7 +61,7 @@ def run(page,v,second,other,reader,staff,navigate,request,decision):
         manager()
         tab(v,"payroll")
         v.locator("#payPerson").select_option(person)
-        if version: v.locator("#handoverChoice").select_option(version)
+        if version: tab_control(v, "handoverChoice").select_option(version)
     def pdf(person,care,training,version=None):
         pay(person,version)
         prepare_print(v)

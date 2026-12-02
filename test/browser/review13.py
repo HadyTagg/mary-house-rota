@@ -1,4 +1,5 @@
 """Dated week leave, standalone time off, rejected week searches and staff role filters."""
+from tab_controls import tab_control
 import csv
 import json
 from datetime import date,timedelta
@@ -64,7 +65,7 @@ def run(page,staff,base,manager,api,state,decision,allocation,payroll,report,pub
         expect(cell).not_to_contain_text(comp)
     def handover(pid,care,leave,week=1,version=None):
         manager();payroll(pid)
-        if version:page.locator("#handoverChoice").select_option(version)
+        if version:tab_control(page, "handoverChoice").select_option(version)
         check_report(page,{1:care+leave,4:care,7:leave},week)
     old=state()["ledger"]["closed"]
     handover("MH040",4,4,version="12/1")

@@ -1,4 +1,5 @@
 """Cross-week staffing previews and training reconciliation in separate manager and staff sessions."""
+from tab_controls import tab_control
 from datetime import date,timedelta
 from playwright.sync_api import expect
 from findings import act,tab,commit,check_report
@@ -42,7 +43,7 @@ def workflows(page,v,signer,b,reader,staff,navigate,request,decision):
         act(view,"save");expect(view.locator("#drawer")).to_be_hidden()
     def payroll(pid,version=None):
         manager();tab(v,"payroll")
-        if version:v.locator("#handoverChoice").select_option(version)
+        if version:tab_control(v, "handoverChoice").select_option(version)
         v.locator("#payPerson").select_option(pid)
     def report(pid,values,week=1,version=None):
         payroll(pid,version)

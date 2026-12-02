@@ -1,4 +1,5 @@
 """MHR-150. Retain the last recorded weekend credit while attendance is under review."""
+from tab_controls import tab_control
 import sys
 from pathlib import Path
 
@@ -19,7 +20,7 @@ def workflow(page, view, second, other, reader, staff, navigate, request, decisi
         tab(view, "payroll")
         view.locator("#payPerson").select_option(person)
         if version:
-            view.locator("#handoverChoice").select_option(version)
+            tab_control(view, "handoverChoice").select_option(version)
     def pdf(version, care, training, weekend):
         pay(version)
         prepare_print(view)

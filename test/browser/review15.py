@@ -1,4 +1,5 @@
 """Attendance reconciliation, concurrent shift editing and a corrected Long day."""
+from tab_controls import tab_control
 import csv
 import json
 from playwright.sync_api import expect
@@ -70,7 +71,7 @@ def workflows(page,v,signer,signview,reader,staff,navigate,request,decision):
         return staff.locator(".personrow").filter(has_text=names[pid]).locator("td").nth(day%7)
     def handover(pid,values,week=1,signed=False):
         payroll(pid)
-        if signed:v.locator("#handoverChoice").select_option("4/1")
+        if signed:tab_control(v, "handoverChoice").select_option("4/1")
         if not phone:
             check_report(page,values,week)
         else:

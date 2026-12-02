@@ -1,4 +1,5 @@
 """PostgreSQL acceptance journeys for MHR-030 through MHR-039."""
+from tab_controls import tab_control
 import json
 import re
 import subprocess
@@ -41,7 +42,7 @@ def run(page,staff,base,manager,api,state,decision,allocation,payroll,report,pub
         manager(daynum//7);page.locator(f'thead [data-day="{daynum}"]').click()
     def period_report(person,total,care,training,weekend=None,signed=False):
         manager();payroll(person)
-        if signed:page.locator("#handoverChoice").select_option("4/1")
+        if signed:tab_control(page, "handoverChoice").select_option("4/1")
         values=list(map(float,page.locator(".payScroll tfoot td").all_text_contents()))
         assert [values[i] for i in (1,4,5)]==[total,care,training],(person,values)
         if weekend is not None:assert values[10]==weekend

@@ -1,4 +1,5 @@
 """MHR-148. A shortened Sunday duty and independently booked Monday training."""
+from tab_controls import tab_control
 import sys
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
@@ -21,7 +22,7 @@ def scenario(page,v,second,other,reader,staff,navigate,request,decision):
         tab(v,"payroll")
         v.locator("#payPerson").select_option(person)
         if version:
-            v.locator("#handoverChoice").select_option(version)
+            tab_control(v, "handoverChoice").select_option(version)
 
     def pdf(person,version,week,expected):
         payroll(person,version)

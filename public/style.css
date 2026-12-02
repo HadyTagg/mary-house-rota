@@ -1083,15 +1083,6 @@ summary {
     height: clamp(310px, calc(100dvh - 445px), 940px);
   }
 }
-.paytools {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-.paytools .field {
-  margin: 8px 0;
-}
 .payScroll {
   max-height: 58vh;
   overflow: auto;
@@ -1137,7 +1128,6 @@ summary {
   .metrics,
   .boardtop,
   .toolbar,
-  .paytools,
   #drawer,
   .pay .dayline,
   .pay h4 {
@@ -1378,16 +1368,6 @@ summary {
 .quick-choice:disabled strong {
   color: #59635d;
 }
-.leave-tools {
-  display: flex;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-top: 12px;
-}
-.leave-tools .field {
-  min-width: 170px;
-  margin: 0;
-}
 .leave-total {
   padding: 10px 12px;
   background: #eff6f1;
@@ -1467,7 +1447,6 @@ summary {
 .drawer-head { gap: 16px; }
 .drawer-head > .iconbtn { flex-shrink: 0; }
 .drawer-main > .btn + .btn { margin-inline-start: 8px; }
-.pane .leave-tools, .pane .paytools { gap: 12px 18px; }
 .pane .leave-total { margin: 16px 0; }
 .issue-card { flex-wrap: wrap; gap: 10px 16px; }
 .issue-card > div:first-child { flex: 1 1 250px; }
@@ -1667,3 +1646,100 @@ summary {
 .role-dragging .role-grip { cursor: grabbing; background: #d2e6dc; }
 .role-row[data-drop="before"] td { box-shadow: inset 0 3px var(--teal); }
 .role-row[data-drop="after"] td { box-shadow: inset 0 -3px var(--teal); }
+
+.compact-head,
+.compact-head .head-fields {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.compact-head {
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.compact-head h3 { margin: 0 auto 0 0; }
+.compact-head .field { min-width: 0; margin: 0; }
+.head-fields > .field { width: clamp(9rem, 15vw, 13rem); }
+.payroll-head .head-fields > .field { width: clamp(10rem, 20vw, 20rem); }
+.head-fields > .field > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.compact-head select { text-overflow: ellipsis; }
+.compact-head :is(.btn, .searchbox, select, summary) { min-height: 40px; }
+.compact-head .searchbox input { width: 100%; }
+.staff-head .searchbox { width: clamp(10rem, 20vw, 18rem); }
+.booking-filter-toggle, .apply-matches[hidden] { display: none; }
+.staff-picker .apply-matches { margin-bottom: 8px; }
+.head-menu { position: relative; }
+.head-menu > summary {
+  align-content: center;
+  cursor: pointer;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-size: var(--text-compact);
+  font-weight: var(--weight-semibold);
+}
+.head-menu-panel {
+  position: absolute;
+  z-index: 5;
+  inset: calc(100% + 4px) 0 auto auto;
+  display: grid;
+  gap: 8px;
+  width: max-content;
+  max-width: min(22rem, calc(100vw - 48px));
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: white;
+  box-shadow: 0 4px 16px #193d3026;
+}
+.head-menu-panel label { cursor: pointer; }
+.board:has(.head-menu[open]) { overflow: visible; }
+
+@media screen and (max-width: 760px) {
+  .compact-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+  }
+  .compact-head > h3 { grid-area: 1 / 1; }
+  .compact-head > .btn:not(.booking-filter-toggle) { grid-area: 1 / 2; }
+  .booking-filter-toggle {
+    display: flex;
+    grid-area: 2 / 1 / 3 / -1;
+    justify-content: start;
+    text-align: start;
+    overflow-wrap: anywhere;
+  }
+  .booking-filter-toggle::after {
+    content: "";
+    width: .45em;
+    height: .45em;
+    margin-inline: auto 4px;
+    border: solid currentColor;
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(45deg);
+  }
+  .booking-filter-toggle[aria-expanded="true"]::after { transform: rotate(225deg); }
+  .booking-filter-toggle[aria-expanded="false"] + .booking-filters { display: none; }
+  .compact-head .head-fields {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .staff-head .head-fields,
+  .payroll-head .head-fields { grid-template-columns: minmax(0, 1fr) auto; }
+  .compact-head .head-fields > .field, .staff-head .searchbox { width: 100%; }
+  .staff-head .head-menu > summary { max-width: 10rem; }
+}
+@media print {
+  .compact-head > :not(h3) { display: none !important; }
+}

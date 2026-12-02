@@ -2,18 +2,22 @@
 export function installStaffPickers() {
   const selector = "select[data-staff-picker]:enabled";
   function open(select, initial = "") {
+    const allowMatches = select.hasAttribute("data-match-query");
     const dialog = document.createElement("dialog");
     dialog.className = "staff-picker";
     dialog.setAttribute("aria-labelledby", "staffPickerTitle");
     dialog.innerHTML = '<header><h2 id="staffPickerTitle">Choose a staff member</h2>' +
       '<button type="button" class="btn">Cancel</button></header>' +
       '<label class="field">Find staff by name or ID<input type="search" autocomplete="off"></label>' +
+      (allowMatches ? '<button type="button" class="btn apply-matches" hidden></button>' : '') +
       '<div class="staff-picker-results"></div><p role="status"></p>';
     const input = dialog.querySelector("input");
     const list = dialog.querySelector(".staff-picker-results");
     const cancel = dialog.querySelector("button");
     const status = dialog.querySelector('[role="status"]');
-    const options = Array.from(select.options).filter(option => !option.disabled && !option.hidden);
+    const applyMatches = dialog.querySelector(".apply-matches");
+    const options = Array.from(select.options).filter(option => !option.disabled && !option.hidden &&
+      !(allowMatches && option.value === "@matches"));
     function filter() {
       const query = input.value.trim().toLowerCase();
       const buttons = [];
@@ -31,6 +35,11 @@ export function installStaffPickers() {
         if (option.selected) button.setAttribute("aria-current", "true");
         buttons.push(button);
       }
+      if (applyMatches) {
+        const count = buttons.filter(button => button.value).length;
+        applyMatches.hidden = !query;
+        applyMatches.textContent = "Show matching staff (" + count + ")";
+      }
       list.replaceChildren(...buttons);
       list.scrollTop = 0;
       status.textContent = buttons.length ? "" : "No matching staff.";
@@ -40,6 +49,11 @@ export function installStaffPickers() {
       dialog.remove();
       if (select.isConnected && !select.disabled) select.focus();
     }
+    if (applyMatches) applyMatches.onclick = () => {
+      const query = input.value.trim();
+      close();
+      select.dispatchEvent(new CustomEvent("staffmatches", {bubbles: true, detail: query}));
+    };
     cancel.onclick = close;
     dialog.oncancel = event => { event.preventDefault(); close(); };
     list.onclick = event => {
@@ -61,6 +75,7 @@ export function installStaffPickers() {
       if (event.target === input && event.key === "Enter") {
         event.preventDefault();
         if (list.children.length === 1) list.firstElementChild.click();
+        else if (applyMatches && !applyMatches.hidden) applyMatches.click();
         else list.firstElementChild?.focus();
       }
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -71,11 +86,12 @@ export function installStaffPickers() {
       }
     };
     input.oninput = filter;
-    input.value = initial;
+    input.value = initial || select.dataset.matchQuery || "";
     filter();
     document.body.append(dialog);
     dialog.showModal();
     input.focus();
+    if (!initial) input.select();
   }
   // Keep the native select as the form control, including its label and current value.
   document.addEventListener("mousedown", event => {

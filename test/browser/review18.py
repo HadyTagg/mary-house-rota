@@ -1,4 +1,5 @@
 """MHR-098 through MHR-101. Run with a standalone preview path or --postgres."""
+from tab_controls import match_staff, tab_control
 import json
 from handover_pdf import prepare_print, printed, assert_pdf_week
 import sys
@@ -21,7 +22,7 @@ def workflows(page, v, signer, other, reader, staff, navigate, request, decision
         manager()
         tab(v, "payroll")
         if version:
-            v.locator("#handoverChoice").select_option(version)
+            tab_control(v, "handoverChoice").select_option(version)
         v.locator("#payPerson").select_option(pid)
 
     def publish(week):
@@ -106,7 +107,7 @@ def workflows(page, v, signer, other, reader, staff, navigate, request, decision
             act(v,"printPay")
             expect(v.locator("body")).to_have_attribute("data-held","yes")
             v.locator("#payPerson").select_option(new_pid)
-            v.locator("#handoverChoice").select_option(new_version)
+            tab_control(v, "handoverChoice").select_option(new_version)
             v.locator("body").evaluate("()=>window.finishAudit()")
             text=printed(page,v)
             assert "Signed v"+version[-1] in text
@@ -195,10 +196,14 @@ def workflows(page, v, signer, other, reader, staff, navigate, request, decision
         shift=allocate(pid,27,1230,0,"Night")
         adjust(pid,shift);adjust(pid,shift,category)
     control=allocate("MH003",2,660,900);adjust("MH003",control,"Compassionate leave")
-    publish(4);publish(0)
+    publish(3);publish(4);publish(0)
     for pid in ["MH001","MH002"]:
-        slot=cell(pid,28)
-        expect(slot).to_contain_text("Unavailable");expect(slot).to_contain_text("11:00–15:00")
+        slot=cell(pid,27)
+        expect(slot).to_contain_text("Unavailable")
+        slot.locator(".published-card summary").click()
+        expect(slot.locator(".card-breakdown")).to_contain_text("Mon 28 Dec")
+        expect(slot.locator(".card-breakdown")).to_contain_text("11:00–15:00")
+        expect(cell(pid,28)).to_have_text("–")
     for pid,day,times in [(one,0,"09:00–10:00"),(two,28,"10:00–11:00")]:
         slot=cell(pid,day);expect(slot).to_contain_text("Attended");expect(slot).to_contain_text(times)
     for start in (0,4):
@@ -209,9 +214,9 @@ def workflows(page, v, signer, other, reader, staff, navigate, request, decision
             pid=f"MH00{i+1}"
             report(pid,version,0 if start else 3,{1:0 if start else 3.5,7+i:0 if start else 3.5})
             manager(start if start else 3);tab(v,"leave")
-            v.locator("#search").fill(names[pid])
+            match_staff(v, "leaveStaff", names[pid])
             for scope in ("week","period","all"):
-                v.locator("#leaveScope").select_option(scope)
+                tab_control(v, "leaveScope").select_option(scope)
                 hours="3.5 h" if start or scope=="all" else "0 h"
                 expect(v.locator(".leave-total > strong")).to_have_text(hours)
                 expect(v.locator(".leave-breakdown > div").filter(has_text=category)).to_contain_text(hours)
@@ -221,9 +226,9 @@ def workflows(page, v, signer, other, reader, staff, navigate, request, decision
             report(pid,version,0,{1:int((pid==two)==bool(start)),5:int((pid==two)==bool(start))})
             manager(start);tab(v,"training")
             for query in [names[pid],pid.lower()]:
-                v.locator("#search").fill(query)
+                match_staff(v, "trainingStaff", query)
                 for scope in ("week","period","all"):
-                    v.locator("#trainingScope").select_option(scope)
+                    tab_control(v, "trainingScope").select_option(scope)
                     rows=v.locator(".listitem")
                     visible=(pid==one or bool(start) or scope=="all")
                     expect(rows).to_have_count(int(visible))
@@ -233,7 +238,7 @@ def workflows(page, v, signer, other, reader, staff, navigate, request, decision
                         expect(rows.filter(has_text=names[pid]+" · Attended")).to_have_count(int(relevant))
                         if relevant:expect(rows).to_contain_text("Mon 30 Nov · 09:00–10:00" if pid==one else "Mon 28 Dec · 10:00–11:00")
                         expect(rows).not_to_contain_text(names[two if pid==one else one]+" · Attended")
-    manager();tab(v,"leave");v.locator("#search").fill("MH003")
+    manager();tab(v,"leave");match_staff(v, "leaveStaff", "MH003")
     expect(v.locator(".listitem")).to_contain_text("Wed 2 Dec · 4 h")
     audit_events(page,v,navigate,request,"actual","MH001","completed","rowan.ellis")
     audit_events(page,v,navigate,request,"attendance",one,"completed","rowan.ellis",sid)
