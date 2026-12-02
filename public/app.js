@@ -2401,6 +2401,7 @@ document.addEventListener("click", async (ev) => {
     if (b.dataset.person) snapshot.querySelector(".period-note")?.remove();
     snapshot.querySelectorAll("[id]").forEach(node=>node.removeAttribute("id"));
     snapshot.classList.add("pay-print");
+    snapshot.prepend(document.querySelector("#mast .brand").cloneNode(true));
     const {person,first,last,record}=b.dataset;
     printingHandover=true;
     b.disabled=true;

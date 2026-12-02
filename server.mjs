@@ -13,6 +13,12 @@ function drainRequests() {
 }
 const db = await database(undefined, drainRequests),
   accounts = await accountStore(db);
+const contentTypes = {
+  html: "text/html; charset=utf-8",
+  js: "text/javascript; charset=utf-8",
+  css: "text/css; charset=utf-8",
+  png: "image/png",
+};
 const publicFiles = {
   "/": "portal.html",
   "/staff-picker.js": "staff-picker.js",
@@ -21,6 +27,7 @@ const publicFiles = {
   "/audit-csv.js":"audit-csv.js",
   "/portal.js": "portal.js",
   "/typography.css": "typography.css",
+  "/martha-trust-logo.png": "martha-trust-logo.png",
   "/style.css": "style.css",
 };
 const managerFiles = {
@@ -54,12 +61,7 @@ server = http.createServer(async (req, res) => {
   const file = async (name, status = 200) => {
     const content = await readFile(new URL("public/" + name, import.meta.url));
     res.writeHead(status, {
-      "Content-Type":
-        (name.endsWith(".js")
-          ? "text/javascript"
-          : name.endsWith(".css")
-            ? "text/css"
-            : "text/html") + "; charset=utf-8",
+      "Content-Type": contentTypes[name.split(".").pop()],
     });
     res.end(content);
   };

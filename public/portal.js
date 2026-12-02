@@ -39,9 +39,10 @@ function header() {
   A.header(mast,me,week,A.path()==="/audit" ? "audit" : A.path()==="/accounts" ? "settings" : "planner");
 }
 function login(reset = false) {
-  header();
+  if (reset) header();
+  else mast.replaceChildren();
   main.innerHTML =
-    '<section class="login-card"><div class="eyebrow">Mary House · Hastings</div><h1>' +
+    '<section class="login-card">' + (reset ? "" : A.logo) + '<div class="eyebrow">Mary House · Hastings</div><h1>' +
     (reset ? "Set your password" : "Sign in to the rota") +
     '</h1><p class="sub">' +
     (reset
