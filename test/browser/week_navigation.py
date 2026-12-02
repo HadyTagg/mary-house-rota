@@ -28,6 +28,7 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
 
         if path == "/manager":
             summary = view.get_by_role("group", name="Week summary")
+            expect(summary.locator(".metric-icon svg")).to_have_count(3)
             expect(summary.locator(".metric").first).to_have_attribute("title", "1 person")
             expect(summary.locator(".metric-value").first).to_have_text("1")
             # Wednesday's target applies through Sunday in this week.
@@ -48,6 +49,10 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
             if path == "/manager":
                 nav = view.locator(".week-title").bounding_box()
                 counts = summary.bounding_box()
+                actions = view.locator(".rota-intro > .actions").bounding_box()
+                assert counts["y"] >= actions["y"] + actions["height"] - 1
+                assert abs(counts["x"] - actions["x"]) <= 1
+                assert abs(counts["width"] - actions["width"]) <= 1
                 if width <= 390:
                     assert counts["y"] >= nav["y"] + nav["height"] - 1
                     items = summary.locator(".metric").all()

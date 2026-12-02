@@ -59,7 +59,6 @@ svg {
 .flex,
 .btn,
 .pill,
-.metric,
 .weeknav,
 .tabs,
 .legend,
@@ -1684,44 +1683,72 @@ body:has(> #connectionVeil) > :not(#connectionVeil) {
 .rota-intro {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "heading actions" "week metrics";
   align-items: start;
   gap: 10px 18px;
   margin-bottom: 12px;
 }
-.rota-intro > .actions { grid-area: 1 / 2; }
-.week-overview, .metrics {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
+.rota-intro > .week-title { grid-area: week; margin: 0; }
+.rota-intro > .actions { grid-area: actions; align-self: end; justify-content: space-between; }
+.metrics {
+  grid-area: metrics;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  min-width: 19.5rem;
 }
-.week-overview {
-  grid-column: 1 / -1;
-  justify-content: space-between;
-  gap: 4px 16px;
-}
-.week-overview .week-title { margin: 0; }
-.metrics { gap: 2px 4px; }
 .metric {
   position: relative;
-  min-height: 36px;
-  gap: 4px;
-  padding: 4px 8px;
-  font-size: var(--text-compact);
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  grid-template-areas: "icon value arrow" "icon label label";
+  align-items: center;
+  align-content: center;
+  column-gap: 5px;
+  min-height: 37px;
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: white;
+  color: var(--ink);
+  text-align: start;
+}
+.metric-icon {
+  grid-area: icon;
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 6px;
+  background: #e5f1eb;
+  color: var(--teal);
+}
+.metric-icon svg { width: 1rem; height: 1rem; }
+.metric-value {
+  grid-area: value;
+  font-size: var(--text-body);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.metric-short {
+  grid-area: label;
+  font-size: var(--text-caption);
+  line-height: var(--leading-heading);
   color: var(--muted);
 }
-.metric-value { font-variant-numeric: tabular-nums; color: var(--ink); }
-button.metric {
-  border-radius: 6px;
-  color: var(--teal);
-  font-weight: var(--weight-semibold);
+.metric > svg {
+  grid-area: arrow;
+  width: .65rem;
+  height: .65rem;
+  color: var(--muted);
 }
-button.metric .metric-value { color: inherit; }
-button.metric:hover { background: var(--pale); }
-.metric.warn { color: var(--text-warning); background: #faf0db; }
-.metric.warn:hover { background: #f4e5c6; }
-.metric svg { width: .85em; height: .85em; }
-.metric-short { display: none; }
-.metric-detail {
+.metric-book .metric-icon { background: #eeebf6; color: #645383; }
+.metric-alert { border-color: #e4c79c; background: #fff8ec; }
+.metric-alert .metric-icon { background: #f6e5c7; color: var(--text-warning); }
+.metric-alert .metric-value { color: var(--text-warning); }
+button.metric:hover { border-color: #84a49b; background: var(--pale); }
+button.metric-alert:hover { border-color: #bb935d; background: #fbefd9; }
+.metric-label, .metric-detail {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -1729,22 +1756,25 @@ button.metric:hover { background: var(--pale); }
   overflow: hidden;
   white-space: nowrap;
 }
-@media (max-width: 720px) {
-  .rota-intro { grid-template-columns: minmax(0, 1fr); gap: 6px; }
-  .rota-intro > .actions { grid-area: auto; }
-  .week-overview { flex-direction: column; align-items: flex-start; }
-  .metric:first-child { padding-inline-start: 0; }
-}
-@media (max-width: 520px) {
-  .metric-short { display: inline; }
-  .metric-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    clip-path: inset(50%);
-    overflow: hidden;
-    white-space: nowrap;
+@media (max-width: 45em) {
+  .rota-intro {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: none;
+    gap: 6px;
   }
+  .rota-intro > .week-title, .rota-intro > .actions, .metrics { grid-area: auto; }
+  .rota-intro > .actions, .metrics { width: min(100%, 22rem); min-width: 0; }
+  .rota-intro > .actions > .btn { flex: 1 1 auto; }
+}
+@media (max-width: 23em) {
+  .metric {
+    grid-template-areas: "icon value value" "label label arrow";
+    column-gap: 4px;
+    padding-inline: 6px;
+  }
+  .metric-icon { width: 1.25rem; height: 1.25rem; }
+  .rota-intro > .actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+  .rota-intro > .actions > .btn { height: 100%; padding-inline: 4px; gap: 3px; }
 }
 
 /* Give the manager's rota the space left after the actual header, filters and legend. */

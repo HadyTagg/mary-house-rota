@@ -204,10 +204,11 @@ function weekTitle() {
     dateLabel(d + 6, { day: "numeric", month: "short", year: "numeric" })
   );
 }
-function metric(value, label, shortLabel, detail, action, warn = false) {
+function metric(icon, value, label, shortLabel, detail, action) {
   const tag = action ? "button" : "span";
   return "<" + tag + (action ? ' type="button" data-action="' + action + '"' : '') +
-    ' class="metric' + (warn ? " warn" : "") + '" title="' + esc(detail) + '">' +
+    ' class="metric metric-' + icon + '" title="' + esc(detail) + '">' +
+    '<span class="metric-icon">' + I(icon) + '</span>' +
     '<strong class="metric-value">' + value + '</strong> ' +
     '<span class="metric-label">' + label + '</span><span class="metric-short" aria-hidden="true">' + shortLabel + '</span>' +
     (action ? I("right") : "") + '<span class="metric-detail"> · ' + esc(detail) + '</span></' + tag + '>';
@@ -310,19 +311,18 @@ function render(keep = false) {
   main.innerHTML =
     '<div class="intro rota-intro"><div><div class="headingline"><h1>Weekly rota</h1></div>' +
     '<div class="sub rota-meta"><span>Mary House, Hastings</span>' + weekStatus + '</div></div>' +
-    '<div class="week-overview">' + window.MaryAccess.weekNavigation(week, weekTitle()) +
+    window.MaryAccess.weekNavigation(week, weekTitle()) +
+    (tab === "rota" && !period ? '<div class="actions">' + button("Copy week","copyWeek") + button("Publish week","publish") +
+      button("Add shift", "add", "btn primary", "plus") + '</div>' : "") +
     '<div class="metrics" role="group" aria-label="Week summary">' +
-    metric(sh.length, sh.length === 1 ? "scheduled shift" : "scheduled shifts", sh.length === 1 ? "shift" : "shifts",
+    metric("cal", sh.length, sh.length === 1 ? "scheduled shift" : "scheduled shifts", sh.length === 1 ? "Shift" : "Shifts",
       countLabel(new Set(sh.map(s => s.person)).size, "person", "people")) +
-    metric(g.length, g.length === 1 ? "staffing gap" : "staffing gaps", g.length === 1 ? "gap" : "gaps",
-      g.length ? short(g[0].day) + " · " + gapTime(g[0]) : "No current gaps", "checks", g.length > 0) +
-    metric(sessions.length, sessions.length === 1 ? "group training session" : "group training sessions", "training",
+    metric(g.length ? "alert" : "shield", g.length, g.length === 1 ? "staffing gap" : "staffing gaps", g.length === 1 ? "Gap" : "Gaps",
+      g.length ? short(g[0].day) + " · " + gapTime(g[0]) : "No current gaps", "checks") +
+    metric("book", sessions.length, sessions.length === 1 ? "group training session" : "group training sessions", "Training",
       (sessions.length === 1 ? sessions[0].title + " · " : "") +
       countLabel(sessions.reduce((sum, row) => sum + (row.booked ? row.session.people.length : 0), 0), "booking", "bookings"), "training") +
     '</div></div>' +
-    (tab === "rota" && !period ? '<div class="actions">' + button("Copy week","copyWeek") + button("Publish week","publish") +
-      button("Add shift", "add", "btn primary", "plus") + '</div>' : "") +
-    '</div>' +
     (period && tab!=="payroll" ? lockBanner(period) : "") +
     '<section class="board' + (tab === "rota" ? " rota-board" : "") + '"><div class="boardtop"><div class="tabs">' +
     [
