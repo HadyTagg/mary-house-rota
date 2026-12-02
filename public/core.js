@@ -133,6 +133,23 @@ export function dutyTime([start,end]) {
   const nextDay=end>(dayOfMinute(start)+1)*1440;
   return clock(start)+"–"+clock(end)+(nextDay ? " next day" : "");
 }
+// Show a continuous duty as one interval. A split has separate clock pairs.
+export function briefDutyTime(intervals,rosterDay) {
+  return intervals.map(([start,end])=>{
+    const first=dayOfMinute(start), last=dayOfMinute(end);
+    const prefix=first===rosterDay ? "" : dateLabel(first,{weekday:"short"})+" ";
+    const suffix=last===first ? "" : " "+dateLabel(last,{weekday:"short"});
+    return prefix+clock(start)+"–"+clock(end)+suffix;
+  }).join(" / ");
+}
+export function elapsedLabel(minutes) {
+  const h=Math.floor(minutes/60), m=minutes%60;
+  return [h && h+" h",m && m+" min"].filter(Boolean).join(" ") || "0 min";
+}
+export function cardDates(intervals) {
+  return [...dutyDates(intervals)].sort((a,b)=>a-b)
+    .map(day=>dateLabel(day,{weekday:"short",day:"numeric",month:"short"})).join(" / ");
+}
 // The weekly card belongs to the rostered date. Split its display at midnight
 // using exact elapsed minutes. Payroll rounding is applied separately per entry.
 export function cardTime(intervals,rosterDay,showDuration=false) {
@@ -142,9 +159,7 @@ export function cardTime(intervals,rosterDay,showDuration=false) {
       const day=dayOfMinute(lo), hi=Math.min(end,(day+1)*1440);
       const dated=day!==rosterDay || start!==lo || end!==hi;
       const prefix=dated ? dateLabel(day,{weekday:"short",day:"numeric",month:"short"})+" " : "";
-      const elapsed=hi-lo, h=Math.floor(elapsed/60), m=elapsed%60;
-      const duration=[h && h+" h",m && m+" min"].filter(Boolean).join(" ");
-      parts.push(prefix+clock(lo)+"–"+clock(hi)+(showDuration ? " ("+duration+")" : ""));
+      parts.push(prefix+clock(lo)+"–"+clock(hi)+(showDuration ? " ("+elapsedLabel(hi-lo)+")" : ""));
       lo=hi;
     }
   }

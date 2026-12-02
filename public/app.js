@@ -22,7 +22,7 @@ import {
   payrollPeriods,
   payrollIssues,
   periodReport, plannerWeekHours, trainingToReconcile, trainingRemovalCredit,
-  clipIntervals, coverRanges, cardTime, dutyTime, absentRanges,
+  clipIntervals, coverRanges, briefDutyTime, cardDates, elapsedLabel, cardTime, dutyTime, absentRanges,
   shiftTrainingCover,
   overlaps,
   projectActualAttendance, attendanceLock,
@@ -417,23 +417,36 @@ function shiftChip(a, gaps, outcome, credits) {
   const away=leaveStyles[category] && !timingUnresolved(a,outcome) && !work.length;
   const exclusion=floorCoverExclusion(data,a,outcome);
   const {available,blocked}=shiftTrainingCover(work,weekTraining,a.person);
-  const planned=cardTime(ranges(a),a.day);
+  const plan=ranges(a), absent=absentRanges(a,outcome);
   const detail=outcomeLines(a,outcome);
+  const unresolved=timingUnresolved(a,outcome);
+  const adjusted=outcome && !unresolved && !away && !absent.length && detail;
   const warnings=gaps.map(g=>gapLabel(g)+" · "+(g.band==="Daily" ? short(g.day)+" · Daily cover" :
     g.band+" · "+cardTime([[g.day*1440+g.start,g.day*1440+g.end]],a.day)));
-  const label=[getPerson(a.person).name,short(a.day),a.kind,planned,detail.replace(/<[^>]+>/g," "),exclusion,
-    ...warnings,...credits.map(c=>c.label),
-    blocked.length ? "Training affects cover "+cardTime(blocked,a.day) : ""].filter(Boolean).join(", ");
-  return '<button aria-label="'+esc(label)+'" class="chip '+(away ? "leave-chip "+leaveStyles[category][0] : style)+
-    (gaps.length ? " problem" : "")+(draft?.id===a.id ? " sel" : "")+'" data-edit="'+esc(a.id)+'">'+
-    '<span class="shiftline">'+I(away ? leaveStyles[category][1] : icon)+esc(away ? category : a.kind)+'</span>'+
-    '<span class="time">'+(away ? esc(a.kind)+" off · " : detail ? "Planned " : "")+planned+'</span>'+detail+
-    credits.map(c=>'<span class="leave-detail">'+esc(c.label)+'</span>').join("")+
-    (away && bookingFor(data,a.id)?.week!=null ? '<span class="leave-detail">Whole week</span>' : "")+
-    (assignedRole(data,a)!==roleOn(data,getPerson(a.person),week*7) ? "<small>"+esc(roleText(assignedRole(data,a)))+"</small>" : "")+
-    (exclusion ? '<span class="flag">'+esc(exclusion)+'</span>' : "")+
-    (!exclusion && blocked.length ? '<span class="segment">Training affects cover '+cardTime(blocked,a.day)+' · available for cover '+(cardTime(available,a.day) || "unavailable")+'</span>' : "")+
-    warnings.map(w=>'<span class="flag">'+I("alert")+w+'</span>').join("")+"</button>";
+  const role=assignedRole(data,a);
+  const title=away ? category : a.kind;
+  const headline=briefDutyTime(adjusted && work.length ? work : plan,a.day);
+  const flags=[exclusion,unresolved && "Times need review",warnings.length && "Cover gap"].filter(Boolean);
+  const summary=absent.length && !unresolved ? (away ? a.kind : category==="Sick leave" ? "Sick" : category)+" · "+elapsedLabel(intervalMinutes(absent))+" · "+cardDates(absent) :
+    blocked.length && !exclusion ? "Training · "+cardDates(blocked) :
+    credits.length ? "Leave credit · "+short(credits[0].row.day) :
+    adjusted ? (work.length ? "Recorded hours" : "No work recorded") : "Shift details";
+  const info=detail+credits.map(c=>'<span>'+esc(c.label)+'</span>').join("")+
+    (away && bookingFor(data,a.id)?.week!=null ? '<span>Whole week</span>' : "")+
+    (!exclusion && blocked.length ? '<span>Training affects cover '+cardTime(blocked,a.day)+'</span><span>Available for cover '+(cardTime(available,a.day) || "none")+'</span>' : "")+
+    warnings.map(w=>'<span class="flag">'+w+'</span>').join("");
+  const classes=(away ? "leave-chip "+leaveStyles[category][0] : style)+(warnings.length ? " problem" : "");
+  const face='<span class="shiftline">'+I(away ? leaveStyles[category][1] : icon)+esc(title)+'</span>'+
+    '<span class="time">'+esc(headline)+'</span>'+
+    (role!==roleOn(data,getPerson(a.person),week*7) ? '<small>'+esc(roleText(role))+'</small>' : "")+
+    flags.map(f=>'<span class="card-alert">'+I("alert")+esc(f)+'</span>').join("");
+  const edit='<button type="button" data-edit="'+esc(a.id)+'" aria-label="'+
+    esc(["Shift details",getPerson(a.person).name,short(a.day),title,headline,...flags].join(", "))+'"';
+  const selected=draft?.id===a.id ? " sel" : "";
+  if (!info) return edit+' class="chip '+classes+selected+'">'+face+'</button>';
+  return '<div class="chip shift-card '+classes+'">'+edit+' class="card-edit'+selected+'">'+face+'</button>'+
+    '<details class="card-details"><summary>'+esc(summary)+'</summary><div class="card-breakdown">'+
+    '<span>Planned '+cardTime(plan,a.day)+'</span>'+info+'</div></details></div>';
 }
 function sessChip(s) {
   const review=s.status==="Attended" && data.ledger.attendance[s.id+"-"+s.people[0]]?.review;

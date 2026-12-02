@@ -61,6 +61,14 @@ def run(page, view, other, other_view, reader, staff, navigate, request, decisio
             def slot(surface):
                 return surface.locator(".personrow").filter(has_text=names[pid]).locator("td").nth(day)
             expect(slot(staff)).to_be_visible()
+            if week==3:
+                expect(slot(view).locator(".card-alert").filter(has_text="Cover gap")).to_be_visible()
+                expect(slot(view).locator("summary")).to_contain_text("5 h 30 min")
+                for surface in [view,staff]:
+                    card=slot(surface)
+                    expect(card.locator(".card-breakdown")).to_be_hidden()
+                    card.locator("summary").click()
+                    expect(card.locator(".card-breakdown")).to_be_visible()
             private[pid,week]=slot(view).inner_text()
             public[pid,week]=slot(staff).inner_text()
     print("staff:",public,"manager:",private,flush=True)

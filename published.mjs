@@ -5,7 +5,7 @@ import {
   clock, validWeek, quarter,
   roles,
   applyDecision,
-  cardTime, ranges, absentRanges, coverRanges, dutyPlacement, workInCell, splitDutyDays, dutyTime, actualGridDay, separateAbsence, gridAbsenceRanges, datedWholeAbsence,
+  briefDutyTime, cardDates, elapsedLabel, intervalMinutes, cardTime, ranges, absentRanges, coverRanges, dutyPlacement, workInCell, splitDutyDays, dutyTime, actualGridDay, separateAbsence, gridAbsenceRanges, datedWholeAbsence,
   trainingRelease, shiftTrainingCover,
   timingUnresolved,
 } from "./public/core.js";
@@ -19,7 +19,7 @@ function publishedTrainingTime(session,version) {
 }
 
 // Every value in this object is rendered in the published planner.
-export function publishedWeek(data, week, legacyDirectory=originalDirectory, viewerPerson) {
+export function publishedWeek(data, week, legacyDirectory=originalDirectory, viewerPerson, compact=false) {
   if (!validWeek(week))
     throw Error("Choose a valid rota week.");
   const p = data.ledger.publications.findLast((p) => p.week === week);
@@ -73,7 +73,17 @@ export function publishedWeek(data, week, legacyDirectory=originalDirectory, vie
         if (blocked.length) lines.push("Training affects cover "+cardTime(blocked,shift.day));
         if (shift.status==="Requested") lines.push("Requested");
         if (extra) lines.push(extra);
-        addDuty(shift.day,{kind,time:lines.join(" · ")});
+        const entry={kind,time:lines.join(" · ")};
+        if (compact) {
+          const shown=available.length ? available : absent.length ? absent : blocked;
+          entry.headline=shown.length>2 ? briefDutyTime(shown.slice(0,1),shift.day)+" +"+(shown.length-1)+" intervals" : briefDutyTime(shown,shift.day);
+          if (shift.status==="Requested") entry.headline+=" · Requested";
+          if (absent.length) entry.note=(available.length ? "Unavailable · " : "")+elapsedLabel(intervalMinutes(absent))+" · "+cardDates(absent);
+          else if (blocked.length) entry.note="Training · "+cardDates(blocked);
+          else if (extra) entry.note=extra;
+          else if (shown.length>1) entry.note="Duty intervals";
+        }
+        addDuty(shift.day,entry);
         continue;
       }
     }

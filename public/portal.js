@@ -88,6 +88,16 @@ function login(reset = false) {
     }
   };
 }
+function publishedCard(entry) {
+  const {kind,title,status,time,headline,note}=entry;
+  const heading=kind==="Training" && title ? "Training · "+title+(status ? " · "+status : "") : kind;
+  const face='<span class="shiftline">'+safe(heading)+'</span><span class="time">'+safe(headline ?? time)+'</span>';
+  const classes="chip "+(shiftStyle[kind] || "custom");
+  if (headline==null || (!note && headline===time)) return '<div class="'+classes+'">'+face+'</div>';
+  return '<details class="'+classes+' published-card"><summary>'+face+
+    (note ? '<span class="card-note">'+safe(note)+'</span>' : "")+'</summary>'+
+    '<div class="card-breakdown">'+time.split(" · ").map(line=>'<span>'+safe(line)+'</span>').join("")+'</div></details>';
+}
 function grid() {
   if (!listing?.published)
     return '<p class="empty-published">This week’s planner hasn’t been published yet.</p>';
@@ -155,16 +165,7 @@ function grid() {
                           (i > 4 ? "weekend" : "") +
                           '">' +
                           (cell
-                            .map(
-                              (x) =>
-                                '<div class="chip ' +
-                                (shiftStyle[x.kind] || "custom") +
-                                '"><span class="shiftline">' +
-                                safe(x.kind==="Training" && x.title ? "Training · "+x.title+(x.status?" · "+x.status:"") : x.kind) +
-                                '</span><span class="time">' +
-                                safe(x.time) +
-                                "</span></div>",
-                            )
+                            .map(publishedCard)
                             .join("") || '<span class="empty">–</span>') +
                           "</td>",
                       )
@@ -196,7 +197,7 @@ async function planner() {
   header();
   main.innerHTML =
     '<h1>Weekly planner</h1><p role="status">Loading published week…</p>';
-  const output = await A.call("planner?week=" + current);
+  const output = await A.call("planner?week=" + current + "&layout=compact");
   if (turn !== request) return;
   listing = output;
   if (!listing.groups?.some(group=>group.role===filter)) filter="";
