@@ -1,4 +1,6 @@
 """Run the same calculation checks through the PostgreSQL and standalone preview APIs."""
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 import sys
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
@@ -43,8 +45,29 @@ def check(page, view, signer, signer_view, reader, staff, navigate, request, dec
     decision("session", title="Overnight learning", day=7, mode="timed", start=420, end=480, people=[person])
     course=next(s for s in request(page,"rota")["sessions"] if s["title"]=="Overnight learning")
     decision("attendance", session=course["id"], person=person, attendanceMode="full")
+    alongside=request(page,"shift",dict(person="MH050",kind="Night",day=13,parts=[[1230,480]]))
+    decision("booking",person="MH050",category="Annual leave",
+             rows=[dict(day=14,creditShift=alongside["id"],leave=120)])
+    navigate(page,"/manager?week=1")
+    credit_card=view.locator('[data-edit="'+alongside["id"]+'"]')
+    credit=view.locator(".shift-card").filter(has=credit_card)
+    expect(credit.locator("summary")).to_have_text("Leave credit · Mon 14 Dec")
+    expect(credit.locator(".card-breakdown")).to_be_hidden()
+    credit.locator("summary").press("Enter")
+    expect(credit.locator(".card-breakdown")).to_be_visible()
+    expect(credit.locator(".card-breakdown")).to_contain_text("Annual leave alongside work · Mon 14 Dec · 2 h")
+    credit_card.click()
+    expect(view.locator('#drawer [data-booking]')).to_contain_text("Annual leave alongside work")
+    navigate(page,"/manager?week=2")
+    expect(view.locator('.personrow [data-booking]')).to_have_count(0)
     decision("payrollWindow",start=0,length=4)
     navigate(page,"/manager?week=0")
+    night=view.locator('[data-edit="'+shift["id"]+'"]')
+    night_card=view.locator(".shift-card").filter(has=night)
+    expect(night).to_contain_text("20:30–08:00 Mon")
+    expect(night_card.locator("summary")).to_have_text("Training · Mon 7 Dec")
+    night_card.locator("summary").click()
+    expect(night_card.locator(".card-breakdown")).to_contain_text("Training affects cover Mon 7 Dec 07:00–08:00")
     tab(view,"payroll")
     view.locator("#payPerson").select_option(person)
     detail=view.locator(".pay .dayline").filter(has=view.locator('[data-actual="'+shift["id"]+'"]'))
@@ -73,7 +96,16 @@ def check(page, view, signer, signer_view, reader, staff, navigate, request, dec
     decision("close", start=0, weeks=4)
     ledger = request(page, "rota")["ledger"]
     gaps = ledger["publications"][-1]["gaps"]
-    assert [g["day"] for g in gaps if g["role"] == "Registered nurse"] == list(range(1,7))
+    stamp=datetime.fromisoformat(ledger["publications"][-1]["stamp"].replace("Z","+00:00"))
+    today=(stamp.astimezone(ZoneInfo("Europe/London")).date()-date.fromisoformat(iso(0))).days
+    assert [g["day"] for g in gaps if g["role"] == "Registered nurse"] == list(range(max(1,today),7))
+    navigate(reader,"/planner?week=0")
+    sunday=staff.locator(".personrow").filter(has_text="Orla Fenwick").locator("td").nth(6)
+    expect(sunday.locator("summary")).to_contain_text("Training · Mon 7 Dec")
+    expect(sunday.locator(".card-breakdown")).to_be_hidden()
+    sunday.locator("summary").press("Enter")
+    expect(sunday.locator(".card-breakdown")).to_be_visible()
+    expect(sunday).to_contain_text("Training affects cover Mon 7 Dec 07:00–08:00")
     rows = next(p for p in ledger["closed"]["report"] if p["id"] == person)["rows"]
     assert [(r["Care worked"],r["Weekend worked"],r["Training paid"]) for r in rows] == [
         (1050,630,15),(0,0,60),(1110,690,0),(0,0,0)]

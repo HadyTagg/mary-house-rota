@@ -27,13 +27,13 @@ test("MHR-071 daily headcount follows the start of confirmed work while Night co
   change(d,"publish",{week:1,reason:"Fictional issue"});
   assert.equal(d.ledger.publications[0].dailyMet.find(g=>g.day===7).have,1);
 });
-test("MHR-072 issue each Split duty on its start date and preserve earlier interval formats",()=>{
+test("MHR-072 issue the dated Split on its rostered date and preserve earlier interval formats",()=>{
   const d=demoRota(),s=shift(d,6,[[1230,60],[180,480]]);
   const name=d.people.find(p=>p.id===person).name;
   const cell=(week,day)=>publishedWeek(d,week).groups.flatMap(g=>g.staff).find(p=>p.name===name).days[day];
   for(const week of [0,1]) change(d,"publish",{week,reason:"Fictional issue"});
-  assert.deepEqual(cell(0,6),[{kind:"Split",time:"20:30–01:00 next day"}]);
-  assert.deepEqual(cell(1,0),[{kind:"Split",time:"03:00–08:00"}]);
+  assert.deepEqual(cell(0,6),[{kind:"Split",time:"Sun 6 Dec 20:30–00:00 / Mon 7 Dec 00:00–01:00 / Mon 7 Dec 03:00–08:00"}]);
+  assert.deepEqual(cell(1,0),[]);
   assert.deepEqual(dayAssignments(d,7)[0].available,[[10080,10140],[10260,10560]]);
   assert.equal(s.credit,570);
   for(const p of d.ledger.publications)p.intervalsVersion=10;

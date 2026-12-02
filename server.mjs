@@ -137,7 +137,7 @@ server = http.createServer(async (req, res) => {
         const {rows}=await c.query("SELECT person FROM mh_account WHERE account_id=$1",[account.account_id]);
         viewerPerson=rows[0]?.person;
       });
-      const published=publishedWeek(d,week,undefined,viewerPerson);
+      const published=publishedWeek(d,week,undefined,viewerPerson,url.searchParams.get("layout")==="compact");
       if(r.endsWith("-version"))return json(200,{week,published:published.published,version:published.version});
       await db.tx(async c=>appendAudit(c,await guard()(c),{action:"View published planner",first:week*7,last:week*7+6}));
       return json(200,published);

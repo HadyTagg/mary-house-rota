@@ -1,12 +1,12 @@
 import {originalDirectory} from "./seed.mjs";
-import {dayOfMinute} from "./public/rota-time.js";
-import {roleTitle} from "./public/workforce.js";
+import {dayOfMinute,lastDutyDay} from "./public/rota-time.js";
+import {bookingRowShift,roleTitle} from "./public/workforce.js";
 import {
   clock, validWeek, quarter,
   roles,
   applyDecision,
-  coverRanges, dutyPlacement, workInCell, splitDutyDays, dutyTime, actualGridDay, separateAbsence, gridAbsenceRanges, datedWholeAbsence,
-  trainingRelease,
+  briefDutyTime, cardDates, elapsedLabel, intervalMinutes, cardTime, ranges, absentRanges, coverRanges, dutyPlacement, workInCell, splitDutyDays, dutyTime, actualGridDay, separateAbsence, gridAbsenceRanges, datedWholeAbsence,
+  trainingRelease, shiftTrainingCover,
   timingUnresolved,
 } from "./public/core.js";
 
@@ -19,7 +19,7 @@ function publishedTrainingTime(session,version) {
 }
 
 // Every value in this object is rendered in the published planner.
-export function publishedWeek(data, week, legacyDirectory=originalDirectory, viewerPerson) {
+export function publishedWeek(data, week, legacyDirectory=originalDirectory, viewerPerson, compact=false) {
   if (!validWeek(week))
     throw Error("Choose a valid rota week.");
   const p = data.ledger.publications.findLast((p) => p.week === week);
@@ -43,14 +43,6 @@ export function publishedWeek(data, week, legacyDirectory=originalDirectory, vie
       cell.push(entry);
       dutyRoles.set(entry,p.shiftRoles?.[shift.id] ?? person.role);
     };
-    const {day,splitDays:dutyDays,absences,whole,work:duties}=p.intervalsVersion>=16 ?
-      dutyPlacement(shift,record) : historicalPlacement(p,shift,record);
-    for (const [start,end] of absences)
-      addDuty(dayOfMinute(start),{kind:"Unavailable",time:p.intervalsVersion>=16 ? dutyTime([start,end]) : clock(start)+"–"+clock(end)});
-    if (whole) continue;
-    const cell=person.days[day-week*7];
-    if (!cell && !dutyDays) continue;
-    const release=work=>trainingRelease(work,p.trainingBlocks ?? p.sessions ?? [],shift.person);
     const assignment = p.shiftRoles?.[shift.id];
     const extra = p.intervalsVersion
       ? [
@@ -64,6 +56,44 @@ export function publishedWeek(data, week, legacyDirectory=originalDirectory, vie
           .filter(Boolean)
           .join(" · ")
       : "";
+    const release=work=>trainingRelease(work,p.trainingBlocks ?? p.sessions ?? [],shift.person);
+    if (p.intervalsVersion>=18) {
+      if (shift.day<week*7 || shift.day>=week*7+7) continue;
+      const work=coverRanges(shift,record), absent=absentRanges(shift,record);
+      const crossDate=(record?.actualDay!=null && record.actualDay!==shift.day) ||
+        [...ranges(shift),...work,...absent].some(([lo,hi])=>
+        dayOfMinute(lo)!==shift.day || lastDutyDay(hi)!==shift.day);
+      if (crossDate) {
+        const {available,blocked}=shiftTrainingCover(work,p.trainingBlocks ?? [],shift.person);
+        const kind=available.length ? (p.reliefTeams?.[shift.id] ?? shift.kind) :
+          timingUnresolved(shift,record) ? "Times unconfirmed" : "Unavailable";
+        const lines=[];
+        if (available.length) lines.push(cardTime(available,shift.day));
+        if (absent.length) lines.push((available.length ? "Unavailable " : "")+cardTime(absent,shift.day,true));
+        if (blocked.length) lines.push("Training affects cover "+cardTime(blocked,shift.day));
+        if (shift.status==="Requested") lines.push("Requested");
+        if (extra) lines.push(extra);
+        const entry={kind,time:lines.join(" · ")};
+        if (compact) {
+          const shown=available.length ? available : absent.length ? absent : blocked;
+          entry.headline=shown.length>2 ? briefDutyTime(shown.slice(0,1),shift.day)+" +"+(shown.length-1)+" intervals" : briefDutyTime(shown,shift.day);
+          if (shift.status==="Requested") entry.headline+=" · Requested";
+          if (absent.length) entry.note=(available.length ? "Unavailable · " : "")+elapsedLabel(intervalMinutes(absent))+" · "+cardDates(absent);
+          else if (blocked.length) entry.note="Training · "+cardDates(blocked);
+          else if (extra) entry.note=extra;
+          else if (shown.length>1) entry.note="Duty intervals";
+        }
+        addDuty(shift.day,entry);
+        continue;
+      }
+    }
+    const {day,splitDays:dutyDays,absences,whole,work:duties}=p.intervalsVersion>=16 ?
+      dutyPlacement(shift,record) : historicalPlacement(p,shift,record);
+    for (const [start,end] of absences)
+      addDuty(dayOfMinute(start),{kind:"Unavailable",time:p.intervalsVersion>=16 ? dutyTime([start,end]) : clock(start)+"–"+clock(end)});
+    if (whole) continue;
+    const cell=person.days[day-week*7];
+    if (!cell && !dutyDays) continue;
     if (dutyDays) {
       for (const dutyDay of dutyDays) {
         const startsOnDay=([start])=>dayOfMinute(start)===dutyDay;
@@ -102,9 +132,10 @@ export function publishedWeek(data, week, legacyDirectory=originalDirectory, vie
           s.day - week * 7
         ]?.push({ kind: "Training", ...(p.intervalsVersion>=4 ? {status:s.status} : {}), ...(p.intervalsVersion>=3 ? {title:s.title} : {}), time:publishedTrainingTime(s,p.intervalsVersion) });
     }
+  const issuedDuties={shifts:p.shifts,ledger:{actuals:p.absences ?? []}};
   for (const b of p.bookings ?? [])
     for (const r of b.rows)
-      if (!r.shift && !(p.intervalsVersion>=3 && people.get(b.person)?.days[r.day-week*7]?.length))
+      if (!r.shift && !(p.intervalsVersion>=18 && r.creditShift && bookingRowShift(issuedDuties,b.person,r)) && !(p.intervalsVersion>=3 && people.get(b.person)?.days[r.day-week*7]?.length))
         people
           .get(b.person)
           ?.days[r.day - week * 7]?.push({ kind: "Unavailable", time: "" });
@@ -114,7 +145,7 @@ export function publishedWeek(data, week, legacyDirectory=originalDirectory, vie
     if (!person) continue;
     person.days = person.days.map(cell => {
       const available = cell.filter(entry => entry.kind !== "Unavailable");
-      if (available.length) return available;
+      if (available.length) return p.intervalsVersion>=18 ? cell : available;
       const duties=cell.filter(entry=>entry.time);
       return p.intervalsVersion>=10 && duties.length ? duties : [{kind:"Unavailable", time:""}];
     });

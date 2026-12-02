@@ -86,12 +86,11 @@ def run(page,v,signer,sview,reader,staff,navigate,request,decision):
         cells=[staff.locator(".personrow").filter(has_text=names[pid]).locator("td").first for pid in people]
         print("Monday staff cells, planned and explicitly confirmed:",[c.inner_text() for c in cells],flush=True)
         for c in cells:
-            expect(c).to_contain_text("Unavailable")
-            expect(c).to_contain_text("02:00–04:00")
+            expect(c.locator(".chip")).to_have_count(0)
             expect(c).not_to_contain_text("Compassionate")
-        manager(4)
+        manager(3)
         for pid in people:
-            slot=v.locator(".personrow").filter(has_text=names[pid]).locator("td").first
+            slot=v.locator(".personrow").filter(has_text=names[pid]).locator("td").nth(6)
             expect(slot).to_contain_text("Compassionate leave")
             expect(slot).to_contain_text("02:00–04:00")
     assert any(g["day"]==28 and g["start"]==120 and g["end"]==240 and g["have"]==0 for g in pub["gaps"])
@@ -99,7 +98,8 @@ def run(page,v,signer,sview,reader,staff,navigate,request,decision):
     navigate(reader,"/planner?week=3")
     for pid in people:
         cell=staff.locator(".personrow").filter(has_text=names[pid]).locator("td").nth(6)
-        expect(cell).to_contain_text("20:30–02:00 / 04:00–08:00")
+        expect(cell).to_contain_text("Unavailable Mon 28 Dec 02:00–04:00")
+        expect(cell).to_contain_text("Mon 28 Dec 04:00–08:00")
         expect(cell).not_to_contain_text("Compassionate")
         pdf(pid,3,{1:11.5,4:9.5,7:2},False)
     act(v,"closePay")

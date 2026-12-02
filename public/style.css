@@ -1631,3 +1631,82 @@ summary {
   .individual-pay > :not(.section-head,.period-dates,.pay-rules,.payScroll,.threshold),
   .individual-pay .period-note { display: none !important; }
 }
+
+/* Keep the shift action separate from its keyboard-operable disclosure. */
+.shift-card { padding: 0; }
+.card-edit {
+  display: block;
+  width: 100%;
+  min-height: 42px;
+  padding: 6px 7px;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+.card-alert {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 3px;
+  font-size: 11px;
+  font-weight: 650;
+}
+.card-alert svg { flex-shrink: 0; }
+.card-details { margin-top: 4px; border-top: 1px solid var(--edge); }
+.shift-card .card-details { margin: 0 7px; }
+.card-details summary {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  min-height: 24px;
+  padding: 4px 0;
+  font-size: 11px;
+  line-height: 1.35;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+.card-details summary::-webkit-details-marker { display: none; }
+.card-details summary::before {
+  content: "";
+  flex: 0 0 5px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-1px) rotate(-45deg);
+}
+.card-details[open] summary::before { transform: translateY(-2px) rotate(45deg); }
+.card-details summary:focus-visible, .card-edit:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -1px;
+}
+.card-breakdown { padding: 0 0 5px; font-size: 11px; line-height: 1.4; }
+.card-breakdown > span { display: block; margin-top: 4px; }
+.published-card { padding: 0; }
+.published-card > summary {
+  position: relative;
+  display: block;
+  padding: 6px 7px;
+  list-style: none;
+  cursor: pointer;
+}
+.published-card > summary::-webkit-details-marker { display: none; }
+.published-card > summary::after {
+  content: "";
+  position: absolute;
+  top: 10px;
+  right: 7px;
+  width: 5px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+}
+.published-card[open] > summary::after { transform: rotate(45deg); }
+.published-card .shiftline { padding-right: 10px; }
+.card-note { display: block; margin-top: 4px; font-size: 11px; font-weight: 600; }
+.published-card .card-breakdown { margin: 0 7px; border-top: 1px solid var(--edge); }
+@media (pointer: coarse) {
+  .card-details summary { min-height: 32px; align-items: center; }
+}

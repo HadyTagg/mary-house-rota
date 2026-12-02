@@ -210,7 +210,7 @@ async function previewRequest(raw, init) {
           if (a.temporary) reject("Set your own password.", 403);
           if (r === "planner" || r === "planner-version") {
             const week=requiredPlannerWeek(u.searchParams.get("week"));
-            const published=publishedWeek(d,week,undefined,a.person);
+            const published=publishedWeek(d,week,undefined,a.person,u.searchParams.get("layout")==="compact");
             if (r==="planner-version") result={week,published:published.published,version:published.version};
             else {
               demoEvent(a,{action:"View published planner",first:week*7,last:week*7+6});save();

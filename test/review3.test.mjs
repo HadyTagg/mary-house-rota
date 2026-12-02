@@ -74,8 +74,9 @@ test("MHR-023 composite civil dates survive edits and cancellation, earlier issu
       assert.deepEqual(dayAssignments(d,7)[0].available,[[10560,10620]]);
       publish(d,0);publish(d,1);
       const cell=week=>publishedWeek(d,week).groups[0].staff[0].days[week?0:6];
-      assert.deepEqual(cell(0),[{kind:"Unavailable",time:(start===1320?"22:00":"22:15")+"–23:00"}]);
-      assert.equal(cell(1)[0].time,"08:00–09:00");
+      assert.match(cell(0)[0].time,/Mon 7 Dec 08:00–09:00/);
+      assert.ok(cell(0)[0].time.includes("Unavailable "+(start===1320?"22:00":"22:15")+"–23:00"));
+      assert.deepEqual(cell(1),[]);
       const old=structuredClone(d);
       for(const issue of old.ledger.publications) {
         issue.intervalsVersion=5;

@@ -378,7 +378,10 @@ def preview_checks(browser,file):
     tab(v,"rota");v.locator(f'[data-edit="{ref}"]').click();v.locator("[data-sickness]").click()
     v.locator("#sickTime").fill("12:30")
     for text in ["10:30–12:30","12:30–14:30","1 h exceptional"]:expect(v.locator("#sickPreview")).to_contain_text(text)
-    commit(v);page.reload();expect(v.locator(f'[data-edit="{ref}"]')).to_contain_text("Worked 10:30–12:30")
+    commit(v);page.reload()
+    card=v.locator(".shift-card").filter(has=v.locator(f'[data-edit="{ref}"]'))
+    card.locator("summary").click()
+    expect(card.locator(".card-breakdown")).to_contain_text("Worked 10:30–12:30")
     print("PASS MHR-015 standalone phone preview, partial sickness and retained credit after reload",flush=True)
     tab(v,"rota");act(v,"publish");v.locator("#pubReason").fill("Simulated publication receipt")
     page.evaluate("""()=>{

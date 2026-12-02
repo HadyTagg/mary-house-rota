@@ -15,15 +15,15 @@ import {
   floorTraining,
   unknownLearning, attendanceNeedsTimes, conflictingAttendance, withdrawalImpact, shiftStaffingImpact, projectedShift,
   hasAttended, attendanceEvent, attendanceFacts, paidTrainingMinutes, attendanceTitle, projectTrainingAttendance, roleOn,
-  allocationRole, assignedRole, learningActivities, floorCoverExclusion, actualGridDay, absenceDuties, weekAssignments, weeklyDirectory,
+  allocationRole, assignedRole, learningActivities, floorCoverExclusion, actualGridDay, absenceDuties, weeklyDirectory,
   timingUnresolved,
   dayAssignments,
   issueConflicts,
   payrollPeriods,
   payrollIssues,
   periodReport, plannerWeekHours, trainingToReconcile, trainingRemovalCredit,
-  clipIntervals, coverRanges, dutyPlacement, workInCell, dutyTime, absentRanges,
-  trainingRelease,
+  clipIntervals, coverRanges, briefDutyTime, cardDates, elapsedLabel, cardTime, dutyTime, absentRanges,
+  shiftTrainingCover,
   overlaps,
   projectActualAttendance, attendanceLock,
   workedEntries,
@@ -290,7 +290,7 @@ function render(keep = false) {
   weekTraining = floorTraining(data);
   const g = gaps(),
     sessions = trainingSessionRows("week").filter(row => !row.session.individual),
-    sh = weekAssignments(data,week);
+    sh = data.shifts.filter(s=>weekOfDay(s.day)===week);
   const period = lockedPeriod(data.ledger,week*7);
   main.innerHTML =
     '<div class="intro"><div><div class="headingline"><h1>Weekly rota</h1><span class="pill draft">' + (period ? "Payroll locked" : "Working rota") + '</span></div><p class="sub">Mary House, Hastings <span aria-hidden="true">·</span> ' +
@@ -398,80 +398,55 @@ function render(keep = false) {
   }
 }
 let weekTraining = [];
-function absenceChip(shift,record,span) {
-  return '<button class="chip leave-chip" data-edit="'+esc(shift.id)+'" data-dutyday="'+dayOfMinute(span[0])+'"><span class="shiftline">'+
-    esc(record.absence?.category ?? record.category)+'</span><span class="time">'+dutyTime(span)+'</span></button>';
-}
-function shiftChip(a, gaps, civilDay, outcome, placement) {
-  const [st, ic] = styleOf(a.kind),
-    p = getPerson(a.person);
-  placement ??= dutyPlacement(a,outcome);
-  const {whole:bookedOff,separate:absence,splitDays:dutyDays,day:workDay,work}=placement;
-  if (bookedOff && civilDay!=null) {
-    const dayStart=civilDay*1440, dayEnd=dayStart+1440;
-    const pieces=clipIntervals(bookedOff,[dayStart,dayEnd]);
-    if (pieces.length) return pieces.map(piece=>absenceChip(a,outcome,piece)).join("");
-    // Day view can still open the original plan when the duty moved elsewhere.
-    return '<button class="chip" data-edit="'+esc(a.id)+'"><span class="shiftline">Planned '+esc(a.kind)+'</span>'+
-      '<span class="time">Duty on '+esc(short(dayOfMinute(bookedOff[0][0])))+'</span></button>';
+function alongsideCredits() {
+  const credits=[];
+  for (const booking of data.ledger.bookings || []) {
+    for (const row of booking.rows) {
+      if (!row.creditShift) continue;
+      const shift=bookingRowShift(data,booking.person,row);
+      if (shift) credits.push({shift,row,booking,
+        label:"Annual leave alongside work · "+short(row.day)+" · "+hours(quarter(row.leave))+" h"});
+    }
   }
-  if (absence && !dutyDays && civilDay===dayOfMinute(absence[0])) return absenceChip(a,outcome,absence);
-  const category = outcome?.absence?.category ?? outcome?.category;
-  const leaveStyle = leaveStyles[category];
-  const away = leaveStyle && !timingUnresolved(a,outcome) && !work.length;
-  const booked = away && bookingFor(data,a.id);
-  const original=workInCell(work,dutyDays,civilDay);
-  const showCivilDuty=civilDay!=null && (dutyDays || (absence && civilDay===workDay));
-  const exclusion=floorCoverExclusion(data,a,outcome,p);
-  const available = trainingRelease(original, weekTraining, a.person);
-  const learning =
-    !exclusion && JSON.stringify(available) !== JSON.stringify(original)
-      ? '<span class="segment">Training · available for cover ' +
-        (available.length
-          ? available.map(([s, e]) => clock(s) + "–" + clock(e)).join(" / ")
-          : "unavailable") +
-        "</span>"
-      : "";
-
-  const flags = gaps.map(g=>gapLabel(g)+" · "+gapTime(g));
-  return (
-    '<button class="chip ' +
-    (away ? "leave-chip "+leaveStyle[0] : st) +
-    " " +
-    (flags.length ? "problem " : "") +
-    (draft?.id === a.id ? "sel" : "") +
-    '" data-edit="' +
-    a.id + (civilDay==null ? "" : '" data-dutyday="'+civilDay) +
-    '" aria-label="' +
-    esc(
-      [
-        p.name,
-        short(showCivilDuty ? civilDay : a.day),
-        a.kind,
-        (showCivilDuty ? original.map(dutyTime) : a.parts.map(t=>t.map(clock).join(" to "))).join(", "),
-        showCivilDuty ? "" : outcomeLines(a, outcome).replace(/<[^>]+>/g, " "),
-        ...flags,
-      ]
-        .filter(Boolean)
-        .join(", "),
-    ) +
-    '"><span class="shiftline">' +
-    I(away ? leaveStyle[1] : ic) +
-    esc(away ? category : a.kind) +
-    '</span><span class="time">' +
-    (!showCivilDuty && workDay!==a.day ? "Planned "+short(a.day)+" · " : "") +
-    (away ? esc(a.kind)+" off · " : "") +
-    (showCivilDuty ? original.map(dutyTime) : a.parts.map(t=>t.map(clock).join("–"))).join(" / ") +
-    "</span>" +
-    flags.map(flag=>'<span class="flag">'+I("alert")+flag+"</span>").join("") +
-    (assignedRole(data, a) !== roleOn(data, p, week * 7)
-      ? "<small>" + esc(roleText(assignedRole(data, a))) + "</small>"
-      : "") +
-    (exclusion ? '<span class="flag">'+esc(exclusion)+"</span>" : "") +
-    learning +
-    (away ? (booked?.week != null ? '<span class="leave-detail">Whole week</span>' : "") : showCivilDuty ? "" : outcomeLines(a,outcome)) +
-    "</button>"
-  );
+  return credits;
+}
+function shiftChip(a, gaps, outcome, credits) {
+  const [style, icon]=styleOf(a.kind);
+  const category=outcome?.absence?.category ?? outcome?.category;
+  const work=coverRanges(a,outcome);
+  const away=leaveStyles[category] && !timingUnresolved(a,outcome) && !work.length;
+  const exclusion=floorCoverExclusion(data,a,outcome);
+  const {available,blocked}=shiftTrainingCover(work,weekTraining,a.person);
+  const plan=ranges(a), absent=absentRanges(a,outcome);
+  const detail=outcomeLines(a,outcome);
+  const unresolved=timingUnresolved(a,outcome);
+  const adjusted=outcome && !unresolved && !away && !absent.length && detail;
+  const warnings=gaps.map(g=>gapLabel(g)+" · "+(g.band==="Daily" ? short(g.day)+" · Daily cover" :
+    g.band+" · "+cardTime([[g.day*1440+g.start,g.day*1440+g.end]],a.day)));
+  const role=assignedRole(data,a);
+  const title=away ? category : a.kind;
+  const headline=briefDutyTime(adjusted && work.length ? work : plan,a.day);
+  const flags=[exclusion,unresolved && "Times need review",warnings.length && "Cover gap"].filter(Boolean);
+  const summary=absent.length && !unresolved ? (away ? a.kind : category==="Sick leave" ? "Sick" : category)+" · "+elapsedLabel(intervalMinutes(absent))+" · "+cardDates(absent) :
+    blocked.length && !exclusion ? "Training · "+cardDates(blocked) :
+    credits.length ? "Leave credit · "+short(credits[0].row.day) :
+    adjusted ? (work.length ? "Recorded hours" : "No work recorded") : "Shift details";
+  const info=detail+credits.map(c=>'<span>'+esc(c.label)+'</span>').join("")+
+    (away && bookingFor(data,a.id)?.week!=null ? '<span>Whole week</span>' : "")+
+    (!exclusion && blocked.length ? '<span>Training affects cover '+cardTime(blocked,a.day)+'</span><span>Available for cover '+(cardTime(available,a.day) || "none")+'</span>' : "")+
+    warnings.map(w=>'<span class="flag">'+w+'</span>').join("");
+  const classes=(away ? "leave-chip "+leaveStyles[category][0] : style)+(warnings.length ? " problem" : "");
+  const face='<span class="shiftline">'+I(away ? leaveStyles[category][1] : icon)+esc(title)+'</span>'+
+    '<span class="time">'+esc(headline)+'</span>'+
+    (role!==roleOn(data,getPerson(a.person),week*7) ? '<small>'+esc(roleText(role))+'</small>' : "")+
+    flags.map(f=>'<span class="card-alert">'+I("alert")+esc(f)+'</span>').join("");
+  const edit='<button type="button" data-edit="'+esc(a.id)+'" aria-label="'+
+    esc(["Shift details",getPerson(a.person).name,short(a.day),title,headline,...flags].join(", "))+'"';
+  const selected=draft?.id===a.id ? " sel" : "";
+  if (!info) return edit+' class="chip '+classes+selected+'">'+face+'</button>';
+  return '<div class="chip shift-card '+classes+'">'+edit+' class="card-edit'+selected+'">'+face+'</button>'+
+    '<details class="card-details"><summary>'+esc(summary)+'</summary><div class="card-breakdown">'+
+    '<span>Planned '+cardTime(plan,a.day)+'</span>'+info+'</div></details></div>';
 }
 function sessChip(s) {
   const review=s.status==="Attended" && data.ledger.attendance[s.id+"-"+s.people[0]]?.review;
@@ -519,20 +494,15 @@ function content() {
   const gridDay=gap=>gapShiftDay(gap)<first ? gap.day : gapShiftDay(gap);
   const g = gaps().filter(x => gridDay(x)>=first && gridDay(x)<week*7+7),
     days = Array.from({ length: 7 }, (_, i) => week * 7 + i),
-    sh = weekAssignments(data,week),
+    sh = data.shifts.filter(s=>weekOfDay(s.day)===week),
     sess = learningActivities(data).filter(s=>weekOfDay(s.day)===week);
   const weekAttendance = new Map(data.ledger.actuals.map(r=>[r.id,r]));
-  const placements=new Map(sh.map(s=>[s.id,dutyPlacement(s,weekAttendance.get(s.id))]));
-  const shiftCells=new Map(sh.map(shift=>{
-    const {whole,splitDays,day}=placements.get(shift.id);
-    const dates=whole ? [] : splitDays ?? [day];
-    return [shift.id,new Map(dates.map(day=>[day,[]]))];
-  }));
+  const cardGaps=new Map(sh.map(s=>[s.id,[]]));
   // A gap without a visible duty on its grid date needs its own Open cover entry.
   const open=g.filter(gap=>{
     let linked=false;
     for (const id of affected(data,gap,coverDetails)) {
-      const flags=shiftCells.get(id)?.get(gridDay(gap));
+      const flags=cardGaps.get(id);
       if (flags) {
         flags.push(gap);
         linked=true;
@@ -572,6 +542,9 @@ function content() {
   let matched = 0;
   const weeklyHours = plannerWeekHours(data,week);
   const directory=weeklyDirectory(data,week,sess);
+  const alongside=alongsideCredits();
+  const linkedRows=new Set(alongside.map(c=>c.row));
+  const shiftsById=new Map(data.shifts.map(s=>[s.id,s]));
   const shiftRoles=new Map(sh.map(s=>[s.id,assignedRole(data,s)]));
   roleList(data).forEach(({ id: r, name }, ri) => {
     if (role && role!==r) return;
@@ -634,27 +607,24 @@ function content() {
       for (const [i, d] of days.entries()) {
         const profileRole=(p.dayRoles?.[i] ?? p.role)===r;
         const entries = personShifts
-          .filter(a=>shiftCells.get(a.id).has(d))
-          .map(a=>shiftChip(a,shiftCells.get(a.id).get(d),d,weekAttendance.get(a.id),placements.get(a.id)))
+          .filter(a=>a.day===d)
+          .map(a=>shiftChip(a,cardGaps.get(a.id),weekAttendance.get(a.id),alongside.filter(c=>c.shift.id===a.id)))
           .concat(
             sess
               .filter((s) => profileRole && s.day === d && s.people.includes(p.id))
               .map(sessChip),
           );
-        for (const shift of personShifts) {
-          const record=weekAttendance.get(shift.id);
-          for (const span of placements.get(shift.id).absences)
-            if (dayOfMinute(span[0])===d) entries.push(absenceChip(shift,record,span));
-        }
         for (const b of data.ledger.bookings || [])
-          for (const r of b.rows)
-            if (profileRole && b.person === p.id && r.day === d && !r.shift &&
-                !(r.weekMarker && b.rows.some(x=>x.day===d && x.shift))) {
+          for (const row of b.rows) {
+            if (b.person!==p.id || row.shift || linkedRows.has(row)) continue;
+            if (profileRole && row.day===d &&
+                !(row.weekMarker && b.rows.some(x=>shiftsById.get(x.shift)?.day===d))) {
               const [style,icon] = styleOf(b.category);
               entries.unshift('<button class="chip leave-chip '+style+'" data-booking="'+esc(b.id)+'"><span class="shiftline">'+
-                I(icon)+esc(b.category)+'</span><span class="time">'+(r.weekMarker ? "Whole week" : hours(quarter(r.leave))+" h")+
+                I(icon)+esc(b.category)+'</span><span class="time">'+(row.weekMarker ? "Whole week" : hours(quarter(row.leave))+" h")+
                 '</span></button>');
             }
+          }
         out +=
           '<td class="' +
           (i > 4 ? "weekend" : "") +
@@ -1040,6 +1010,7 @@ function editorForm(focus = true) {
             workedEntries(data).get(a.id),
           ) +
           '<div class="actions">' +
+          alongsideCredits().filter(c=>c.shift.id===a.id).map(c=>command(c.label,"booking",c.booking.id)).join("")+
           (bookingFor(data, a.id)?.category === "Sick leave"
             ? command("Amend sickness", "booking", bookingFor(data,a.id).id)
             : bookingFor(data,a.id) ? command("Manage leave","booking",bookingFor(data,a.id).id)
@@ -1450,7 +1421,7 @@ function dayPanel(d) {
       " scheduled shifts</h3>" +
       sh
         .map(
-          ({ shift: a, available, work, carryIn, exclusion }) =>
+          ({ shift: a, available, work, plan, carryIn, exclusion, absence }) =>
             '<div class="dayline"><span>' +
             esc(getPerson(a.person).name+" ("+roleText(assignedRole(data,a))+")") +
             " · " +
@@ -1462,10 +1433,13 @@ function dayPanel(d) {
               : work.length ? "No confirmed interval of floor cover · Duty "+work.map(([s,e])=>clock(s)+"–"+clock(e)).join(" / ")+" affected by training"
                 : "No confirmed interval") +
             "</span>" +
-            shiftChip(
-              a,
-              g.filter((x) => affected(data, x,coverDetails).includes(a.id)), d, data.ledger.actuals.find(record=>record.id===a.id),
-            ) +
+            '<button class="chip" data-edit="'+esc(a.id)+'" data-dutyday="'+d+'">'+esc(a.kind)+
+            (a.day!==d ? " from "+short(a.day) : "")+
+            (plan.length ? '<span class="time">Planned '+cardTime(clipIntervals(plan,[d*1440,(d+1)*1440]),d)+'</span>' : "")+
+            (absence.length ? '<span class="segment away">Unavailable '+cardTime(absence,d)+'</span>' : "")+
+            g.filter(gap=>affected(data,gap,coverDetails).includes(a.id))
+              .map(gap=>'<span class="flag">'+gapLabel(gap)+' · '+gapTime(gap)+'</span>').join('')+
+            '</button>' +
             "</div>",
         )
         .join(""),
@@ -3139,19 +3113,9 @@ function outcomeLines(a, record) {
   else if (timingUnresolved(a, record))
     return '<span class="segment away">Attendance times unresolved · no confirmed cover</span>';
   else if (record.assumed) return "";
-  else if (record.intervals) {
-    const dated=record.intervals.some(([lo])=>dayOfMinute(lo)!==a.day);
-    return record.intervals
-      .map(
-        ([s, e]) =>
-          '<span class="segment at-work">Worked ' +
-          (dated ? short(dayOfMinute(s))+" " : "") +
-          clock(s) +
-          "–" +
-          clock(e) +
-          "</span>",
-      )
-      .join("");
+  else if (record.intervals && !record.wholeShiftAbsent && !leaveTypes.includes(record.category)) {
+    if (record.intervals.length) return '<span class="segment at-work">Worked '+cardTime(record.intervals,a.day)+'</span>';
+    return '<span class="segment away">No hours worked</span>';
   } else if (record.category === "Care worked" && record.minutes === 0)
     return '<span class="segment away">No hours worked</span>';
   else if (record.wholeShiftAbsent || leaveTypes.includes(record.category))
@@ -3174,10 +3138,7 @@ function outcomeLines(a, record) {
               ? "Worked"
               : "No work recorded") +
         " " +
-        clock(part.s) +
-        "–" +
-        clock(part.e) +
-        (dayOfMinute(part.s)!==a.day ? " · "+short(dayOfMinute(part.s)) : "") +
+        cardTime([[part.s,part.e]],a.day,part.absent) +
         "</span>",
     )
     .join("");

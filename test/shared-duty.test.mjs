@@ -55,7 +55,8 @@ test("linked annual leave uses the same worked minutes and absence date across e
     assert(affectedDutyRanges(a,record).some(([s,e])=>s===away[0][0] && e===away[0][1]));
     decide("publish",{week:length,reason:"First issue"});
     const issue=publishedWeek(d,length);
-    assert.deepEqual(issue.groups.flatMap(g=>g.staff).find(p=>p.name==="Orla Fenwick").days[0],[{kind:"Unavailable",time:"02:00–04:00"}]);
+    assert.deepEqual(issue.groups.flatMap(g=>g.staff).find(p=>p.name==="Orla Fenwick").days[0],[]);
+    assert.deepEqual(dayAssignments(d,mon)[0].absence,away);
     decide("close",{start:0,weeks:length});
     const old=structuredClone(d.ledger.closed);
     const pay=old.report.find(p=>p.id===a.person).total;

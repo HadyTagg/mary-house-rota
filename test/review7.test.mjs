@@ -28,20 +28,20 @@ function pay(d,week=0) {
   return handoverRow(payReport(d,1,undefined,week).find(p=>p.id===person).total);
 }
 
-test("MHR-053 each duty and bounded absence use their civil dates while earlier issues keep their old rendering",()=>{
+test("MHR-053 one rostered card lists each dated duty and bounded absence while earlier issues keep their old rendering",()=>{
   const d=rota(),s=allocate(d);
   decide(d,"booking",{person,category:"Sick leave",rows:[{shift:s.id,day:6,start:180,end:240}]});
   for (const w of [0,1]) issue(d,w);
-  assert.deepEqual(days(d,0)[6],[{kind:"Split",time:"20:30–23:30"}]);
-  assert.deepEqual(days(d,1)[0],[{kind:"Unavailable",time:"03:00–04:00"},{kind:"Split",time:"01:00–03:00 / 04:00–08:00"}]);
+  assert.deepEqual(days(d,0)[6],[{kind:"Split",time:"20:30–23:30 / Mon 7 Dec 01:00–03:00 / Mon 7 Dec 04:00–08:00 · Unavailable Mon 7 Dec 03:00–04:00 (1 h)"}]);
+  assert.deepEqual(days(d,1)[0],[]);
   assert.equal(pay(d)["Care hours"],540);
   const historical=structuredClone(d);
   for (const p of historical.ledger.publications) p.intervalsVersion=7;
   assert.deepEqual(days(historical,1)[0],[]);
   assert.equal(days(historical,0)[6][0].time,"20:30–23:30 / 01:00–03:00 / 04:00–08:00");
   const boundary=rota();allocate(boundary,6,[[1230,0],[60,480]]);issue(boundary,0);issue(boundary,1);
-  assert.equal(days(boundary,0)[6][0].time,"20:30–00:00");
-  assert.equal(days(boundary,1)[0][0].time,"01:00–08:00");
+  assert.equal(days(boundary,0)[6][0].time,"20:30–00:00 / Mon 7 Dec 01:00–08:00");
+  assert.deepEqual(days(boundary,1)[0],[]);
 });
 
 test("MHR-054 both overnight patterns enforce Night agreements on allocation, movement, copying and issuing",()=>{
@@ -91,7 +91,8 @@ test("MHR-057 selection follows an actual second duty two dates beyond the plann
   decide(d,"actual",{id:s.id,category:"Care worked",actualDay:6,parts,secondDayOffset:1,minutes:600,reason:"Moved both duties"});
   assert.deepEqual(weekAssignments(d,1).map(s=>s.id),[s.id]);
   assert.deepEqual(days(d,1)[0],[]);
-  issue(d,1);assert.equal(days(d,1)[0][0].time,"01:00–08:00");
+  issue(d,1);assert.deepEqual(days(d,1)[0],[]);
+  issue(d,0);assert.match(days(d,0)[5][0].time,/Mon 7 Dec 01:00–08:00/);
   assert.deepEqual([pay(d)["Care hours"],pay(d,1)["Care hours"]],[600,0]);
 });
 

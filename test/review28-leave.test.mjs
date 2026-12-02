@@ -30,16 +30,18 @@ test("MHR-152 dated unavailable time on a rostered Night matches explicitly conf
       assert.deepEqual(gridAbsenceRanges(shift,actual),absenceDay===monday ? [actual.absence.span] : []);
       decide(data,"publish",{week:4,reason:"Fictional review"});
       const markers=publishedCell(data,4,0);
-      if (absenceDay===monday) assert.equal(markers[0].kind,"Unavailable");
-      else assert.deepEqual(markers,[]);
+      assert.deepEqual(markers,[]);
+      decide(data,"publish",{week:3,reason:"Check rostered date"});
+      const card=publishedCell(data,3,6)[0];
+      assert.match(card.time,/Unavailable/);
       if (start===120) {
-        assert.equal(markers[0].time,"02:00–04:00");
+        assert.match(card.time,/Mon 28 Dec 02:00–04:00 \(2 h\)/);
         assert.equal(payReport(data,4)[0].total["Care worked"],570);
         assert.equal(payReport(data,4)[0].total["Compassionate leave"],120);
       }
       const old=structuredClone(data);
       old.ledger.publications[0].intervalsVersion=14;
-      assert.deepEqual(publishedCell(old,4,0),confirmed ? markers : []);
+      assert.deepEqual(publishedCell(old,4,0),confirmed && absenceDay===monday ? [{kind:"Unavailable",time:start===0 ? "00:00–00:01" : "02:00–04:00"}] : []);
       decide(data,"booking",{id:data.ledger.bookings[0].id,rows:[]});
       decide(data,"publish",{week:4,reason:"After cancellation"});
       assert.deepEqual(publishedCell(data,4,0),[]);
@@ -58,10 +60,10 @@ test("MHR-152 stored issues retain corrected whole-shift sickness under both ent
     decide(data,"publish",{week:4,reason:"Duty week"});
     const frozen=structuredClone(data);
     frozen.ledger.publications.forEach(issue=>{issue.intervalsVersion=14;});
-    for (const version of [data,frozen]) {
-      assert.deepEqual(publishedCell(version,3,6),[]);
-      assert.deepEqual(publishedCell(version,4,0),[{kind:"Unavailable",time:"11:00–15:00"}]);
-      assert.equal(payReport(version,4)[0].total["Sick leave"],690);
-    }
+    assert.deepEqual(publishedCell(data,3,6),[{kind:"Unavailable",time:"Mon 28 Dec 11:00–15:00 (4 h)"}]);
+    assert.deepEqual(publishedCell(data,4,0),[]);
+    assert.deepEqual(publishedCell(frozen,3,6),[]);
+    assert.deepEqual(publishedCell(frozen,4,0),[{kind:"Unavailable",time:"11:00–15:00"}]);
+    assert.equal(payReport(data,4)[0].total["Sick leave"],690);
   }
 });

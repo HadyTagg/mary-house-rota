@@ -61,15 +61,22 @@ def run(page, view, other, other_view, reader, staff, navigate, request, decisio
             def slot(surface):
                 return surface.locator(".personrow").filter(has_text=names[pid]).locator("td").nth(day)
             expect(slot(staff)).to_be_visible()
+            if week==3:
+                expect(slot(view).locator(".card-alert").filter(has_text="Cover gap")).to_be_visible()
+                expect(slot(view).locator("summary")).to_contain_text("5 h 30 min")
+                for surface in [view,staff]:
+                    card=slot(surface)
+                    expect(card.locator(".card-breakdown")).to_be_hidden()
+                    card.locator("summary").click()
+                    expect(card.locator(".card-breakdown")).to_be_visible()
             private[pid,week]=slot(view).inner_text()
             public[pid,week]=slot(staff).inner_text()
     print("staff:",public,"manager:",private,flush=True)
     for pid in people:
-        assert "Unavailable" in public[pid,3] and "20:30–02:00 next day" in public[pid,3]
-        assert "Compassionate" not in public[pid,3] and "Night" not in public[pid,3]
-        assert "02:00–08:00" in public[pid,4] and "Night" in public[pid,4]
-        assert "Compassionate leave" in private[pid,3] and "20:30–02:00 next day" in private[pid,3]
-        assert "02:00–08:00" in private[pid,4]
+        assert "Unavailable" in public[pid,3] and "Mon 28 Dec 00:00–02:00 (2 h)" in public[pid,3]
+        assert "Compassionate" not in public[pid,3] and "Mon 28 Dec 02:00–08:00" in public[pid,3]
+        assert "Compassionate leave" in private[pid,3] and "Mon 28 Dec 02:00–08:00" in private[pid,3]
+        assert public[pid,4].strip()==private[pid,4].strip()=="–"
     assert all(prev in request(page,"rota")["ledger"]["publications"] for prev in previous)
     gaps=[g for g in issue[4]["gaps"] if g["day"]==28 and g.get("shiftDay")==27]
     assert [(g["start"],g["end"],g["have"],g["need"]) for g in gaps]==[(0,120,0,2)],gaps
