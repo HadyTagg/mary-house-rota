@@ -203,23 +203,21 @@ async function planner() {
       '<div class="intro"><div><div class="headingline"><h1>Weekly rota</h1><span id="publicationBadge"></span></div>' +
       '<p class="sub">Mary House, Hastings</p>' + A.weekNavigation(current, title) +
       '</div></div><section class="board" id="plannerBoard"></section>';
+    function changeWeek(chosen) {
+      if (chosen !== week) {
+        week = chosen;
+        filter = "";
+        collapsed.clear();
+      }
+      planner().catch(fail);
+    }
     dollar("#jumpWeek").onchange = e => {
       const chosen = weekOfDay(dayFromDateInput(e.target.valueAsNumber));
       if (!validWeek(chosen)) { e.target.value = isoDay(week * 7); return; }
-      week = chosen;
-      collapsed.clear();
-      planner().catch(fail);
+      changeWeek(chosen);
     };
-    for (const [id, n] of [
-      ["prev", -1],
-      ["next", 1],
-    ])
-      dollar("#" + id).onclick = () => {
-        week += n;
-        filter = "";
-        collapsed.clear();
-        planner().catch(fail);
-      };
+    dollar("#prev").onclick = () => changeWeek(week - 1);
+    dollar("#next").onclick = () => changeWeek(week + 1);
   }
   listing = null;
   dollar("#newIssue")?.remove();
@@ -390,7 +388,7 @@ function accountForm(a) {
           '</strong>. It expires in 24 hours. They will choose their own password at sign-in.</p><p class="credential">' +
           safe(r.temporaryPassword) +
           '</p><button class="btn" id="done">Done</button></section>';
-        dollar("#done").onclick = () => A.go("/accounts");
+        dollar("#done").onclick = () => A.go("/accounts?week="+week);
       } else if (a?.username === me.username) A.go("/");
       else {
         A.sync();

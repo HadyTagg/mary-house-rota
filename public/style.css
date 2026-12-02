@@ -1392,9 +1392,18 @@ summary {
 .leave-breakdown > div { display: flex; gap: 6px; }
 .leave-breakdown dd { margin: 0; font-weight: var(--weight-semibold); }
 
-[data-netlocked] {
+body:has(> #connectionVeil) > :not(#connectionVeil) {
   display: none !important;
 }
+#connectionVeil {
+  width: min(26rem, calc(100% - 2rem));
+  padding: var(--panel-padding);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--ink);
+}
+#connectionVeil p { margin: 8px 0 16px; }
+#connectionVeil::backdrop { background: #f3f6f3; }
 @media print {
   @page {
     size: A3 landscape;

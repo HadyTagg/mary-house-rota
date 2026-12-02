@@ -59,6 +59,7 @@ import {currentWeek, isoDay, validWeek} from "./rota-time.js";
     }
     return data;
   };
+  let pausedFocus;
   const recheck = async () => {
     if (!identity || ended || checkRunning) return;
     checkRunning = true;
@@ -71,28 +72,24 @@ import {currentWeek, isoDay, validWeek} from "./rota-time.js";
       )
         expired();
       else if (document.querySelector("#connectionVeil")) {
-        document.querySelector("#connectionVeil").remove();
-        document.querySelectorAll("[data-netlocked]").forEach((el) => {
-          el.inert = false;
-          el.hidden = false;
-          el.removeAttribute("data-netlocked");
-        });
+        const veil = document.querySelector("#connectionVeil");
+        veil.close();
+        veil.remove();
+        if (pausedFocus?.isConnected) pausedFocus.focus({preventScroll:true});
+        pausedFocus = null;
       }
     } catch (err) {
       if (err.status === 401 || err.status === 403) expired();
       else if (!ended && !document.querySelector("#connectionVeil")) {
-        for (const el of document.body.children) {
-          if (el.tagName === "SCRIPT" || el.hidden) continue;
-          el.inert = true;
-          el.hidden = true;
-          el.setAttribute("data-netlocked", "");
-        }
-        const veil = document.createElement("section");
+        pausedFocus = document.activeElement;
+        const veil = document.createElement("dialog");
         veil.id = "connectionVeil";
-        veil.className = "pane";
+        veil.setAttribute("aria-labelledby", "connectionTitle");
         veil.innerHTML =
-          '<h2>Connection paused</h2><p>Your form will reopen once your account is verified.</p><button class="btn">Retry connection</button>';
+          '<h2 id="connectionTitle">Connection paused</h2><p>Your form will reopen once your account is verified.</p><button class="btn">Retry connection</button>';
+        veil.oncancel = event => event.preventDefault();
         document.body.append(veil);
+        veil.showModal();
         veil.querySelector("button").onclick = recheck;
       }
     } finally {

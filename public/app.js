@@ -928,15 +928,21 @@ document.addEventListener(
   "click",
   (e) => {
     const target = e.target.closest("button");
-    if (target?.dataset.access && target.dataset.access !== "logout" && dirty()) {
+    if (!target || target.closest("#connectionVeil, dialog.staff-picker")) return;
+    if (drawer.dataset.saving && (drawer.contains(target) || main.contains(target) ||
+        (target.dataset.access && target.dataset.access !== "logout"))) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      return;
+    }
+    if (target.dataset.access && target.dataset.access !== "logout" && dirty()) {
       if (!closePanel()) e.stopImmediatePropagation();
       return;
     }
     if (!formChanged) return;
     if (
-      !target ||
       target.matches(
-        '[data-action="commitDecision"],[data-action="close"],[data-access],#appendLeaveDay',
+        '[data-action="commitDecision"],[data-action="close"],[data-access],#appendLeaveDay,.booking-filter-toggle',
       )
     )
       return;
@@ -2685,7 +2691,9 @@ document.addEventListener("click", async (ev) => {
   }
   if (cmd === "commitDecision") {
     if (drawer.dataset.saving) return;
+    const formBody = drawer.querySelector(".drawer-main");
     drawer.dataset.saving="true";
+    formBody.inert = true;
     b.disabled = true;
     try {
       const input = retryDecision ?? {...pendingDecision(),rev:data.ledger.rev,operation:crypto.randomUUID()};
@@ -2759,7 +2767,10 @@ document.addEventListener("click", async (ev) => {
     } catch (e) {
       $("#decisionError").textContent = e.message;
       b.disabled = false;
-    } finally { delete drawer.dataset.saving; }
+    } finally {
+      formBody.inert = false;
+      delete drawer.dataset.saving;
+    }
   }
 });
 function followDepartureDate(shift,original,dateInput,timeInput) {
