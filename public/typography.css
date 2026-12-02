@@ -1,5 +1,15 @@
 /* Shared by the application, printable reports and standalone preview. */
 :root {
+  --ink: #1c3131;
+  --muted: #50645e;
+  --teal: #12665a;
+  --text-success: #285a40;
+  --text-warning: #754318;
+  --text-danger: #923534;
+  --text-training: #245f58;
+  --text-inverse: #fff;
+  --text-inverse-muted: #d7e9e3;
+  color: var(--ink);
   --font-ui: Inter, "Segoe UI", Arial, sans-serif;
   --font-mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
   --text-caption: 0.75rem;
@@ -21,7 +31,8 @@
   line-height: var(--leading-body);
 }
 body { font-size: var(--text-body); }
-button, input, select, textarea { font: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
+input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 h1, h2, h3, h4 {
   font-weight: var(--weight-bold);
   line-height: var(--leading-heading);

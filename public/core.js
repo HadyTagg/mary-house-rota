@@ -77,7 +77,7 @@ export function payrollLocked(ledger, day) {
 export function requireOpenPeriod(period) {
   if (period?.missingReport) throw Error("Payroll is locked. Restore the missing signed handover before editing these dates.");
   if (period) throw Error("Payroll is locked for "+dateLabel((period.start ?? 0)*7)+" – "+
-    dateLabel(period.weeks*7-1)+". Unlock this signed period in Payroll handover first.");
+    dateLabel(period.weeks*7-1)+". Unlock this signed period in Payroll first.");
 }
 export function requireOpenDates(ledger, first, last = first) {
   requireOpenPeriod(lockedPeriod(ledger,first,last));

@@ -1,4 +1,5 @@
 """Manager and staff acceptance for MHR-060–065 with PostgreSQL and rendered handovers."""
+from tab_controls import tab_control
 from datetime import date,timedelta
 from playwright.sync_api import expect
 from review3 import audit_csv
@@ -43,7 +44,7 @@ def run(page,staff,base,manager,api,state,decision,allocation,payroll,report,pub
         decision("actual",id=s["id"],category="Care worked",minutes=end-start,start=start,end=end,reason="Fictional confirmation")
     def pay(person,figures,signed=False):
         manager();payroll(person)
-        if signed:page.locator("#handoverChoice").select_option("4/1")
+        if signed:tab_control(page, "handoverChoice").select_option("4/1")
         report(figures)
         assert [float(r.locator("td").nth(1).inner_text()) for r in page.locator(".payScroll tbody tr").all()]==[figures[1],0,0,0]
     decision("payrollWindow",start=0,length=4)

@@ -1,4 +1,5 @@
 """Corrected Split departure against a signed neighbouring handover."""
+from tab_controls import tab_control
 import json
 import sys
 from pathlib import Path
@@ -35,7 +36,7 @@ def checks(page, view, signer, other, reader, staff, navigate, request, decision
 
     def pdf(version, week, care, sick):
         pay(pid)
-        view.locator("#handoverChoice").select_option(version)
+        tab_control(view, "handoverChoice").select_option(version)
         prepare_print(view)
         act(view, "printPay")
         assert_pdf_week(printed(page, view), week, {1:care+sick, 4:care, 9:sick})
@@ -104,7 +105,7 @@ def checks(page, view, signer, other, reader, staff, navigate, request, decision
     commit(view)
 
     pay(pid,signer,other)
-    other.locator("#handoverChoice").select_option("13/1")
+    tab_control(other, "handoverChoice").select_option("13/1")
     act(other, "unlockPay")
     other.locator("#unlockReason").fill("Authorised fictional correction")
     commit(other)

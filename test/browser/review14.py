@@ -1,4 +1,5 @@
 """Weekly leave, handover teams, interrupted Night headcounts and credit-only audit links."""
+from tab_controls import tab_control
 import csv
 import json
 from datetime import date,timedelta
@@ -40,7 +41,7 @@ def run(page,staff,base,manager,api,state,decision,allocation,payroll,report,pub
         manager(week);publish();return state()["ledger"]["publications"][-1]
     def handover(pid,week,values,version=None):
         manager();payroll(pid)
-        if version:page.locator("#handoverChoice").select_option(version)
+        if version:tab_control(page, "handoverChoice").select_option(version)
         check_report(page,values,week)
     def edit_booking(pid,action):
         b=booking(pid);manager(b["week"]);tab(page,"leave")

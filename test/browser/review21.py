@@ -1,4 +1,5 @@
 """Dated Split agreements and optional Night limits on PostgreSQL and the phone preview."""
+from tab_controls import tab_control
 import sys
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
@@ -81,7 +82,7 @@ def workflows(page, view, signer, other, reader, staff, navigate, request, decis
         tab(view, "payroll")
         view.locator("#payPerson").select_option(pid)
         if signed:
-            view.locator("#handoverChoice").select_option("4/1")
+            tab_control(view, "handoverChoice").select_option("4/1")
             expect(view.locator(".period-dates")).to_contain_text("Signed v1")
         prepare_print(view)
         act(view, "printPay")

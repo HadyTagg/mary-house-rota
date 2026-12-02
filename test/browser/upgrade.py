@@ -1,4 +1,5 @@
 """Prepare an authentic older database and print both versions in the upgraded application."""
+from tab_controls import tab_control
 import subprocess
 import tempfile
 from pathlib import Path
@@ -39,15 +40,14 @@ def run(browser,base,password,login,tab,act,commit,check_report):
     tab(page,"payroll");page.locator("#payPerson").select_option("MH001")
     new={1:5,4:2,6:2}
     check_report(page,new)
-    select=page.locator("#handoverChoice")
-    select.select_option("8/1");expect(page.locator(".period-dates")).to_contain_text("Signed v1")
+    tab_control(page, "handoverChoice").select_option("8/1");expect(page.locator(".period-dates")).to_contain_text("Signed v1")
     old={i:float(value) for i,value in enumerate(page.locator(".payScroll tbody tr").first.locator("td").all_text_contents())}
     check_report(page,old);assert old[1]!=5
     act(page,"unlockPay");page.locator("#unlockReason").fill("Fictional upgrade reconciliation");commit(page)
     check_report(page,new);act(page,"closePay");commit(page)
     expect(page.locator(".period-dates")).to_contain_text("Signed v2");check_report(page,new)
     page.reload();tab(page,"payroll");page.locator("#payPerson").select_option("MH001")
-    select.select_option("8/1");check_report(page,old)
-    select.select_option("8/2");check_report(page,new)
+    tab_control(page, "handoverChoice").select_option("8/1");check_report(page,old)
+    tab_control(page, "handoverChoice").select_option("8/2");check_report(page,new)
     page.close()
     print("PASS MHR-017 original PostgreSQL upgrade, open handover, unlock, sign and print both versions after reload",flush=True)

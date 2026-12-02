@@ -1,4 +1,5 @@
 """Live staffing warnings, training during leave and the originating payroll lock."""
+from tab_controls import tab_control
 import json
 from playwright.sync_api import expect
 from findings import act,tab,commit,check_report
@@ -39,7 +40,7 @@ def workflows(page,v,signer,b,reader,staff,navigate,request,decision):
         return staff.locator(".personrow").filter(has_text=names[pid]).locator("td").nth(day%7)
     def payroll(pid,version=None):
         manager();tab(v,"payroll")
-        if version:v.locator("#handoverChoice").select_option(version)
+        if version:tab_control(v, "handoverChoice").select_option(version)
         v.locator("#payPerson").select_option(pid)
     def report(pid,values,week=1,version=None):
         payroll(pid,version)

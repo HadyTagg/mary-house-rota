@@ -1,4 +1,5 @@
 """Date edits, period ownership and five-minute absences on disposable rota records."""
+from tab_controls import tab_control
 import json
 import sys
 from pathlib import Path
@@ -25,7 +26,7 @@ def workflows(page,v,second,other,reader,staff,navigate,request,decision):
         tab(v,"payroll")
         v.locator("#payPerson").select_option(pid)
         if version:
-            v.locator("#handoverChoice").select_option(version)
+            tab_control(v, "handoverChoice").select_option(version)
     def pdf(pid,week,cols,version=None):
         pay(pid,version)
         prepare_print(v)
@@ -297,7 +298,7 @@ def workflows(page,v,second,other,reader,staff,navigate,request,decision):
             adjust(s,category)
             manager(1)
             tab(v,"leave")
-            v.locator("#leaveStaff").select_option(pid)
+            tab_control(v, "leaveStaff").select_option(pid)
             items=v.locator(".listitem").filter(has_text=names[pid])
             print(category,"leave rows:",items.count(),flush=True)
             expect(items).to_contain_text(category)
@@ -311,7 +312,7 @@ def workflows(page,v,second,other,reader,staff,navigate,request,decision):
         for pid,count,hours in [(a,2,"0 h"),(c,1,"0.25 h")]:
             manager(1)
             tab(v,"leave")
-            v.locator("#leaveStaff").select_option(pid)
+            tab_control(v, "leaveStaff").select_option(pid)
             expect(v.locator(".listitem").filter(has_text=names[pid])).to_have_count(count)
             expect(v.locator(".leave-total strong")).to_have_text(hours)
         issue(1)
@@ -322,7 +323,7 @@ def workflows(page,v,second,other,reader,staff,navigate,request,decision):
             pdf(pid,1,{1:0,4:0,col:0},"4/1")
             manager(1)
             tab(v,"leave")
-            v.locator("#leaveStaff").select_option(pid)
+            tab_control(v, "leaveStaff").select_option(pid)
             expect(v.locator(".listitem").filter(has_text=names[pid]).first).to_contain_text("Signed off")
         pdf(c,1,{1:0.25,4:0,8:0.25},"4/1")
         assert old in state()["ledger"]["publications"]

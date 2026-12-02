@@ -1,4 +1,5 @@
 """Check retained training, exact attendance and paid hours on both delivered interfaces."""
+from tab_controls import tab_control
 import os
 import subprocess
 import sys
@@ -63,7 +64,7 @@ def journey(database, case, before):
             tab(v, "payroll")
             v.locator("#payPerson").select_option(person)
             if version:
-                v.locator("#handoverChoice").select_option(version)
+                tab_control(v, "handoverChoice").select_option(version)
 
         def pdf(person, care, training_hours, version=None):
             pay(person, version)

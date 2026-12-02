@@ -1,4 +1,5 @@
 """Rejected contract and agreement dates in manager audit searches and downloads."""
+from tab_controls import tab_control
 import json
 import sys
 from pathlib import Path
@@ -60,7 +61,7 @@ def workflow(page,v,signer,sv,reader,staff,navigate,request,decision):
     navigate(page,"/manager?week=1")
     tab(v,"payroll")
     v.locator("#payPerson").select_option(person)
-    v.locator("#handoverChoice").select_option("4/1")
+    tab_control(v, "handoverChoice").select_option("4/1")
     prepare_print(v)
     act(v,"printPay")
     assert_pdf_week(printed(page,v),1,{0:30,4:3.75})

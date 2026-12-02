@@ -55,6 +55,8 @@ const icons = {
   right: "m9 5 7 7-7 7",
   left: "m15 5-7 7 7 7",
   down: "m5 9 7 7 7-7",
+  pencil: "m14 5 5 5 M4 20l4-1 13-13-4-4L4 15z",
+  lock: "M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3 M12 14v3",
   search: "M20 20l-5-5 M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0",
   filter: "M3 6h18 M6 12h12 M9 18h6",
   early: "M3 17h18 M2 20h20 M7 16a5 5 0 0 1 10 0 M12 3v4 M4 9l3 2 M20 9l-3 2",
@@ -268,7 +270,9 @@ function recordTab(signature,...args) {
 function auditView(view,person,first=week*7,last=first+6,record){
   return api("view",{view,person,first,last,record});
 }
-const staffQueries = {staff: "", payroll: "", training: "", leave: ""};
+let staffSearch = "";
+const bookingSearch = {training: "", leave: ""};
+let expandedBookingFilters = "";
 function staffSearchBox(value) {
   return '<label class="searchbox">' + I("search") +
     '<input type="search" aria-label="Find staff by name or ID" id="search" placeholder="Find staff" value="' +
@@ -313,8 +317,12 @@ function render(keep = false) {
     sessions = trainingSessionRows("week").filter(row => !row.session.individual),
     sh = data.shifts.filter(s=>weekOfDay(s.day)===week);
   const period = lockedPeriod(data.ledger,week*7);
+  const weekStatus = period
+    ? '<span class="rota-status locked">' + I("lock") + 'Payroll locked</span>'
+    : '<span class="rota-status">' + I("pencil") + 'Working rota</span>';
   main.innerHTML =
-    '<div class="intro"><div><div class="headingline"><h1>Weekly rota</h1><span class="pill draft">' + (period ? "Payroll locked" : "Working rota") + '</span></div><p class="sub">Mary House, Hastings</p>' +
+    '<div class="intro"><div><div class="headingline"><h1>Weekly rota</h1></div>' +
+    '<div class="sub rota-meta"><span>Mary House, Hastings</span>' + weekStatus + '</div>' +
     window.MaryAccess.weekNavigation(week, weekTitle()) + "</div>" +
     '<div class="actions">' + (tab === "rota" && !period ? button("Copy week","copyWeek")+button("Publish week","publish") + button("Add shift", "add", "btn primary", "plus") : "") + "</div>" +
     "</div>" +
@@ -357,7 +365,7 @@ function render(keep = false) {
       ["leave", "Leave", "cal"],
       ["training", "Training", "book"],
       ["staff", "Staff", "home"],
-      ["payroll", "Payroll handover", "clock"],
+      ["payroll", "Payroll", "clock"],
     ]
       .map(
         ([id, name, ic]) =>
@@ -377,9 +385,9 @@ function render(keep = false) {
       )
       .join("") +
     '</div></div>' +
-    ((tab === "rota" || Object.hasOwn(staffQueries, tab))
-      ? '<div class="toolbar"><div class="filters">' + staffSearchBox(tab === "rota" ? query : staffQueries[tab]) +
-        (tab === "rota" ? '<label class="ctrl">' +
+    (tab === "rota"
+      ? '<div class="toolbar"><div class="filters">' + staffSearchBox(query) +
+        '<label class="ctrl">' +
         I("filter") +
         '<select aria-label="Role filter" id="role"><option value="">All roles</option>' +
         roleList(data)
@@ -395,7 +403,7 @@ function render(keep = false) {
               "</option>",
           )
           .join("") +
-        "</select></label>" : "") + "</div></div>"
+        "</select></label></div></div>"
       : "") +
     '<div id="content"></div></section>';
   content();
@@ -780,16 +788,57 @@ function lockBanner(period) {
     '</span>'+(period.missingReport ? "Restore the missing signed handover to manage this period." : button("View signed handover","lockedPay"+period.weeks))+'</div>';
 }
 function bookingStaffFilter(prefix, selected) {
-  const search = staffQueries[prefix].trim();
+  const search = bookingSearch[prefix];
   const people = search ? data.people.filter(p => matchesStaff(p, search)) : data.people;
   const ids = selected ? new Set([selected]) : search ? new Set(people.map(p => p.id)) : null;
-  return {people, ids, allLabel: search ? "All matching staff" : "All staff"};
+  return {people, ids};
 }
-function managementHeader(title, label, action, prefix, scope, person, filter) {
-  return '<div class="pane">' + sectionHeader(title, scope==="week" && payrollLocked(data.ledger,week*7) ? "" : button(label,action,"btn primary","plus")) + '<div class="leave-tools">' +
-    select("Show",prefix+"Scope",[["week","Selected week"],["period","Current payroll period"],["all","All dates"]],scope) +
-    staffSelect(prefix+"Staff",[["",filter.allLabel],...filter.people.map(p=>[p.id,p.name])],person) + '</div>';
+const bookingScopes = [["week","Selected week"],["period","Current payroll period"],["all","All dates"]];
+function managementHeader(title, label, action, prefix, scope, person) {
+  const search = bookingSearch[prefix];
+  const showMatches = search ? 'Matching “' + search + '”' : "";
+  const options = [["","All staff"], ...data.people.map(p=>[p.id,p.name])];
+  if (search) options.unshift(["@matches",showMatches]);
+  const staff = staffSelect(prefix+"Staff", options, person || (search ? "@matches" : ""), {matchQuery: search});
+  const selection = getPerson(person)?.name || showMatches || "All staff";
+  const summary = selection + " · " + bookingScopes.find(([id])=>id===scope)[1];
+  return '<div class="pane"><header class="compact-head booking-head"><h3>' + title + '</h3>' +
+    '<button class="btn booking-filter-toggle" aria-controls="bookingFilters" aria-label="Filters, ' + esc(summary) + '" aria-expanded="' +
+    (expandedBookingFilters === prefix) + '">' + I("filter") + esc(summary) + '</button>' +
+    '<div class="head-fields booking-filters" id="bookingFilters">' + staff +
+    select("Show",prefix+"Scope",bookingScopes,scope) + '</div>' +
+    (scope==="week" && payrollLocked(data.ledger,week*7) ? "" : button(label,action,"btn primary head-action","plus")) +
+    '</header>';
 }
+document.addEventListener("click", event => {
+  const toggle = event.target.closest(".booking-filter-toggle");
+  if (toggle) {
+    const open = toggle.getAttribute("aria-expanded") !== "true";
+    expandedBookingFilters = open ? tab : "";
+    toggle.setAttribute("aria-expanded", String(open));
+  }
+  document.querySelectorAll(".head-menu[open]").forEach(menu=>{
+    if (!menu.contains(event.target)) menu.open = false;
+  });
+});
+document.addEventListener("focusout", event => {
+  const menu = event.target.closest(".head-menu[open]");
+  if (menu && event.relatedTarget && !menu.contains(event.relatedTarget)) menu.open = false;
+});
+document.addEventListener("keydown", event => {
+  const menu = event.target.closest(".head-menu[open]");
+  if (menu && event.key === "Escape") {
+    menu.open = false;
+    menu.querySelector("summary").focus();
+  }
+});
+document.addEventListener("staffmatches", event => {
+  if (event.target.id !== tab+"Staff" || !Object.hasOwn(bookingSearch,tab)) return;
+  bookingSearch[tab] = event.detail;
+  if (tab === "leave") leaveStaff = ""; else trainingPerson = "";
+  content();
+  $("#"+tab+"Staff").focus();
+});
 function trainingSessionRows(scope, filter = {people:data.people, ids:null}) {
   const sessions = [];
   for (const session of data.sessions) {
@@ -819,7 +868,7 @@ function trainingSessionRows(scope, filter = {people:data.people, ids:null}) {
 function training() {
   const filter = bookingStaffFilter("training", trainingPerson);
   const sessions = trainingSessionRows(trainingScope,filter);
-  return managementHeader("Training","Book training","bookTraining","training",trainingScope,trainingPerson,filter) +
+  return managementHeader("Training","Book training","bookTraining","training",trainingScope,trainingPerson) +
     '<p class="leave-total"><strong>' + countLabel(sessions.length,"session","sessions") +
     '</strong> · ' + scopeTitle(trainingScope) + '</p>' +
     (sessions.map(({session:s,attendance,booked,title}) => '<div class="listitem flex"><div><strong>' + esc(title) +
@@ -879,15 +928,21 @@ document.addEventListener(
   "click",
   (e) => {
     const target = e.target.closest("button");
-    if (target?.dataset.access && target.dataset.access !== "logout" && dirty()) {
+    if (!target || target.closest("#connectionVeil, dialog.staff-picker")) return;
+    if (drawer.dataset.saving && (drawer.contains(target) || main.contains(target) ||
+        (target.dataset.access && target.dataset.access !== "logout"))) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      return;
+    }
+    if (target.dataset.access && target.dataset.access !== "logout" && dirty()) {
       if (!closePanel()) e.stopImmediatePropagation();
       return;
     }
     if (!formChanged) return;
     if (
-      !target ||
       target.matches(
-        '[data-action="commitDecision"],[data-action="close"],[data-access],#appendLeaveDay',
+        '[data-action="commitDecision"],[data-action="close"],[data-access],#appendLeaveDay,.booking-filter-toggle',
       )
     )
       return;
@@ -939,8 +994,8 @@ function field(label, id, value, type = "text", attr = "") {
     "></label>"
   );
 }
-function staffSelect(id, options, value) {
-  return alphabeticalSelect("Staff member", id, options, value, true);
+function staffSelect(id, options, value, picker = true) {
+  return alphabeticalSelect("Staff member", id, options, value, picker);
 }
 function alphabeticalSelect(label, id, options, value, staffPicker = false) {
   const ordered = [...options].sort(([a, nameA], [b, nameB]) =>
@@ -949,10 +1004,8 @@ function alphabeticalSelect(label, id, options, value, staffPicker = false) {
 }
 function select(label, id, options, value, staffPicker = false) {
   return (
-    '<label class="field">' +
-    label +
-    '<select id="' +
-    id + '"' + (staffPicker ? ' data-staff-picker aria-haspopup="dialog"' : '') + '>' +
+    '<label class="field"><span>' + label + '</span><select id="' +
+    id + '"' + (staffPicker ? ' data-staff-picker aria-haspopup="dialog"' : '') + (typeof staffPicker === 'object' ? ' data-match-query="' + esc(staffPicker.matchQuery) + '"' : '') + '>' +
     options
       .map(
         ([v, l]) =>
@@ -1688,12 +1741,14 @@ document.addEventListener("click", async (ev) => {
 });
 document.addEventListener("input", (ev) => {
   if (ev.target.id === "search") {
-    if (tab === "rota") query = ev.target.value;
-    else staffQueries[tab] = ev.target.value;
-    if (tab === "training") trainingPerson = "";
-    if (tab === "leave") leaveStaff = "";
-    content();
-    if (tab === "rota") rememberGrid();
+    if (tab === "staff") {
+      staffSearch = ev.target.value;
+      $("#staffRows").innerHTML = staffRows();
+    } else if (tab === "rota") {
+      query = ev.target.value;
+      content();
+      rememberGrid();
+    }
     return;
   }
   if (
@@ -1706,15 +1761,20 @@ document.addEventListener("input", (ev) => {
   }
 });
 document.addEventListener("change", (ev) => {
-  if (ev.target.id === "staffArchiveFilter") { showArchived = ev.target.checked; content(); $("#staffArchiveFilter").focus(); return; }
+  if (ev.target.id === "staffArchiveFilter") {
+    showArchived = ev.target.checked;
+    $("#staffRows").innerHTML = staffRows();
+    $("#archiveFilters summary").textContent = archiveFilterLabel();
+    return;
+  }
   if (ev.target.id === "trainingScope" || ev.target.id === "trainingStaff") {
     if (ev.target.id === "trainingScope") trainingScope = ev.target.value;
-    else trainingPerson = ev.target.value;
+    else { trainingPerson = ev.target.value; bookingSearch.training = ""; }
     content(); $("#"+ev.target.id)?.focus(); return;
   }
   if (ev.target.id === "leaveScope" || ev.target.id === "leaveStaff") {
     if (ev.target.id === "leaveScope") leaveScope = ev.target.value;
-    else leaveStaff = ev.target.value;
+    else { leaveStaff = ev.target.value; bookingSearch.leave = ""; }
     content();
     $("#" + ev.target.id)?.focus();
     return;
@@ -1854,7 +1914,7 @@ function showDecisionLock(period) {
   const error = $("#decisionError");
   const button = drawer.querySelector('[data-action="commitDecision"]');
   if (period) {
-    const action = period.missingReport ? "Restore the missing signed handover first." : "Unlock it in Payroll handover first.";
+    const action = period.missingReport ? "Restore the missing signed handover first." : "Unlock it in Payroll first.";
     error.textContent = "Payroll is locked for "+periodLabel(period.start??0,period.weeks)+". "+action;
     error.dataset.locked = "yes";
     button.disabled = true;
@@ -2062,15 +2122,20 @@ let handoverChoice = "open", payStart = null;
 function settingsView() {
   const start = payStart ?? nextPayrollStart(data.ledger,week,periodWeeks);
   const link = '<button class="btn" data-access="/accounts?week='+week+'">Manage accounts</button>';
-  const item = (title,detail,action) => '<section class="setting-item"><div><h2>'+title+
-    '</h2><p>'+detail+'</p></div>'+action+'</section>';
-  return '<div class="intro"><h1>Settings</h1></div><div class="board settings-list">' +
-    item("Shift times","Set the usual start and finish for each shift.",button("Edit shift times","shiftSettings")) +
-    item("Staffing targets","Set role targets and the minimum female staff for each shift.",button("Edit staffing targets","rules")) +
-    item("Staff roles","Create, rename or archive a rota role.",button("Manage roles","manageRoles")) +
-    item("Friday Long day weekend hours",hours(fridayLongMinutes(data,week*7+4))+" h for a full Friday Long day.",button("Edit weekend hours","weekendSettings")) +
-    item("Payroll period",periodLabel(start,start+periodWeeks),button("Edit payroll period","editPeriod")) +
-    item("Accounts","Manage sign-ins, passwords and access levels.",link) + '</div>';
+  const item = (title, detail, action) =>
+    '<div class="setting-item"><div><h3>' + title + '</h3><p>' + detail + '</p></div>' + action + '</div>';
+  const group = (title, items) =>
+    '<section class="settings-group"><h2>' + title + '</h2><div class="settings-items">' + items + '</div></section>';
+  return '<div class="intro"><h1>Settings</h1></div><div class="settings-list">' +
+    group("Rota planning",
+      item("Shift times", "Default start and finish times for each shift.", button("Edit shift times","shiftSettings")) +
+      item("Staffing targets", "Required cover by role and minimum female staffing for each shift.", button("Edit staffing targets","rules"))) +
+    group("Payroll",
+      item("Payroll period", periodLabel(start,start+periodWeeks), button("Edit payroll period","editPeriod")) +
+      item("Friday Long day weekend hours", hours(fridayLongMinutes(data,week*7+4))+" h of weekend credit for a full Friday Long day.", button("Edit weekend hours","weekendSettings"))) +
+    group("Staff administration",
+      item("Staff roles", "Create, rename or archive rota roles.", button("Manage roles","manageRoles")) +
+      item("Accounts", "Manage sign-ins, passwords and access levels.", link)) + '</div>';
 }
 function displayedHandover() {
   const periods = payrollPeriods(data.ledger);
@@ -2099,19 +2164,11 @@ function payrollView({periods,start,end,locked,openVersion,record}) {
       options.unshift(["unlocked/"+u.weeks,periodLabel(u.start,u.weeks)+" · unlocked"]);
   options.unshift(["open", "Configured payroll period"]);
   const conflict = payrollOverlap(data.ledger,start,end,true);
-  if (!locked && conflict) return '<div class="pane pay">'+sectionHeader("Payroll handover")+
+  if (!locked && conflict) return '<div class="pane pay">'+sectionHeader("Payroll")+
     '<p class="impact">The configured period overlaps a signed handover for '+periodLabel(conflict.start ?? 0,conflict.weeks)+
     '.</p>'+button("Choose payroll dates","editPeriod")+select("Handover version","handoverChoice",options,handoverChoice)+'</div>';
   const report = locked?.report || periodReport(data, start, end, selectedPerson);
   if (selectedPerson && !report.some(p=>p.id===selectedPerson)) selectedPerson="";
-  if (staffQueries.payroll.trim()) {
-    const matches = report.filter(p => matchesStaff(p, staffQueries.payroll));
-    return '<div class="pane pay">' + sectionHeader("Payroll handover") +
-      '<p class="period-dates">' + periodLabel(start,end) + (locked ? " · Signed v" + locked.version : "") + '</p>' +
-      (matches.length ? matches.map(p => '<div class="listitem">' +
-        command(p.name + " · " + p.id, "personpay", p.id) + '</div>').join("") :
-        '<p>No matching staff in this handover.</p>') + '</div>';
-  }
   const rows = report.filter((p) => !selectedPerson || p.id === selectedPerson);
   const cols = handoverColumns;
   const row = (label, v) =>
@@ -2126,8 +2183,24 @@ function payrollView({periods,start,end,locked,openVersion,record}) {
     locked && periods.filter((p) => p.weeks === locked.weeks).at(-1) === locked;
   const issues = locked ? [] : payrollIssues(data);
   const pendingTraining = open ? trainingToReconcile(data,start,end) : [];
+  const staffControl = staffSelect(
+    "payPerson",
+    [["", "All staff"], ...report.map(p => [p.id,
+      p.name + " · " + (p.payRef || p.id + " · missing payroll reference")])],
+    selectedPerson,
+  );
+  const handoverOptions = '<details class="head-menu"><summary>Handover options</summary><div class="head-menu-panel">' +
+    (periods.length ? select("Handover version", "handoverChoice", options, handoverChoice) : "") +
+    '<button class="btn" data-action="printPay" data-person="'+esc(selectedPerson)+'" data-first="'+(start*7)+
+    '" data-last="'+(end*7-1)+'" data-record="'+esc(record)+'"'+(printingHandover ? ' disabled' : '')+'>Print handover</button>' +
+    '</div></details>';
+  const payrollActions =
+    (open ? '<button class="btn" data-action="closePay"'+(pendingTraining.length ? ' disabled aria-describedby="pendingTraining"' : '')+'>'+
+      (openVersion && openVersion.start===start ? "Re-sign unlocked period" : "Sign off period")+'</button>' : "") +
+    (latest && !openVersion ? button("Unlock period", "unlockPay") : "");
   return (
-    '<div class="pane pay'+(selectedPerson ? ' individual-pay' : '')+'">' + sectionHeader("Payroll handover") + '<p class="period-dates">' +
+    '<div class="pane pay'+(selectedPerson ? ' individual-pay' : '')+'"><header class="section-head compact-head payroll-head"><h3>Payroll</h3><div class="head-fields">' +
+    staffControl + handoverOptions + '</div>' + payrollActions + '</header><p class="period-dates">' +
     periodLabel(start,end) +
     " · " +
     (locked
@@ -2165,25 +2238,6 @@ function payrollView({periods,start,end,locked,openVersion,record}) {
           .join(" · ") +
         "</p>"
       : "") +
-    '<div class="paytools">' +
-    (periods.length ? select("Handover version", "handoverChoice", options, handoverChoice) : "") +
-    staffSelect(
-      "payPerson",
-      [
-        ["", "All staff"],
-        ...report.map((p) => [
-          p.id,
-          p.name + " · " + (p.payRef || p.id + " · missing payroll reference"),
-        ]),
-      ],
-      selectedPerson,
-    ) +
-    '<button class="btn" data-action="printPay" data-person="'+esc(selectedPerson)+'" data-first="'+(start*7)+
-    '" data-last="'+(end*7-1)+'" data-record="'+esc(record)+'"'+(printingHandover ? ' disabled' : '')+'>Print handover</button>' +
-    (open ? '<button class="btn" data-action="closePay"'+(pendingTraining.length ? ' disabled aria-describedby="pendingTraining"' : '')+'>'+
-      (openVersion && openVersion.start===start ? "Re-sign unlocked period" : "Sign off period")+'</button>' : "") +
-    (latest && !openVersion ? button("Unlock period", "unlockPay") : "") +
-    "</div>" +
     (pendingTraining.length ? '<details class="training-review" id="pendingTraining"><summary>Reconcile training attendance before sign-off · '+
       countLabel(pendingTraining.length,"record","records")+'</summary><ul>'+pendingTraining.map(r=>
         '<li>'+command(r.person+' · '+r.title+' · '+short(r.day)+(r.reason?' · '+r.reason:''),"session",r.session)+'</li>').join("")+'</ul></details>' : "") +
@@ -2245,10 +2299,11 @@ document.addEventListener("change", (ev) => {
   if (ev.target.id === "handoverChoice") {
     handoverChoice = ev.target.value;
     content();
+    ($(".pay .head-menu summary") || $("#handoverChoice"))?.focus({preventScroll:true});
   }
 });
 function openWithdrawal(a,reason="") {
-  if (shiftLockedPeriod(data,a)) { toast("Unlock this period in Payroll handover before deleting the shift."); return; }
+  if (shiftLockedPeriod(data,a)) { toast("Unlock this period in Payroll before deleting the shift."); return; }
   const {deficits,pay,review}=withdrawalImpact(data,a);
   const effects=["Care hours","Exceptional hours","Training hours",...leaveTypes,"Weekend hours","Overtime hours","Total hours"]
     .filter(key=>pay[key] || key==="Total hours")
@@ -2315,6 +2370,7 @@ document.addEventListener("change", (ev) => {
   if (ev.target.id === "payPerson") {
     selectedPerson = ev.target.value;
     content();
+    $("#payPerson")?.focus({preventScroll:true});
   }
 });
 document.addEventListener("click", async (ev) => {
@@ -2323,8 +2379,6 @@ document.addEventListener("click", async (ev) => {
   const cmd = b.dataset.action;
   if (b.dataset.personpay) {
     selectedPerson = b.dataset.personpay;
-    staffQueries.payroll = "";
-    $("#search").value = "";
     content();
     $("#payPerson")?.focus();
     return;
@@ -2357,7 +2411,7 @@ document.addEventListener("click", async (ev) => {
   if (b.dataset.deletesession) {
     const session = data.sessions.find(s=>s.id===b.dataset.deletesession);
     const periods = trainingLockedPeriods(data,session);
-    if (periods.length) { panel("Training in signed payroll",esc(session.title),"<p>Unlock the affected periods in Payroll handover before deleting this session.</p>"+periods.map(p=>"<p>"+periodLabel(p.start??0,p.weeks)+"</p>").join("")); return; }
+    if (periods.length) { panel("Training in signed payroll",esc(session.title),"<p>Unlock the affected periods in Payroll before deleting this session.</p>"+periods.map(p=>"<p>"+periodLabel(p.start??0,p.weeks)+"</p>").join("")); return; }
     const removal=trainingRemovalCredit(data,session);
     decisionForm("Delete training session",esc(session.title),
       "<p>"+short(session.day)+" · "+sessionTime(session)+" · "+countLabel(session.people.length,"booking","bookings")+
@@ -2374,9 +2428,10 @@ document.addEventListener("click", async (ev) => {
     if (printingHandover) return;
     const panel=b.closest(".pay");
     const snapshot=panel.cloneNode(false);
-    const sections=b.dataset.person ? ".section-head,.period-dates,.pay-rules,.payScroll,.threshold" : ":not(.paytools)";
+    const sections=b.dataset.person ? ".section-head,.period-dates,.pay-rules,.payScroll,.threshold" : "*";
     for (const child of panel.children)
       if (child.matches(sections)) snapshot.append(child.cloneNode(true));
+    snapshot.querySelectorAll(".compact-head > :not(h3)").forEach(node=>node.remove());
     if (b.dataset.person) snapshot.querySelector(".period-note")?.remove();
     snapshot.querySelectorAll("[id]").forEach(node=>node.removeAttribute("id"));
     snapshot.classList.add("pay-print");
@@ -2636,7 +2691,9 @@ document.addEventListener("click", async (ev) => {
   }
   if (cmd === "commitDecision") {
     if (drawer.dataset.saving) return;
+    const formBody = drawer.querySelector(".drawer-main");
     drawer.dataset.saving="true";
+    formBody.inert = true;
     b.disabled = true;
     try {
       const input = retryDecision ?? {...pendingDecision(),rev:data.ledger.rev,operation:crypto.randomUUID()};
@@ -2710,7 +2767,10 @@ document.addEventListener("click", async (ev) => {
     } catch (e) {
       $("#decisionError").textContent = e.message;
       b.disabled = false;
-    } finally { delete drawer.dataset.saving; }
+    } finally {
+      formBody.inert = false;
+      delete drawer.dataset.saving;
+    }
   }
 });
 function followDepartureDate(shift,original,dateInput,timeInput) {
@@ -2856,12 +2916,21 @@ const command = (text, attr, id) =>
   "</button>";
 const roleText = (id) => roleName(data, id);
 let showArchived = false;
+function archiveFilterLabel() {
+  return showArchived ? "Filters · Archived" : "Filters";
+}
 function staffList() {
-  const matches = data.people.filter(p => (showArchived || !isArchived(data,p.id)) && matchesStaff(p, staffQueries.staff));
-  return (
-    '<div class="pane">' + sectionHeader("Staff directory", button("Add staff member", "addStaff", "btn primary", "plus")) + '<label class="attendee"><input type="checkbox" id="staffArchiveFilter" ' +
-    (showArchived ? "checked" : "") + '> Show archived staff</label>' +
-    (matches
+  return '<div class="pane"><header class="compact-head staff-head"><h3>Staff directory</h3><div class="head-fields">' +
+    staffSearchBox(staffSearch) +
+    '<details class="head-menu" id="archiveFilters"><summary>' + archiveFilterLabel() +
+    '</summary><div class="head-menu-panel"><label><input type="checkbox" id="staffArchiveFilter" ' +
+    (showArchived ? "checked" : "") + '> Include archived staff</label></div></details></div>' +
+    button("Add staff member", "addStaff", "btn primary head-action", "plus") +
+    '</header><div id="staffRows">' + staffRows() + '</div></div>';
+}
+function staffRows() {
+  const matches = data.people.filter(p => (showArchived || !isArchived(data,p.id)) && matchesStaff(p, staffSearch));
+  return matches
       .map(
         (p) =>
           '<div class="listitem flex"><div><strong>' +
@@ -2873,9 +2942,7 @@ function staffList() {
           command(isArchived(data,p.id) ? "Restore" : "Archive", "archiveperson", p.id) +
           "</div></div>",
       )
-      .join("") || "<p>No matching staff.</p>") +
-    "</div>"
-  );
+      .join("") || "<p>No matching staff.</p>";
 }
 function profileRoleField(person,day,choice) {
   const effective=person && roleOn(data,person,day);
@@ -3356,7 +3423,7 @@ function leaveWindow() {
   }
   const total = [...totals.values()].reduce((sum, minutes) => sum + minutes, 0);
   return (
-    managementHeader("Leave","Book leave","teamLeave","leave",leaveScope,leaveStaff,filter) +
+    managementHeader("Leave","Book leave","teamLeave","leave",leaveScope,leaveStaff) +
     '<div class="leave-total"><strong>' + hours(total) + " h</strong> booked leave · " + scopeTitle(leaveScope) +
     '<dl class="leave-breakdown">' + [...totals].map(([category, minutes]) =>
       "<div><dt>" + esc(category) + "</dt><dd>" + hours(minutes) + " h</dd></div>"
@@ -3728,7 +3795,7 @@ document.addEventListener("click", (ev) => {
         "Attendance correction",
         (Object.hasOwn(data.ledger.actuals.find(r=>r.id===k.clearlegacy) || {}, "beforeDeparture")
           ? "<p>Cancelling restores the attendance that applied before this sickness was recorded and keeps the latest exceptional-pay decision.</p>"
-          : "<p>Cancelling restores the planned shift hours. This older record has no saved copy of the previous attendance. Check the hours and any exceptional paid credit in Payroll handover.</p>") +
+          : "<p>Cancelling restores the planned shift hours. This older record has no saved copy of the previous attendance. Check the hours and any exceptional paid credit in Payroll.</p>") +
           field("Correction reason", "clearReason", ""),
         () => ({
           type: "clearSickness",

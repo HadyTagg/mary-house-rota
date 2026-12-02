@@ -1,4 +1,5 @@
 """Staffing drafts, annual leave, protected training capacity and factual duties on fictional PostgreSQL and phone accounts."""
+from tab_controls import tab_control
 import sys
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
@@ -44,7 +45,7 @@ def workflows(page,v,second,other,reader,staff,navigate,request,decision):
     def pdf(pid,rows,version=None):
         pay(pid)
         if version:
-            v.locator("#handoverChoice").select_option(version)
+            tab_control(v, "handoverChoice").select_option(version)
         prepare_print(v)
         act(v,"printPay")
         text=printed(page,v)
@@ -274,7 +275,7 @@ def workflows(page,v,second,other,reader,staff,navigate,request,decision):
         for pid,day,title in [(rn,0,"First Aid"),("MH002",7,"Fire Drill")]:
             manager(day//7);row=v.locator(".personrow").filter(has_text=names[pid])
             expect(row.locator("td").nth(day%7)).to_contain_text(title)
-            tab(v,"training");v.locator("#trainingStaff").select_option(pid)
+            tab(v,"training");tab_control(v, "trainingStaff").select_option(pid)
             expect(v.locator(".listitem strong").first).to_have_text(title)
             issue(day//7);expect(cell(pid,day)).to_contain_text(title)
         spelling=decision("session",title="Fist Aid",day=2,mode="timed",start=600,end=660,people=["MH003"])["session"]

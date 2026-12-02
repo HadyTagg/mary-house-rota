@@ -1,4 +1,5 @@
 """Run against disposable PostgreSQL and the supplied standalone preview."""
+from tab_controls import tab_control
 import sys
 from pathlib import Path
 
@@ -18,7 +19,8 @@ def exercise(browser, url, password, phone):
     search = dialog.get_by_role("searchbox")
 
     def open_picker(field):
-        control = app.locator("#" + field)
+        control = (tab_control(app, field) if field in ("leaveStaff", "trainingStaff")
+                   else app.locator("#" + field))
         if phone:
             control.tap()
         else:

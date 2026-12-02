@@ -1,4 +1,5 @@
 """A refused payroll operation must be findable on the dates the manager attempted."""
+from tab_controls import tab_control
 import sys
 from pathlib import Path
 from playwright.sync_api import sync_playwright,expect
@@ -29,7 +30,7 @@ def workflow(page,v,signer,sv,reader,staff,navigate,request,decision):
     # The second manager opens the same signed version for correction.
     for host,view in [(page,v),(signer,sv)]:
         open_payroll(host,view)
-        view.locator("#handoverChoice").select_option("9/1")
+        tab_control(view, "handoverChoice").select_option("9/1")
         act(view,"unlockPay")
         view.locator("#unlockReason").fill("Fictional private correction")
     commit(sv)
@@ -44,7 +45,7 @@ def workflow(page,v,signer,sv,reader,staff,navigate,request,decision):
     expect(staff.locator(".personrow").filter(has_text="Orla Fenwick")).to_contain_text("09:02–10:47")
     open_payroll(page,v)
     v.locator("#payPerson").select_option(person)
-    v.locator("#handoverChoice").select_option("9/1")
+    tab_control(v, "handoverChoice").select_option("9/1")
     prepare_print(v);act(v,"printPay");assert_pdf_week(printed(page,v),0,{4:1.75})
     for action,first,last in [("close",28,62),("unlock",28,62),("payrollWindow",42,69)]:
         def ids(day):

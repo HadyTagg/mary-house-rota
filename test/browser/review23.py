@@ -1,4 +1,5 @@
 """Training capacity, Friday premium, dated agreements, role selection and pickup consent."""
+from tab_controls import tab_control
 import sys
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
@@ -52,7 +53,7 @@ def workflows(page,v,second,other,reader,staff,navigate,request,decision):
     def pdf(pid,values,version=None):
         pay(pid)
         if version:
-            v.locator("#handoverChoice").select_option("4/"+str(version))
+            tab_control(v, "handoverChoice").select_option("4/"+str(version))
         prepare_print(v)
         act(v,"printPay")
         assert_pdf_week(printed(page,v),0,values)

@@ -1,4 +1,5 @@
 """Conflicting restored care and individual-date leave on a corrected duty."""
+from tab_controls import tab_control
 import json
 from datetime import date,timedelta
 from playwright.sync_api import expect
@@ -52,7 +53,7 @@ def run(page,staff,base,manager,api,state,decision,allocation,payroll,report,pub
         page.locator("#leaveFrom").fill(iso(day));page.locator("#leaveTo").fill(iso(day))
     def handover(pid,values,version=None):
         manager();payroll(pid)
-        if version:page.locator("#handoverChoice").select_option(version)
+        if version:tab_control(page, "handoverChoice").select_option(version)
         report(values)
     def cancel(pid,blocked=None):
         manager();tab(page,"leave")
@@ -76,7 +77,7 @@ def run(page,staff,base,manager,api,state,decision,allocation,payroll,report,pub
     frozen=state()["ledger"]["closed"]
     handover("MH040",{1:8,4:4,9:4},"8/1")
     decision("unlock",weeks=8,version=1,reason="Verify reviewed records")
-    manager(4);payroll("MH040");page.locator("#handoverChoice").select_option("unlocked/8")
+    manager(4);payroll("MH040");tab_control(page, "handoverChoice").select_option("unlocked/8")
     act(page,"closePay");act(page,"commitDecision")
     expect(page.locator("#decisionError")).to_contain_text("Sick leave")
     expect(page.locator("#decisionError")).to_contain_text("Overlapping work")

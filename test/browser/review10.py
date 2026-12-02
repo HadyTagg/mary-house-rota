@@ -1,4 +1,5 @@
 """MHR-071–074 with independent manager and staff browsers and a disposable PostgreSQL database."""
+from tab_controls import tab_control
 import json
 from playwright.sync_api import expect
 from review3 import audit_csv
@@ -77,7 +78,7 @@ def run(page,staff,base,manager,api,state,decision,allocation,payroll,report,pub
         # Every route opens a new page. Attribute both reads to that page's report.
         since=max((int(e["id"]) for e in api("audit",dict(person=recipient,export=True))["rows"]),default=0)
         manager();payroll(recipient)
-        if choice!="open":page.locator("#handoverChoice").select_option(choice)
+        if choice!="open":tab_control(page, "handoverChoice").select_option(choice)
         report({1:amount,4:amount})
         for action in ["View payroll","View print payroll"]:
             rows,e=audit_csv(page,base,action,person=recipient,actor="rowan.ellis",first="2026-11-30",last="2026-12-27")
@@ -94,7 +95,7 @@ def run(page,staff,base,manager,api,state,decision,allocation,payroll,report,pub
     handover("open","4/2",5);handover("4/2","4/2",5);handover("4/1","4/1",4)
     assert next(p for p in state()["ledger"]["periods"] if p["version"]==1)==frozen
     for pid,hrs in [("MH001",7),("MH020",9.5),("MH021",8)]:
-        manager();payroll(pid);page.locator("#handoverChoice").select_option("4/2");report({1:hrs,4:hrs})
+        manager();payroll(pid);tab_control(page, "handoverChoice").select_option("4/2");report({1:hrs,4:hrs})
         assert [float(r.locator("td").nth(4).inner_text()) for r in page.locator(".payScroll tbody tr").all()]==[hrs,0,0,0]
     print("PASS MHR-073 open, configured and explicit v1/v2, unlocked, original PDF, person, dates, manager and audit detail/CSV; MHR-071/072 signed originating-week totals",flush=True)
 

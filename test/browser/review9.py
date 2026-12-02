@@ -1,4 +1,5 @@
 """MHR-066–070 through the manager and staff planners, payroll PDF and audit CSV."""
+from tab_controls import tab_control
 from datetime import date,timedelta
 import json
 from playwright.sync_api import expect
@@ -45,7 +46,7 @@ def run(page,staff,base,manager,api,state,decision,allocation,payroll,report,pub
         decision("agreement",**dict(values,**kwargs))
     def pay(person,expected,signed=False):
         manager();payroll(person)
-        if signed:page.locator("#handoverChoice").select_option("4/1")
+        if signed:tab_control(page, "handoverChoice").select_option("4/1")
         report(expected)
         assert [float(r.locator("td").nth(1).inner_text()) for r in page.locator(".payScroll tbody tr").all()]==[expected[1],0,0,0]
     def record(s):return next(r for r in state()["ledger"]["actuals"] if r["id"]==s["id"])

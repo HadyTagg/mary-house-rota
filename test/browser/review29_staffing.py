@@ -1,4 +1,5 @@
 """Show the remaining Monday duty when a Night starts with Sunday leave (MHR-155)."""
+from tab_controls import tab_control
 import sys
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
@@ -40,7 +41,7 @@ def run(page, view, other, other_view, reader, staff, navigate, request, decisio
     for person in people:
         manager(3)
         tab(view,"leave")
-        view.locator("#leaveStaff").select_option(person)
+        tab_control(view, "leaveStaff").select_option(person)
         act(view,"teamLeave")
         view.locator("#leaveType").select_option("Compassionate leave")
         view.locator("#leaveDateMode").select_option("dates")
