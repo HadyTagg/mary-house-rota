@@ -4,7 +4,7 @@ from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
 
-from findings import disposable_server, launch_browser, tab
+from findings import act, disposable_server, launch_browser, tab
 from review13 import with_accounts
 
 
@@ -28,7 +28,25 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
             finally:
                 session.send("Page.setFontSizes", {"fontSizes": {"standard": 16}})
                 session.detach()
+    expect(manager.locator(".headingline")).to_have_text("Weekly rota")
+    navigate(page, "/settings?week=0")
+    expect(manager.locator(".settings-group h2")).to_have_text(["Rota planning", "Payroll", "Staff administration"])
+    for width in [320, 390, 768, 1024, 1440]:
+        page.set_viewport_size({"width": width, "height": 900})
+        first, second = [item.bounding_box() for item in manager.locator(".settings-group").first.locator(".setting-item").all()]
+        assert (first["y"] == second["y"]) == (width > 960)
+        assert manager.locator("html").evaluate("el => el.scrollWidth <= el.clientWidth")
+    for action in ["shiftSettings", "rules", "editPeriod", "weekendSettings", "manageRoles"]:
+        act(manager, action)
+        expect(manager.locator("#drawer")).to_be_visible()
+        expect(manager.locator("#drawer .eyebrow")).to_have_css("text-transform", "none")
+        act(manager, "close")
+    manager.get_by_role("button", name="Manage accounts").click()
+    expect(manager.get_by_role("heading", name="Accounts", exact=True)).to_be_visible()
+    navigate(page, "/manager?week=0")
+    expect(manager.locator(".tab[data-action=payroll]")).to_have_text("Payroll")
     tab(manager, "payroll")
+    expect(manager.locator(".payroll-head h3")).to_have_text("Payroll")
     cells = manager.locator(".payScroll th, .payScroll td")
     assert cells.count() > 1
     for medium, size in [("screen", 14), ("print", 10 * 96 / 72)]:

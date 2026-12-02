@@ -316,7 +316,7 @@ function render(keep = false) {
     sh = data.shifts.filter(s=>weekOfDay(s.day)===week);
   const period = lockedPeriod(data.ledger,week*7);
   main.innerHTML =
-    '<div class="intro"><div><div class="headingline"><h1>Weekly rota</h1><span class="pill draft">' + (period ? "Payroll locked" : "Working rota") + '</span></div><p class="sub">Mary House, Hastings</p>' +
+    '<div class="intro"><div><div class="headingline"><h1>Weekly rota</h1>' + (period ? '<span class="pill locked">Payroll locked</span>' : "") + '</div><p class="sub">Mary House, Hastings</p>' +
     window.MaryAccess.weekNavigation(week, weekTitle()) + "</div>" +
     '<div class="actions">' + (tab === "rota" && !period ? button("Copy week","copyWeek")+button("Publish week","publish") + button("Add shift", "add", "btn primary", "plus") : "") + "</div>" +
     "</div>" +
@@ -359,7 +359,7 @@ function render(keep = false) {
       ["leave", "Leave", "cal"],
       ["training", "Training", "book"],
       ["staff", "Staff", "home"],
-      ["payroll", "Payroll handover", "clock"],
+      ["payroll", "Payroll", "clock"],
     ]
       .map(
         ([id, name, ic]) =>
@@ -1902,7 +1902,7 @@ function showDecisionLock(period) {
   const error = $("#decisionError");
   const button = drawer.querySelector('[data-action="commitDecision"]');
   if (period) {
-    const action = period.missingReport ? "Restore the missing signed handover first." : "Unlock it in Payroll handover first.";
+    const action = period.missingReport ? "Restore the missing signed handover first." : "Unlock it in Payroll first.";
     error.textContent = "Payroll is locked for "+periodLabel(period.start??0,period.weeks)+". "+action;
     error.dataset.locked = "yes";
     button.disabled = true;
@@ -2110,15 +2110,20 @@ let handoverChoice = "open", payStart = null;
 function settingsView() {
   const start = payStart ?? nextPayrollStart(data.ledger,week,periodWeeks);
   const link = '<button class="btn" data-access="/accounts?week='+week+'">Manage accounts</button>';
-  const item = (title,detail,action) => '<section class="setting-item"><div><h2>'+title+
-    '</h2><p>'+detail+'</p></div>'+action+'</section>';
-  return '<div class="intro"><h1>Settings</h1></div><div class="board settings-list">' +
-    item("Shift times","Set the usual start and finish for each shift.",button("Edit shift times","shiftSettings")) +
-    item("Staffing targets","Set role targets and the minimum female staff for each shift.",button("Edit staffing targets","rules")) +
-    item("Staff roles","Create, rename or archive a rota role.",button("Manage roles","manageRoles")) +
-    item("Friday Long day weekend hours",hours(fridayLongMinutes(data,week*7+4))+" h for a full Friday Long day.",button("Edit weekend hours","weekendSettings")) +
-    item("Payroll period",periodLabel(start,start+periodWeeks),button("Edit payroll period","editPeriod")) +
-    item("Accounts","Manage sign-ins, passwords and access levels.",link) + '</div>';
+  const item = (title, detail, action) =>
+    '<div class="setting-item"><div><h3>' + title + '</h3><p>' + detail + '</p></div>' + action + '</div>';
+  const group = (title, items) =>
+    '<section class="settings-group"><h2>' + title + '</h2><div class="settings-items">' + items + '</div></section>';
+  return '<div class="intro"><h1>Settings</h1></div><div class="settings-list">' +
+    group("Rota planning",
+      item("Shift times", "Default start and finish times for each shift.", button("Edit shift times","shiftSettings")) +
+      item("Staffing targets", "Required cover by role and minimum female staffing for each shift.", button("Edit staffing targets","rules"))) +
+    group("Payroll",
+      item("Payroll period", periodLabel(start,start+periodWeeks), button("Edit payroll period","editPeriod")) +
+      item("Friday Long day weekend hours", hours(fridayLongMinutes(data,week*7+4))+" h of weekend credit for a full Friday Long day.", button("Edit weekend hours","weekendSettings"))) +
+    group("Staff administration",
+      item("Staff roles", "Create, rename or archive rota roles.", button("Manage roles","manageRoles")) +
+      item("Accounts", "Manage sign-ins, passwords and access levels.", link)) + '</div>';
 }
 function displayedHandover() {
   const periods = payrollPeriods(data.ledger);
@@ -2147,7 +2152,7 @@ function payrollView({periods,start,end,locked,openVersion,record}) {
       options.unshift(["unlocked/"+u.weeks,periodLabel(u.start,u.weeks)+" · unlocked"]);
   options.unshift(["open", "Configured payroll period"]);
   const conflict = payrollOverlap(data.ledger,start,end,true);
-  if (!locked && conflict) return '<div class="pane pay">'+sectionHeader("Payroll handover")+
+  if (!locked && conflict) return '<div class="pane pay">'+sectionHeader("Payroll")+
     '<p class="impact">The configured period overlaps a signed handover for '+periodLabel(conflict.start ?? 0,conflict.weeks)+
     '.</p>'+button("Choose payroll dates","editPeriod")+select("Handover version","handoverChoice",options,handoverChoice)+'</div>';
   const report = locked?.report || periodReport(data, start, end, selectedPerson);
@@ -2182,7 +2187,7 @@ function payrollView({periods,start,end,locked,openVersion,record}) {
       (openVersion && openVersion.start===start ? "Re-sign unlocked period" : "Sign off period")+'</button>' : "") +
     (latest && !openVersion ? button("Unlock period", "unlockPay") : "");
   return (
-    '<div class="pane pay'+(selectedPerson ? ' individual-pay' : '')+'"><header class="section-head compact-head payroll-head"><h3>Payroll handover</h3><div class="head-fields">' +
+    '<div class="pane pay'+(selectedPerson ? ' individual-pay' : '')+'"><header class="section-head compact-head payroll-head"><h3>Payroll</h3><div class="head-fields">' +
     staffControl + handoverOptions + '</div>' + payrollActions + '</header><p class="period-dates">' +
     periodLabel(start,end) +
     " · " +
@@ -2286,7 +2291,7 @@ document.addEventListener("change", (ev) => {
   }
 });
 function openWithdrawal(a,reason="") {
-  if (shiftLockedPeriod(data,a)) { toast("Unlock this period in Payroll handover before deleting the shift."); return; }
+  if (shiftLockedPeriod(data,a)) { toast("Unlock this period in Payroll before deleting the shift."); return; }
   const {deficits,pay,review}=withdrawalImpact(data,a);
   const effects=["Care hours","Exceptional hours","Training hours",...leaveTypes,"Weekend hours","Overtime hours","Total hours"]
     .filter(key=>pay[key] || key==="Total hours")
@@ -2394,7 +2399,7 @@ document.addEventListener("click", async (ev) => {
   if (b.dataset.deletesession) {
     const session = data.sessions.find(s=>s.id===b.dataset.deletesession);
     const periods = trainingLockedPeriods(data,session);
-    if (periods.length) { panel("Training in signed payroll",esc(session.title),"<p>Unlock the affected periods in Payroll handover before deleting this session.</p>"+periods.map(p=>"<p>"+periodLabel(p.start??0,p.weeks)+"</p>").join("")); return; }
+    if (periods.length) { panel("Training in signed payroll",esc(session.title),"<p>Unlock the affected periods in Payroll before deleting this session.</p>"+periods.map(p=>"<p>"+periodLabel(p.start??0,p.weeks)+"</p>").join("")); return; }
     const removal=trainingRemovalCredit(data,session);
     decisionForm("Delete training session",esc(session.title),
       "<p>"+short(session.day)+" · "+sessionTime(session)+" · "+countLabel(session.people.length,"booking","bookings")+
@@ -3773,7 +3778,7 @@ document.addEventListener("click", (ev) => {
         "Attendance correction",
         (Object.hasOwn(data.ledger.actuals.find(r=>r.id===k.clearlegacy) || {}, "beforeDeparture")
           ? "<p>Cancelling restores the attendance that applied before this sickness was recorded and keeps the latest exceptional-pay decision.</p>"
-          : "<p>Cancelling restores the planned shift hours. This older record has no saved copy of the previous attendance. Check the hours and any exceptional paid credit in Payroll handover.</p>") +
+          : "<p>Cancelling restores the planned shift hours. This older record has no saved copy of the previous attendance. Check the hours and any exceptional paid credit in Payroll.</p>") +
           field("Correction reason", "clearReason", ""),
         () => ({
           type: "clearSickness",
