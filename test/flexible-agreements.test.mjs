@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {demoRota} from "../seed.mjs";
-import {applyDecision, issueConflicts, shiftCredit, templates, validate, saveMetadata, existingOperation} from "../public/core.js";
+import {applyDecision, issueConflicts, shiftCredit, templates, validate, overrideWithdrawalImpact, saveMetadata, existingOperation} from "../public/core.js";
 import {agreementConflicts} from "../public/workforce.js";
 import {auditSnapshot, auditChanges, rejectedWorkforceScope} from "../public/audit-model.js";
 import {publishedWeek} from "../published.mjs";
@@ -220,17 +220,59 @@ test("a changed rota, a missing reason, overlapping duties and payroll locks can
   assert.throws(() => validate(d,duty,opts("Reviewed")),/locked/);
 });
 
-test("withdrawing an override restores firm checks and preserves the already published copy", () => {
+test("withdrawing a needed override removes the reviewed assignment and preserves the published copy", () => {
   const d = demoRota(), duty = shift(5);
   rule(d,{days:[0]});
   approve(d,duty);
   publish(d,0);
   const before = structuredClone(d.ledger.publications);
   const approval = d.ledger.agreementOverrides[0];
-  save(d,"withdrawAgreementOverride",{id:approval.id});
-  assert.equal(approval.endedBy,"manager");
+  const snapshot = structuredClone(d);
+  assert.throws(() => save(d,"withdrawAgreementOverride",{id:approval.id}),{code:"STALE"});
+  assert.deepEqual(d,snapshot);
+  const impact = overrideWithdrawalImpact(d,approval.id);
+  save(d,"withdrawAgreementOverride",{id:approval.id,reviewedWithdrawal:impact.removal.review});
   assert.equal(approval.status,"Withdrawn");
-  assert.throws(() => publish(d,0),/Firm restriction/);
+  assert.equal(approval.endedBy,"manager");
   assert.deepEqual(d.ledger.publications,before);
-  assert.ok(d.shifts.some(s => s.id === duty.id));
+  assert.deepEqual(d.shifts,[]);
+  assert.deepEqual(d.ledger.withdrawn[duty.id].plan,duty);
+  publish(d,0);
+});
+
+test("withdrawal keeps a now-compliant assignment and rejects an obsolete removal confirmation", () => {
+  const d = demoRota(), duty = shift(5);
+  rule(d,{days:[0]});
+  approve(d,duty);
+  const {id} = d.ledger.agreementOverrides[0];
+  const reviewedWithdrawal = overrideWithdrawalImpact(d,id).removal.review;
+  rule(d,{id:d.ledger.agreements[0].id,days:[0,5]});
+  assert.equal(overrideWithdrawalImpact(d,id).removal,null);
+  assert.throws(() => save(d,"withdrawAgreementOverride",{id,reviewedWithdrawal}),{code:"STALE"});
+  save(d,"withdrawAgreementOverride",{id,reviewedWithdrawal:null});
+  assert.deepEqual(d.shifts,[duty]);
+  publish(d,0);
+});
+
+test("withdrawing a weekly limit exception removes only its originating shift", () => {
+  const d = demoRota(), first=shift(1), second=shift(2);
+  rule(d,{maxShifts:1});
+  d.shifts.push(first);
+  approve(d,second);
+  const {id}=d.ledger.agreementOverrides[0];
+  save(d,"withdrawAgreementOverride",{id,reviewedWithdrawal:overrideWithdrawalImpact(d,id).removal.review});
+  assert.deepEqual(d.shifts,[first]);
+  publish(d,0);
+});
+
+test("signed payroll prevents both revocation and shift removal", () => {
+  const d = demoRota(), duty = shift(2);
+  rule(d,{kinds:["Late"]});
+  approve(d,duty);
+  const {id} = d.ledger.agreementOverrides[0];
+  const reviewedWithdrawal = overrideWithdrawalImpact(d,id).removal.review;
+  save(d,"close",{start:0,weeks:4});
+  const before = structuredClone(d);
+  assert.throws(() => save(d,"withdrawAgreementOverride",{id,reviewedWithdrawal}),/locked/);
+  assert.deepEqual(d,before);
 });

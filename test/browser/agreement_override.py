@@ -49,9 +49,20 @@ def run(page, v, signer, other, reader, staff, navigate, request, decision):
     v.locator(f'[data-edit="{saved[0]["shift"]}"]').first.click()
     v.get_by_text("Override history",exact=True).click()
     v.get_by_role("button",name="Withdraw override").click()
+    expect(v.get_by_role("button",name="Withdraw override and remove shift")).to_be_visible()
+    expect(v.locator("#drawer")).to_contain_text("Cover after deletion")
+    expect(v.locator("#drawer")).to_contain_text("Care hours removed")
+    v.get_by_role("button",name="Cancel",exact=True).click()
+    assert request(page,"rota")["ledger"]["agreementOverrides"][0]["status"] == "Approved"
+    v.locator(f'[data-edit="{saved[0]["shift"]}"]').first.click()
+    v.get_by_text("Override history",exact=True).click()
+    v.get_by_role("button",name="Withdraw override").click()
     commit(v)
-    act(v,"publish")
-    v.get_by_role("button",name="Review shift").click()
+    expect(v.locator("#toast")).to_have_text("Override withdrawn and shift removed")
+    assert not any(s["id"] == saved[0]["shift"] for s in request(page,"rota")["shifts"])
+    assert request(reader,f"planner?week={week}&layout=compact") == issued
+    v.locator(f'[data-new="{person},{day}"]').click()
+    v.locator('[data-quick="Early"]').click()
     v.locator("#overrideFirm").check()
     v.locator("#exceptionReason").fill("Reconfirmed with staff")
     act(v,"save")
@@ -63,6 +74,18 @@ def run(page, v, signer, other, reader, staff, navigate, request, decision):
     v.get_by_role("button",name="Review shift").click()
     expect(v.locator("#overrideFirm")).to_be_visible()
     expect(v.locator("#overrideFirm")).not_to_be_checked()
+    # The same assignment becomes valid after the agreement ends.
+    decision("deleteAgreement",id=state["ledger"]["agreements"][0]["id"],person=person)
+    navigate(page, f"/manager?week={week}")
+    shift_id=request(page,"rota")["shifts"][0]["id"]
+    v.locator(f'[data-edit="{shift_id}"]').first.click()
+    v.get_by_text("Override history",exact=True).click()
+    v.get_by_role("button",name="Withdraw override").click()
+    expect(v.locator("#drawer")).to_contain_text("can stay assigned")
+    commit(v)
+    expect(v.locator("#toast")).to_have_text("Override withdrawn. Shift kept.")
+    assert any(s["id"] == shift_id for s in request(page,"rota")["shifts"])
+
 
 
 if __name__ == "__main__":

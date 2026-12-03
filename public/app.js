@@ -14,7 +14,7 @@ import {
   applyDecision,
   reopenedPeriod, payrollOverlap, nextPayrollStart, gapShiftDay, annualPickup,
   floorTraining,
-  unknownLearning, attendanceNeedsTimes, conflictingAttendance, withdrawalImpact, shiftStaffingImpact, projectedShift,
+  unknownLearning, attendanceNeedsTimes, conflictingAttendance, withdrawalImpact, overrideWithdrawalImpact, shiftStaffingImpact, projectedShift,
   hasAttended, attendanceEvent, attendanceFacts, paidTrainingMinutes, attendanceTitle, projectTrainingAttendance, roleOn,
   allocationRole, assignedRole, learningActivities, floorCoverExclusion, actualGridDay, absenceDuties, weeklyDirectory,
   timingUnresolved,
@@ -1884,6 +1884,8 @@ let periodWeeks = 5,
   pendingDecision = null, retryDecision=null;
 const decisionKey="mh-test-decision-receipt";
 function savedMessage(receipt) {
+  if (receipt?.type==="withdrawAgreementOverride")
+    return receipt.shiftRemoved ? "Override withdrawn and shift removed" : "Override withdrawn. Shift kept.";
   return receipt?.type==="publish" ? "Week published · version "+receipt.version :
     receipt?.type==="deleteAgreement" ? "Agreement deleted" :
     receipt?.type==="session" ? "Training session saved · "+receipt.session : "Changes saved";
@@ -2307,24 +2309,17 @@ document.addEventListener("change", (ev) => {
     ($(".pay .head-menu summary") || $("#handoverChoice"))?.focus({preventScroll:true});
   }
 });
-function openWithdrawal(a,reason="") {
-  if (shiftLockedPeriod(data,a)) { toast("Unlock this period in Payroll before deleting the shift."); return; }
-  const {deficits,pay,review}=withdrawalImpact(data,a);
+function removalDetails(a,{deficits,pay}) {
   const effects=["Care hours","Exceptional hours","Training hours",...leaveTypes,"Weekend hours","Overtime hours","Total hours"]
     .filter(key=>pay[key] || key==="Total hours")
     .map(key=>esc(key)+" "+(pay[key]<0 ? "added" : "removed")+" · "+hours(Math.abs(pay[key]))+" h");
-  decisionForm(
-    "Delete shift",
-    short(a.day),
-    "<p>" +
-      esc(getPerson(a.person).name) +
-      " · " +
-      esc(a.kind) +
-      " · " +
-      esc(a.status) +
-      "</p><p>Deleting removes this assignment from the working rota.</p><p>" +
+  const attendance = data.ledger.actuals.find(r => r.id === a.id);
+  const booking = bookingFor(data,a.id);
+  return (attendance ? "<p>The recorded attendance for this shift will be removed.</p>" : "") +
+      (booking ? "<p>The linked " + esc(booking.category) + " entry for this shift will be removed.</p>" : "") +
+      "<p>" +
       effects.join("<br>") +
-      "</p><p>Previous publications stay as issued. Republish to notify staff.</p><details open><summary>Cover after deletion</summary>" +
+      "</p><p>Republish the week to update the staff planner.</p><details open><summary>Cover after deletion</summary>" +
       (deficits
         .map(
           (g) =>
@@ -2339,10 +2334,33 @@ function openWithdrawal(a,reason="") {
             g.need,
         )
         .join("<br>") || "No new or worsened shortfalls") +
-      "</details>" +
-      field("Reason for deletion", "withdrawReason", reason),
-    () => ({ type:"withdraw",id:a.id,shiftRev:a.rev,reviewedWithdrawal:review,reason:$("#withdrawReason").value }),
-  );
+      "</details>";
+}
+function shiftRemovalLabel(a) {
+  return esc(getPerson(a.person).name) + " · " + esc(a.kind) + " · " + esc(briefDutyTime(ranges(a),a.day));
+}
+function openWithdrawal(a,reason="") {
+  if (shiftLockedPeriod(data,a)) { toast("Unlock this period in Payroll before deleting the shift."); return; }
+  const impact=withdrawalImpact(data,a);
+  decisionForm("Delete shift",short(a.day),
+    "<p>" + shiftRemovalLabel(a) + " · " + esc(a.status) + "</p><p>Deleting removes this assignment from the working rota.</p>" +
+    removalDetails(a,impact) + field("Reason for deletion","withdrawReason",reason),
+    () => ({type:"withdraw",id:a.id,shiftRev:a.rev,reviewedWithdrawal:impact.review,reason:$("#withdrawReason").value}));
+}
+function openOverrideWithdrawal(id) {
+  let impact;
+  try { impact=overrideWithdrawalImpact(data,id); }
+  catch (error) { toast(error.message); return; }
+  const {shift,conflicts,removal}=impact;
+  const rev=data.ledger.rev;
+  const label=removal ? "Withdraw override and remove shift" : "Withdraw override";
+  decisionForm(label,short(shift.day),
+    "<p>"+shiftRemovalLabel(shift)+"</p>"+(removal ?
+      "<p>Withdrawing this override removes the shift from the working rota.</p>" +
+      conflicts.map(c=>"<p>"+esc(c.text)+"</p>").join("") + removalDetails(shift,removal) :
+      "<p>This shift can stay assigned under the current agreements and approvals.</p>"),
+    () => ({type:"withdrawAgreementOverride",id,rev,reviewedWithdrawal:removal?.review ?? null}),
+    button("Cancel","close") + button(label,"commitDecision",removal ? "btn danger" : "btn primary"));
 }
 document.addEventListener("click", (e) => {
   const b = e.target.closest("button");
@@ -2698,6 +2716,7 @@ document.addEventListener("click", async (ev) => {
   if (cmd === "commitDecision") {
     if (drawer.dataset.saving) return;
     const formBody = drawer.querySelector(".drawer-main");
+    b.dataset.confirmLabel ??= b.textContent;
     drawer.dataset.saving="true";
     formBody.inert = true;
     b.disabled = true;
@@ -2712,11 +2731,19 @@ document.addEventListener("click", async (ev) => {
           retryDecision=null;
           rememberDecision(null);
           drawer.querySelectorAll("[data-retry-lock]").forEach(el=>{el.disabled=false;delete el.dataset.retryLock;});
-          b.textContent=input.type==="deleteAgreement" ? "Delete agreement" : "Save";
+          b.textContent=b.dataset.confirmLabel;
           if (error.status===409 && input.type==="deleteAgreement") {
             await reload();
             agreementList(input.person);
             toast("The rota changed. Review the current agreements before deleting.");
+            return;
+          }
+          if (error.status===409 && input.type==="withdrawAgreementOverride") {
+            await reload();
+            closePanel(true);
+            render(true);
+            openOverrideWithdrawal(input.id);
+            if ($("#decisionError")) $("#decisionError").textContent="The rota changed. Check the updated details before confirming.";
             return;
           }
           if (error.status===409 && input.type==="withdraw") {
@@ -3899,14 +3926,7 @@ document.addEventListener("click", (ev) => {
     },
     profile: () => profileForm(k.profile),
     contract: () => contractForm(k.contract),
-    withdrawapproval: () => {
-      const approval = data.ledger.agreementOverrides?.find(o => o.id === k.withdrawapproval);
-      if (!approval) return;
-      decisionForm("Withdraw override", esc(getPerson(approval.person).name) + " · " + short(approval.day),
-        '<p>' + esc(approval.summary) + '</p><p>The shift stays on the rota. Its firm restrictions will be checked again on publication.</p>',
-        () => ({type:"withdrawAgreementOverride",id:approval.id}));
-      drawer.querySelector('[data-action="commitDecision"]').textContent = "Withdraw override";
-    },
+    withdrawapproval: () => openOverrideWithdrawal(k.withdrawapproval),
     agreements: () => agreementList(k.agreements),
     deleteagreement: () => confirmAgreementDeletion(k.deleteagreement),
     agreement: () => agreementForm(...k.agreement.split(",")),

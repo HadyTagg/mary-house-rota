@@ -1587,6 +1587,39 @@ export function checkStaffingReview(data,prior,proposed,review,intendedRole) {
   }
   throw Object.assign(Error("Staffing has changed. Review the updated cover warning, then save again to proceed or cancel."),{code:"STALE"});
 }
+function withdrawShift(data,shift,reason,actor,stamp) {
+  const l = data.ledger;
+  const effective = workedEntries(data).get(shift.id);
+  const booking = bookingFor(data, shift.id);
+  if (booking)
+    l.bookings = l.bookings.flatMap((b) => {
+      if (b.id !== booking.id) return [b];
+      const rows = b.rows.filter((r) => r.shift !== shift.id);
+      return rows.length ? [{ ...b, rows }] : [];
+    });
+  (l.withdrawn ??= {})[shift.id] = {
+    plan: structuredClone(shift),
+    booking: booking ? structuredClone(booking) : undefined,
+    actual: effective,
+    actor,
+    stamp,
+    reason,
+  };
+  l.actuals = l.actuals.filter((a) => a.id !== shift.id);
+  data.shifts = data.shifts.filter((a) => a.id !== shift.id);
+}
+
+export function overrideWithdrawalImpact(data,id) {
+  const approval = data.ledger.agreementOverrides?.find(o => o.id === id && o.status === "Approved");
+  if (!approval) throw Error("This approval is no longer current.");
+  const shift = data.shifts.find(s => s.id === approval.shift);
+  if (!shift) throw Error("This shift is no longer on the rota.");
+  requireOpenPeriod(shiftLockedPeriod(data,shift));
+  const ledger = {...data.ledger, agreementOverrides:data.ledger.agreementOverrides.filter(o => o !== approval)};
+  const conflicts = agreementConflicts({...data,ledger},shift).filter(c => c.firm);
+  return {approval,shift,conflicts,removal:conflicts.length ? withdrawalImpact(data,shift) : null};
+}
+
 export function withdrawalImpact(data,shift) {
   const next={...data,ledger:structuredClone(data.ledger)};
   applyDecision(next,{type:"withdraw",id:shift.id,shiftRev:shift.rev,rev:data.ledger.rev,reason:"Preview"},"preview",null);
@@ -1705,11 +1738,16 @@ export function applyDecision(data, input, actor, stamp) {
     Object.assign(l,next.ledger);data.shifts=next.shifts;l.rev++;return;
   }
   if (input.type === "withdrawAgreementOverride") {
-    const approval = l.agreementOverrides?.find(o => o.id === input.id && o.status === "Approved");
-    if (!approval) throw Error("This approval is no longer current.");
-    const shift = data.shifts.find(s => s.id === approval.shift);
-    if (!shift) throw Error("This shift is no longer on the rota.");
-    requireOpenPeriod(shiftLockedPeriod(data, shift));
+    const {approval,shift,removal} = overrideWithdrawalImpact(data,input.id);
+    if ((input.reviewedWithdrawal ?? null) !== (removal?.review ?? null))
+      throw Object.assign(Error("Review the current shift and the impact of withdrawing its override."),{code:"STALE"});
+    if (removal) {
+      withdrawShift(data,shift,"Flexible working override withdrawn",actor,stamp);
+      for (const other of l.agreementOverrides) {
+        if (other !== approval && other.shift === shift.id && other.status === "Approved")
+          Object.assign(other,{status:"Superseded",endedBy:actor,endedAt:stamp});
+      }
+    }
     Object.assign(approval, {status:"Withdrawn", endedBy:actor, endedAt:stamp});
     l.rev++;
     return;
@@ -1732,24 +1770,7 @@ export function applyDecision(data, input, actor, stamp) {
     requireOpenPeriod(shiftLockedPeriod(data,shift));
     if (!shift || !reason || (input.shiftRev != null && input.shiftRev !== shift.rev))
       throw Error("Reopen the current shift and enter a withdrawal reason.");
-    const effective = workedEntries(data).get(shift.id);
-    const booking = bookingFor(data, shift.id);
-    if (booking)
-      l.bookings = l.bookings.flatMap((b) => {
-        if (b.id !== booking.id) return [b];
-        const rows = b.rows.filter((r) => r.shift !== shift.id);
-        return rows.length ? [{ ...b, rows }] : [];
-      });
-    (l.withdrawn ??= {})[shift.id] = {
-      plan: structuredClone(shift),
-      booking: booking ? structuredClone(booking) : undefined,
-      actual: effective,
-      actor,
-      stamp,
-      reason,
-    };
-    l.actuals = l.actuals.filter((a) => a.id !== shift.id);
-    data.shifts = data.shifts.filter((a) => a.id !== shift.id);
+    withdrawShift(data,shift,reason,actor,stamp);
     l.rev++;
     return;
   }
@@ -2533,6 +2554,7 @@ export function conflictingAttendance(data,{start=-Infinity,end=Infinity,session
 }
 export function decisionReceipt(data,input) {
   const receipt={rev:data.ledger.rev,type:input.type};
+  if (input.type==="withdrawAgreementOverride") receipt.shiftRemoved=typeof input.reviewedWithdrawal==="string";
   if (input.type==="close") {
     const {start,weeks,version}=data.ledger.closed;
     Object.assign(receipt,{start,weeks,version});
