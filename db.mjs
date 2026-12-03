@@ -304,7 +304,7 @@ export async function database(initialRota = demoRota, beforeClose) {
           applyDecision(d,input,actor,new Date().toISOString());
         } catch (error) {
           if (["attendance","session","deleteTraining"].includes(input.type)) error.trainingAuditScope=rejectedTrainingScope(d,input);
-          if (["contract","agreement","close","unlock","payrollWindow"].includes(input.type)) error.workforceAuditScope=rejectedWorkforceScope(d,input);
+          if (["contract","agreement","deleteAgreement","close","unlock","payrollWindow"].includes(input.type)) error.workforceAuditScope=rejectedWorkforceScope(d,input);
           if (input.type==="booking") error.bookingAuditScope=bookingRejection(d,input);
           if (["actual","departure","withdraw","copyWeek"].includes(input.type)) error.shiftAuditScope=rejectedShiftScope(d,"decision",input);
           throw error;

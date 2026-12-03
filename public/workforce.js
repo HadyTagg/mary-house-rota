@@ -853,6 +853,11 @@ export function workforceDecision(d, x, actor, stamp) {
     };
   } else if (x.type === "contract") {
     l.contractChanges = updatedContractChanges(d, x, actor, stamp);
+  } else if (x.type === "deleteAgreement") {
+    const agreement = l.agreements?.find(a => a.id === x.id && a.person === x.person);
+    if (!agreement) throw Error("This agreement is no longer on the staff member’s record.");
+    requireOpenDates(l, agreement.from, agreement.to);
+    l.agreements = l.agreements.filter(a => a !== agreement);
   } else if (x.type === "agreement") {
     const old = (l.agreements || []).find(
       (a) => a.id === x.id && a.person === x.person,

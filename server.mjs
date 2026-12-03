@@ -232,7 +232,7 @@ server = http.createServer(async (req, res) => {
         const shift=d?.rows[0], pid=input.person??shift?.person??(Array.isArray(input.people)?input.people[0]:null);
         const person=typeof pid==="string"?(await c.query("SELECT id,name FROM mh_person WHERE id=$1",[pid])).rows[0]:null;
         const day=[input.day,input.rows?.[0]?.day,shift?.day,Number.isInteger(input.week)?input.week*7:null,Number.isInteger(input.start)&&["close","payrollWindow"].includes(input.type)?input.start*7:null].find(Number.isInteger);
-        const workforceScope=r==="/api/decision" && ["contract","agreement","close","unlock","payrollWindow"].includes(input.type)
+        const workforceScope=r==="/api/decision" && ["contract","agreement","deleteAgreement","close","unlock","payrollWindow"].includes(input.type)
           ? e.workforceAuditScope ?? rejectedWorkforceScope(await db.readRota(c),input) : {};
         const trainingScope=r==="/api/decision" && ["attendance","session","deleteTraining"].includes(input.type)
           ? e.trainingAuditScope ?? rejectedTrainingScope(await db.readRota(c),input) : {};

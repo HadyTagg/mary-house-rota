@@ -1887,6 +1887,7 @@ let periodWeeks = 5,
 const decisionKey="mh-test-decision-receipt";
 function savedMessage(receipt) {
   return receipt?.type==="publish" ? "Week published · version "+receipt.version :
+    receipt?.type==="deleteAgreement" ? "Agreement deleted" :
     receipt?.type==="session" ? "Training session saved · "+receipt.session : "Changes saved";
 }
 function rememberDecision(operation,person) {
@@ -1938,7 +1939,7 @@ function watchBookingLock(getPeriod) {
   check();
 }
 let refreshAttendanceLock;
-function decisionForm(title, context, body, collect) {
+function decisionForm(title, context, body, collect, footer) {
   refreshAttendanceLock=null;
   retryDecision=null;
   pendingDecision = collect;
@@ -1946,7 +1947,7 @@ function decisionForm(title, context, body, collect) {
     title,
     context,
     body + '<div class="err" id="decisionError" role="alert"></div>',
-    button("Cancel", "close") +
+    footer ?? button("Cancel", "close") +
       button("Save", "commitDecision", "btn primary"),
   );
 }
@@ -2703,7 +2704,7 @@ document.addEventListener("click", async (ev) => {
     formBody.inert = true;
     b.disabled = true;
     try {
-      const input = retryDecision ?? {...pendingDecision(),rev:data.ledger.rev,operation:crypto.randomUUID()};
+      const input = retryDecision ?? {rev:data.ledger.rev,...pendingDecision(),operation:crypto.randomUUID()};
       rememberDecision(input.operation,selectedPerson);
       let receipt;
       try {
@@ -2713,7 +2714,13 @@ document.addEventListener("click", async (ev) => {
           retryDecision=null;
           rememberDecision(null);
           drawer.querySelectorAll("[data-retry-lock]").forEach(el=>{el.disabled=false;delete el.dataset.retryLock;});
-          b.textContent="Save";
+          b.textContent=input.type==="deleteAgreement" ? "Delete agreement" : "Save";
+          if (error.status===409 && input.type==="deleteAgreement") {
+            await reload();
+            agreementList(input.person);
+            toast("The rota changed. Review the current agreements before deleting.");
+            return;
+          }
           if (error.status===409 && input.type==="withdraw") {
             await reload();
             const current=data.shifts.find(s=>s.id===input.id);
@@ -2769,6 +2776,7 @@ document.addEventListener("click", async (ev) => {
       }
       closePanel(true);
       render(true);
+      if (input.type === "deleteAgreement") agreementList(input.person);
       toast(input.type === "deleteTraining" ? "Training session deleted" : savedMessage(receipt));
 
     } catch (e) {
@@ -3116,29 +3124,43 @@ function contractForm(id) {
   mode.onchange = $("#contractWeek").onchange = refresh;
   refresh();
 }
+function agreementDetails(a) {
+  const days = a.days.length === 7 ? "All days" : a.days.map(day => dayNames[day]).join(", ") || "No days";
+  const rules = [
+    a.selectedDaysOnly ? "Applies on " + days : "Agreed days · " + days,
+    a.kinds.length === Object.keys(templates).length ? "All shift types" : a.kinds.join(", ") || "No shift types",
+    a.start != null && "From " + clock(a.start), a.end != null && "Finish by " + clock(a.end),
+    a.limit != null && hours(a.limit) + " h per week maximum",
+    a.maxShifts != null && a.maxShifts + " shifts per week maximum",
+    a.maxConsecutive != null && a.maxConsecutive + " consecutive shifts maximum"
+  ].filter(Boolean);
+  const format = {day:"numeric",month:"short",year:"numeric"};
+  return '<strong>' + (a.firm ? "Firm restriction" : "Preference") + '</strong> · ' +
+    dateLabel(a.from,format) + " – " + dateLabel(a.to,format) +
+    '<p class="sub">' + esc(rules.join(" · ")) + '</p>';
+}
 function agreementList(id) {
+  const agreements = (data.ledger.agreements || []).filter(a => a.person === id)
+    .sort((a,b) => a.from - b.from || a.to - b.to);
   panel(
     "Flexible working agreements",
     esc(getPerson(id).name),
     command("Add agreement", "agreement", id) +
-      (data.ledger.agreements || []).filter(a => a.person === id)
-        .sort((a,b) => a.from - b.from || a.to - b.to)
-        .map(a => {
-          const days = a.days.length === 7 ? "All days" : a.days.map(day => dayNames[day]).join(", ") || "No days";
-          const rules = [
-            a.selectedDaysOnly ? "Applies on " + days : "Agreed days · " + days,
-            a.kinds.length === Object.keys(templates).length ? "All shift types" : a.kinds.join(", ") || "No shift types",
-            a.start != null && "From " + clock(a.start), a.end != null && "Finish by " + clock(a.end),
-            a.limit != null && hours(a.limit) + " h per week maximum",
-            a.maxShifts != null && a.maxShifts + " shifts per week maximum",
-            a.maxConsecutive != null && a.maxConsecutive + " consecutive shifts maximum"
-          ].filter(Boolean);
-          return '<div class="listitem"><strong>' + (a.firm ? "Firm restriction" : "Preference") + '</strong> · ' +
-            dateLabel(a.from,{day:"numeric",month:"short",year:"numeric"}) + " – " +
-            dateLabel(a.to,{day:"numeric",month:"short",year:"numeric"}) + " " +
-            command("Edit", "agreement", id + "," + a.id) + '<p class="sub">' + esc(rules.join(" · ")) + '</p></div>';
-        }).join(""),
+      (agreements.map(a => '<div class="listitem">' + agreementDetails(a) +
+        command("Edit", "agreement", id + "," + a.id) + " " +
+        command("Delete", "deleteagreement", a.id) + '</div>').join("") ||
+        "<p>No flexible working agreements recorded.</p>"),
   );
+}
+function confirmAgreementDeletion(key) {
+  const agreement = data.ledger.agreements?.find(a => a.id === key);
+  if (!agreement) return;
+  const {person, id} = agreement, rev = data.ledger.rev;
+  decisionForm("Delete agreement?", esc(getPerson(person).name),
+    agreementDetails(agreement) + "<p>The planner will stop checking this rule. Existing shifts and published rotas are kept.</p>",
+    () => ({type:"deleteAgreement",person,id,rev}),
+    command("Cancel","agreements",person) + button("Delete agreement","commitDecision","btn danger"));
+  showDecisionLock(lockedPeriod(data.ledger, agreement.from, agreement.to));
 }
 const dayNames = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 function ticks(name, items, chosen) {
@@ -3892,6 +3914,7 @@ document.addEventListener("click", (ev) => {
     },
     staffagreements: () => agreementList(k.staffagreements),
     agreements: () => agreementList(k.agreements),
+    deleteagreement: () => confirmAgreementDeletion(k.deleteagreement),
     agreement: () => agreementForm(...k.agreement.split(",")),
     editrole: () => editRole(k.editrole),
     wholesick: () => sicknessForm(data.shifts.find((a) => a.id === k.wholesick), null, "whole"),

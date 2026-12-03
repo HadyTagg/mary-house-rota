@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {demoRota} from "../seed.mjs";
 import {applyDecision, issueConflicts, shiftCredit, templates, validate, saveMetadata, existingOperation} from "../public/core.js";
 import {agreementConflicts} from "../public/workforce.js";
-import {auditSnapshot, auditChanges} from "../public/audit-model.js";
+import {auditSnapshot, auditChanges, rejectedWorkforceScope} from "../public/audit-model.js";
 import {publishedWeek} from "../published.mjs";
 
 const person = "MH001";
@@ -124,6 +124,51 @@ function approve(d, duty) {
   d.ledger.rev++;
   return input;
 }
+
+test("deleting a rule lifts only its checks and retains shifts, publications and override history", () => {
+  const d = demoRota(), duty = shift(7,"Late");
+  rule(d,{kinds:["Early"]});
+  rule(d,{kinds:["Late"],firm:false});
+  const [firm, preference] = d.ledger.agreements;
+  approve(d,duty);
+  publish(d,1);
+  const before = structuredClone(d), snapshot = auditSnapshot(d);
+  save(d,"deleteAgreement",{person,id:firm.id});
+  assert.deepEqual(d.ledger.agreements,[preference]);
+  assert.deepEqual(d.shifts,before.shifts);
+  assert.deepEqual(d.ledger.publications,before.ledger.publications);
+  assert.deepEqual(d.ledger.agreementOverrides,before.ledger.agreementOverrides);
+  assert.deepEqual(issueConflicts(d,1),[]);
+  validate(d,shift(8,"Late"));
+  assert.equal(agreementConflicts(d,shift(8))[0].firm,false);
+  const [event] = auditChanges(snapshot,auditSnapshot(d),"deleteAgreement","fixture");
+  assert.equal(event.verb,"removed");
+  assert.equal(event.record,firm.id);
+  assert.deepEqual(event.spans,[[firm.from,firm.to]]);
+  assert.deepEqual(event.people,[person]);
+  assert.ok(!JSON.stringify(event).includes("Private note"));
+  save(d,"deleteAgreement",{person,id:preference.id});
+  assert.deepEqual(agreementConflicts(d,shift(8)),[]);
+  rule(d,{kinds:["Early"]});
+  assert.throws(() => publish(d,1),/Firm restriction/);
+});
+
+test("deletion rejects stale, mismatched and payroll-locked requests without altering records", () => {
+  const d = demoRota();
+  rule(d,{from:-7,to:35});
+  const {id} = d.ledger.agreements[0];
+  const input = {type:"deleteAgreement",id,person,from:50,to:51};
+  const before = structuredClone(d);
+  assert.throws(() => save(d,input.type,{id,person:"MH002"}),/no longer/);
+  assert.throws(() => save(d,input.type,{person,id:"missing"}),/no longer/);
+  assert.throws(() => save(d,input.type,{...input,rev:d.ledger.rev-1}),{code:"STALE"});
+  assert.deepEqual(d,before);
+  save(d,"close",{start:0,weeks:4});
+  const locked = structuredClone(d);
+  assert.throws(() => save(d,input.type,input),/locked/);
+  assert.deepEqual(d,locked);
+  assert.deepEqual(rejectedWorkforceScope(d,input),{type:"agreement",record:id,spans:[[-7,35]],first:-7,last:35});
+});
 
 test("a one-off duty approval records the decision, survives reissue and cannot approve a copied or changed shift", () => {
   const d = demoRota(), duty = shift(7,"Late",[[900,1140]]);

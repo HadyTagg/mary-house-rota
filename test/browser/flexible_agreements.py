@@ -46,6 +46,11 @@ def run(page, view, signer, other, reader, staff, navigate, request, decision):
     agreements()
     expect(view.locator("#drawer .listitem")).to_contain_text("Applies on Mon")
     expect(view.locator("#drawer .listitem")).to_contain_text("2 consecutive shifts maximum")
+    view.get_by_role("button",name="Delete",exact=True).click()
+    expect(view.locator("#drawer")).to_contain_text("Firm restriction")
+    expect(view.locator("#drawer")).to_contain_text("Applies on Mon")
+    view.get_by_role("button",name="Cancel",exact=True).click()
+    expect(view.locator("#drawer .listitem")).to_have_count(1)
     view.get_by_role("button",name="Edit",exact=True).click()
     expect(view.locator("#agreeScope")).to_have_value("selected")
     expect(view.locator("#agreeConsecutive")).to_have_value("2")
@@ -72,6 +77,25 @@ def run(page, view, signer, other, reader, staff, navigate, request, decision):
     assert issued["published"]
     assert "Private fictional arrangement" not in str(issued)
     assert "maxConsecutive" not in str(issued)
+
+    # Another manager edits this preference while the confirmation is open.
+    agreements()
+    view.get_by_role("button",name="Delete",exact=True).click()
+    agreement = request(page,"rota")["ledger"]["agreements"][0]
+    rev = request(signer,"rota")["ledger"]["rev"]
+    request(signer,"decision",{**agreement,"rev":rev,"type":"agreement","maxConsecutive":4})
+    view.get_by_role("button",name="Delete agreement",exact=True).click()
+    expect(view.locator("#drawer .listitem")).to_contain_text("4 consecutive shifts maximum")
+    request(reader,"decision",dict(type="deleteAgreement",id=agreement["id"],person=person,rev=rev+1),403)
+    view.get_by_role("button",name="Delete",exact=True).click()
+    expect(view.locator("#drawer")).to_contain_text("4 consecutive shifts maximum")
+    view.get_by_role("button",name="Delete agreement",exact=True).click()
+    expect(view.locator("#drawer")).to_contain_text("No flexible working agreements recorded")
+    agreements()
+    expect(view.locator("#drawer .listitem")).to_have_count(0)
+    assert request(reader, f"planner?week={week}&layout=compact") == issued
+    rows = request(page,"audit",dict(export=True,record=agreement["id"]))["rows"]
+    assert any(e["action"] == "deleteAgreement" and e["outcome"] == "completed" for e in rows)
 
 
 if __name__ == "__main__":

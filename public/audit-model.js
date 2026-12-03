@@ -220,9 +220,12 @@ export function rejectedWorkforceScope(data,input) {
     const start=input.week*7;
     spans=[[start,start+(input.once ? 6 : 0)]];
     if (data.people.some(p=>p.id===input.person)) record=[input.person,input.week,!!input.once].join("/");
-  } else if (input.type==="agreement") {
+  } else if (input.type==="agreement" || input.type==="deleteAgreement") {
     const old=data.ledger.agreements?.find(a=>a.id===input.id && a.person===input.person);
     record=old?.id;
+    if (input.type==="deleteAgreement") {
+      return old ? {type:"agreement",record,spans:[[old.from,old.to]],first:old.from,last:old.to} : {};
+    }
     const proposed=[input.from,input.to];
     spans=mergeAuditSpans([
       ...(old ? [[old.from,old.to]] : []),
