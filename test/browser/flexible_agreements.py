@@ -22,7 +22,7 @@ def run(page, view, signer, other, reader, staff, navigate, request, decision):
     view.locator("[data-agreement]").click()
     any_day = view.get_by_role("radio", name="Any day", exact=True)
     working = view.get_by_role("radio", name="Only works on these days")
-    special = view.get_by_role("radio", name="Special rules on these days")
+    special = view.get_by_role("radio", name="Apply this rule only on these days")
     expect(any_day).to_be_checked()
     expect(view.locator("#agreementDaySelection")).to_be_hidden()
     expect(view.locator("#agreeStart")).to_be_hidden()

@@ -46,7 +46,7 @@ Open **Staff → Edit profile → Flexible working agreements**. Choose **Firm r
 | --- | --- |
 | Up to three consecutive shifts on any day | Choose **Any day**. Open **Weekly and consecutive limits** and enter **3** for **Maximum consecutive shifts**. |
 | Friday is their only working day | Choose **Only works on these days** and select just **Fri**. The planner flags shifts on other days. Weekly limits count the whole week. |
-| They can work any day but must finish by 15:00 on Friday | Choose **Special rules on these days** and select just **Fri**. Open **Shift types and times** and set **Latest finish** to **15:00**. Any weekly limit on this rule counts only shifts starting on the selected weekdays within the agreement dates. |
+| They can work any day but must finish by 15:00 on Friday | Choose **Apply this rule only on these days** and select just **Fri**. Open **Shift types and times** and set **Latest finish** to **15:00**. Any weekly limit on this rule counts only shifts starting on the selected weekdays within the agreement dates. |
 
 Select several weekdays together when the same conditions apply. For different conditions, save one agreement and add the next from the staff member’s agreement list. **Check existing shifts** previews conflicts before saving. Editing an agreement opens the sections that already contain rules or notes.
 

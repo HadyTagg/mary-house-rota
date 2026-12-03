@@ -3213,7 +3213,7 @@ function agreementForm(id, key) {
   const allDays = dayNames.map((_, i) => i);
   const kinds = Object.keys(templates);
   const scope = a?.selectedDaysOnly ? "selected" : a && a.days.length !== 7 ? "working" : "all";
-  const scopeOptions = [["all","Any day"], ["working","Only works on these days"], ["selected","Special rules on these days"]];
+  const scopeOptions = [["all","Any day"], ["working","Only works on these days"], ["selected","Apply this rule only on these days"]];
   const hasShiftRule = a && (a.kinds.length !== kinds.length || a.start != null || a.end != null);
   const hasLimits = a && (a.limit != null || a.maxShifts != null || a.maxConsecutive != null);
   decisionForm(
