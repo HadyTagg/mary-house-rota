@@ -4,7 +4,7 @@ import {installStaffPickers} from "./staff-picker.js";
 import {
   roleList, orderedPlannerRoles, roleTitle, isArchived,
   roleName,
-  contractAt, contractPatternAt,
+  contractAt, contractPatternAt, contractTerms, updatedContractChanges,
   agreementConflicts,
   sicknessTiming, departureSuggestion, weekLeaveDuties, leaveDutyOn, individualLeaveTiming,
   absenceOutcome,
@@ -2953,7 +2953,7 @@ function profileForm(id) {
       role: $("#staffRole").value,
       roleDay: ($("#roleDay") ? readDay("roleDay") : week*7),
       payRef: $("#payRef").value,
-      contract: p ? undefined : enteredMinutes("baseHours"),
+      contract: p ? undefined : contractInputMinutes($("#baseHours").value),
     }),
   );
   // Follow history while browsing dates, and retain an explicit choice while editing.
@@ -3006,48 +3006,70 @@ function editRole(id) {
     }),
   );
 }
-function contractForm(id, day=week*7, edits=new Map()) {
-  decisionForm(
-    "Contract hours",
-    esc(getPerson(id).name),
-      select(
-        "Change",
-        "contractMode",
-        [
-          ["once", "One week only"],
-          ["pattern", "Usual hours or repeating pattern"],
-        ],
-        "once",
-      ) +
-      dateField("Week containing date", "contractWeek", day) +
-      field("Weekly hours", "patternHours", hours(contractAt(data, id, weekOfDay(day)))) +
-      '<p class="sub" id="contractHelp">This change applies to the selected week only.</p>',
-    () => {
-      const raw = $("#patternHours")
-        .value.split(",")
-        .map((t) => t.trim());
-      if (raw.some((t) => !t || !Number.isFinite(Number(t))))
-        throw Error("Enter weekly hours, for example 30, 36.");
-      return {
-        type: "contract",
-        person: id,
-        week: weekOfDay(readDay("contractWeek")),
-        once: $("#contractMode").value === "once",
-        pattern: raw.map((t) => wholeMinutesFromHours(Number(t))),
-      };
-    },
-  );
-  retainDatedEdits("contractWeek",edits,(next,fields)=>contractForm(id,next,fields));
-  $("#contractMode").onchange = () => {
-    const once=$("#contractMode").value==="once";
-    const selectedWeek=weekOfDay(day);
-    if (!edits.has("patternHours"))
-      $("#patternHours").value=once ? hours(contractAt(data,id,selectedWeek)) :
-        contractPatternAt(data,id,selectedWeek).map(hours).join(", ");
-    $("#contractHelp").textContent=once ? "This change applies to the selected week only." :
-      "Enter one value, or a repeating sequence such as 30, 36. The pattern starts in the selected week.";
-  };
-  $("#contractMode").onchange();
+function contractInputMinutes(value) {
+  const text = value.trim();
+  if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(text) || Number(text) > 168)
+    throw Error("Enter weekly hours between 0 and 168, using decimals for part hours.");
+  return wholeMinutesFromHours(Number(text));
+}
+function contractForm(id) {
+  const drafts = new Map();
+  function proposal() {
+    const mode = $("#contractMode").value;
+    const selected = weekOfDay(readDay("contractWeek"));
+    if (!validWeek(selected)) throw Error("Choose a date in the contract week.");
+    return {type:"contract", person:id, week:selected, once:mode !== "pattern",
+      ...(mode === "restore" ? {removeOverride:true} : {pattern:$("#patternHours").value.split(",").map(contractInputMinutes)})};
+  }
+  decisionForm("Contract hours", esc(getPerson(id).name),
+    dateField("Week containing date", "contractWeek", week * 7) +
+    '<p class="sub" id="currentContract"></p>' +
+    select("Change", "contractMode", [
+      ["once", "One week only"], ["pattern", "Usual hours or repeating pattern"], ["restore", "Remove one-week override"]
+    ], "once") + field("Weekly hours", "patternHours", "") +
+    '<p class="sub" id="contractHelp"></p><div class="impact" id="contractPreview" aria-live="polite"></div>', proposal);
+  const mode = $("#contractMode"), input = $("#patternHours"), preview = $("#contractPreview");
+  function showPreview() {
+    try {
+      const edit = proposal();
+      const changes = updatedContractChanges(data, edit);
+      const projected = {...data, ledger:{...data.ledger, contractChanges:changes}};
+      const weeks = [];
+      for (let w = edit.week; w < edit.week + 4 && validWeek(w); w++) {
+        const terms = contractTerms(projected, id, w);
+        weeks.push('<li>' + short(w * 7) + ' · <strong>' + hours(terms.minutes) + ' h</strong>' +
+          (terms.override ? ' · One-week override' : '') + '</li>');
+      }
+      preview.classList.remove("warn");
+      preview.innerHTML = '<strong>Next four weeks after saving</strong><ul>' + weeks.join("") + '</ul>';
+    } catch (err) {
+      preview.classList.add("warn");
+      preview.textContent = err.message;
+    }
+  }
+  function refresh() {
+    const selected = weekOfDay(readDay("contractWeek"));
+    const once = mode.value === "once", restore = mode.value === "restore";
+    input.closest("label").hidden = restore;
+    $("#contractHelp").textContent = restore ? "This week will follow the usual contract again." : once ?
+      "Applies to this week only. Hours round to the nearest quarter hour." :
+      "Enter the weekly hours in order, separated by commas. The first value applies to the selected week. Hours round to the nearest quarter hour.";
+    if (validWeek(selected)) {
+      const terms = contractTerms(data, id, selected);
+      $("#currentContract").textContent = "Week beginning " + long(selected * 7) + " · " +
+        hours(terms.minutes) + " h contracted" + (terms.override ? " · One-week override (usual " + hours(terms.usualMinutes) + " h)" : "") +
+        (terms.values.length > 1 ? " · Week " + (terms.offset + 1) + " of " + terms.values.length : "");
+      mode.querySelector('option[value="restore"]').disabled = !terms.override;
+      input.value = drafts.get(mode.value) ?? (once ? hours(terms.minutes) :
+        contractPatternAt(data, id, selected).map(hours).join(", "));
+    } else {
+      $("#currentContract").textContent = "";
+    }
+    showPreview();
+  }
+  input.oninput = () => { drafts.set(mode.value, input.value); showPreview(); };
+  mode.onchange = $("#contractWeek").onchange = refresh;
+  refresh();
 }
 function agreementList(id) {
   panel(

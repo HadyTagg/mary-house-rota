@@ -43,20 +43,45 @@ export function orderedPlannerRoles(labels, order) {
 export function roleName(d, id) {
   return roleList(d).find((r) => r.id === id)?.name || id;
 }
-function contractTerms(d, id, week) {
+export function contractTerms(d, id, week) {
   const changes = d.ledger.contractChanges ?? [];
   const override = changes.findLast(c => c.person === id && c.once && c.week === week);
   const pattern = latestEffective(changes, week, "week", c => c.person === id && !c.once);
   const values=pattern?.pattern ?? [d.ledger.contracts[id] ?? 0];
-  return {values,offset:pattern ? (week-pattern.week)%values.length : 0,override};
+  const offset = pattern ? (week - pattern.week) % values.length : 0;
+  const usualMinutes = quarter(values[offset]);
+  return {values, offset, override, usualMinutes, minutes:quarter(override?.pattern?.[0] ?? values[offset])};
 }
 export function contractAt(d, id, week) {
-  const {values,offset,override}=contractTerms(d,id,week);
-  return quarter(override?.pattern[0] ?? values[offset]);
+  return contractTerms(d, id, week).minutes;
 }
 export function contractPatternAt(d, id, week) {
   const {values,offset}=contractTerms(d,id,week);
   return values.slice(offset).concat(values.slice(0,offset)).map(quarter);
+}
+// Project a contract edit without mutating the ledger. Preview and save use the same rules.
+export function updatedContractChanges(data, input, actor, stamp) {
+  const {person, week, once = false, pattern, removeOverride = false} = input;
+  if (!data.people.some(p => p.id === person) || !validWeek(week))
+    throw Error("Choose a staff member and a valid contract week.");
+  if (typeof once !== "boolean" || typeof removeOverride !== "boolean" || (removeOverride && !once))
+    throw Error("Choose a valid contract change.");
+  if (!removeOverride) {
+    if (!Array.isArray(pattern) || !pattern.length || (once && pattern.length !== 1))
+      throw Error(once ? "Enter a single number of hours for this week." : "Enter the hours for each week in the pattern.");
+    if (pattern.some(n => !inRange(n, 10080))) throw Error("Weekly hours must be between 0 and 168.");
+  }
+  const ledger = data.ledger;
+  const changes = ledger.contractChanges ?? [];
+  if (once) requireOpenDates(ledger, week * 7, week * 7 + 6);
+  else requireOpenEffective(ledger, week * 7, changes.filter(c => c.person === person && !c.once).map(c => c.week * 7));
+
+  const retained = changes.filter(c => c.person !== person || c.week !== week || !!c.once !== once);
+  if (removeOverride) {
+    if (retained.length === changes.length) throw Error("This week already follows the usual contract.");
+    return retained;
+  }
+  return retained.concat({person, week, once, pattern:pattern.map(quarter), actor, stamp});
 }
 function inRange(n, max) {
   return Number.isInteger(n) && n >= 0 && n <= max;
@@ -724,31 +749,7 @@ export function workforceDecision(d, x, actor, stamp) {
       payRef,
     };
   } else if (x.type === "contract") {
-    if (
-      !person ||
-      !validWeek(x.week) ||
-      !Array.isArray(x.pattern) ||
-      !x.pattern.length ||
-      x.pattern.length > (x.once ? 1 : 5) ||
-      x.pattern.some((n) => !inRange(n, 10080))
-    )
-      throw Error("Enter valid weekly hours.");
-    openDay(d, x.week * 7);
-    if (!x.once) requireOpenEffective(l,x.week*7,(l.contractChanges || [])
-      .filter(c=>c.person===x.person && !c.once).map(c=>c.week*7));
-    l.contractChanges = (l.contractChanges || [])
-      .filter(
-        (c) =>
-          !(c.person === x.person && c.week === x.week && c.once === !!x.once),
-      )
-      .concat({
-        person: x.person,
-        week: x.week,
-        once: !!x.once,
-        pattern: x.pattern.map(quarter),
-        actor,
-        stamp,
-      });
+    l.contractChanges = updatedContractChanges(d, x, actor, stamp);
   } else if (x.type === "agreement") {
     if (
       !person ||
