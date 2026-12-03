@@ -114,8 +114,10 @@ export function agreementWorkloads(data, records, proposal) {
     const key = shift.person + "/" + week;
     const total = weeks.get(key) ?? {minutes:0, shifts:0, days:new Set(), calendar};
     if (shift.status !== "Requested") {
-      if (!calendar.has(day)) calendar.set(day, {minutes:0, shifts:0});
-      addWorkingAssignment(total, duties, calendar.get(day));
+      if (!calendar.has(day)) calendar.set(day, {minutes:0, shifts:0, assignments:[]});
+      const daily = calendar.get(day);
+      addWorkingAssignment(total, duties, daily);
+      daily.assignments.push({shift, duties});
     }
     weeks.set(key, total);
     assignments.set(shift.id, {duties, total});
@@ -130,7 +132,7 @@ export function agreementWorkloads(data, records, proposal) {
   for (const calendar of calendars.values()) {
     for (const start of calendar.keys()) {
       if (calendar.has(start - 1)) continue;
-      const run = {end:start};
+      const run = {start, end:start};
       let count = 0;
       for (let day = start; calendar.has(day); day++) {
         const work = calendar.get(day);
@@ -202,12 +204,25 @@ function consecutiveConflict(a, calendar, day) {
     if (!agreementAppliesOn(a, d)) continue;
     const count = calendar.get(d).consecutive;
     if (count > a.maxConsecutive)
-      return count + " consecutive shifts by " + dateLabel(d, {weekday:"short", day:"numeric", month:"short"}) +
-        " (maximum " + a.maxConsecutive + ")";
+      return {day:d, text:count + " consecutive shifts by " + dateLabel(d, {weekday:"short", day:"numeric", month:"short"}) +
+        " (maximum " + a.maxConsecutive + ")"};
     return;
   }
 }
-export function agreementConflicts(d, shift, duties, workingWeek, record) {
+// Stable across reloads and independent of insertion order. A copied shift has its own ID.
+function agreementDutyKey(shift, duties) {
+  return JSON.stringify([shift.id, shift.day, shift.kind, shift.parts, duties]);
+}
+function agreementRosterKey(totals, first, last, applies) {
+  const members = [];
+  for (let day = first; day <= last; day++) {
+    const work = totals.calendar.get(day);
+    if (!work || (applies && !applies(day))) continue;
+    for (const {shift, duties} of work.assignments) members.push(agreementDutyKey(shift, duties));
+  }
+  return members.sort();
+}
+export function agreementConflicts(d, shift, duties, workingWeek, record, includeKeys = false) {
   const agreements=(d.ledger.agreements || []).filter(a=>a.person===shift.person);
   if (!agreements.length) return [];
   if (!duties) {
@@ -224,7 +239,21 @@ export function agreementConflicts(d, shift, duties, workingWeek, record) {
   const overnight = duties.at(-1)[1] >= (day + 1) * 1440;
   const result = [];
   for (const a of agreements) {
-    const reasons = [];
+    const reasons = [], approved = [], keys = [];
+    const approvals = a.firm ? (d.ledger.agreementOverrides ?? []).filter(o => o.person === shift.person && o.status === "Approved") : [];
+    function add(messages, scope, context) {
+      if (!messages.length) return;
+      if (a.firm && (includeKeys || approvals.length)) {
+        const key = JSON.stringify([a.id, a.version ?? 0, scope, context()]);
+        if (approvals.some(o => o.keys.includes(key))) {
+          approved.push(...messages);
+          return;
+        }
+        if (includeKeys) keys.push(key);
+      }
+      reasons.push(...messages);
+    }
+    const dutyReasons = [];
     for (const [from, to, startsOn] of checks) {
       const dutyDay = startsOn ?? dayOfMinute(from);
       if (!agreementAppliesOn(a, dutyDay)) continue;
@@ -239,25 +268,36 @@ export function agreementConflicts(d, shift, duties, workingWeek, record) {
       if (timing) restrictions.push(timing);
       if (restrictions.length) {
         const label = dateLabel(dayOfMinute(from),{weekday:"short",day:"numeric",month:"short"});
-        reasons.push(label + " " + dutyTime([from,to]) + " · " + restrictions.join(". "));
+        dutyReasons.push(label + " " + dutyTime([from,to]) + " · " + restrictions.join(". "));
       }
     }
     // Weekly limits belong to the first working duty's week, once per assignment.
     // A cap applies to the week when it governs a working assignment in that week,
     // even if the proposed addition starts before its effective date.
+    add(dutyReasons, "duty", () => [agreementDutyKey(shift, duties), checks, dutyReasons]);
+    const weekReasons = [];
     const weekTotal = weeklyAgreementTotal(a, totals, day);
     if (weekTotal) {
       if (a.limit != null && weekTotal.minutes > a.limit)
-        reasons.push("weekly limit is " + hours(a.limit) + " hours");
+        weekReasons.push("weekly limit is " + hours(a.limit) + " hours");
       if (a.maxShifts != null && weekTotal.shifts > a.maxShifts)
-        reasons.push("weekly limit is " + a.maxShifts + " shifts");
+        weekReasons.push("weekly limit is " + a.maxShifts + " shifts");
     }
+    add(weekReasons, "week", () => {
+      const first = weekOfDay(day) * 7;
+      return agreementRosterKey(totals, first, first + 6, a.selectedDaysOnly ? d => agreementAppliesOn(a, d) : null);
+    });
     if (shift.status !== "Requested") {
       const consecutive = consecutiveConflict(a, totals.calendar, day);
-      if (consecutive) reasons.push(consecutive);
+      if (consecutive) add([consecutive.text], "run", () => {
+        const run = totals.calendar.get(day).run;
+        return agreementRosterKey(totals, run.start, consecutive.day);
+      });
     }
     if (reasons.length)
-      result.push({firm:a.firm,text:(a.firm ? "Firm restriction" : "Preference") + " · " + reasons.join(". ")});
+      result.push({firm:a.firm,text:(a.firm ? "Firm restriction" : "Preference") + " · " + reasons.join(". "),
+        ...(includeKeys && a.firm ? {keys} : {})});
+    if (approved.length) result.push({firm:false, overridden:true, text:"Manager override · " + approved.join(". ")});
   }
   return result;
 }
@@ -848,6 +888,7 @@ export function workforceDecision(d, x, actor, stamp) {
       .filter((a) => a !== old)
       .concat({
         id: old?.id ?? "A" + (l.rev + 1),
+        version: l.rev + 1,
         person: x.person,
         from: x.from,
         to: x.to,

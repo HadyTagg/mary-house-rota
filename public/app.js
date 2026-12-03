@@ -707,6 +707,10 @@ function sectionHeader(title, actions = "") {
   return '<header class="section-head"><h3>' + title + '</h3>' +
     (actions ? '<div class="actions">' + actions + '</div>' : "") + '</header>';
 }
+function agreementWarning(c) {
+  return '<div class="impact warn"><p>' + esc(c.text) + '</p>' +
+    (c.firm && c.shift ? command("Review shift", "edit", c.shift) : "") + '</div>';
+}
 function checks() {
   return (
     '<div class="pane">' + sectionHeader("Staffing checks") +
@@ -716,7 +720,7 @@ function checks() {
     coverDetails.filter(s=>s.band==="Daily" && s.have>=s.need).map(s=>
       '<p class="impact">'+short(s.day)+" · Daily cover · "+esc(roleText(s.role))+" · "+s.have+" of "+s.need+"</p>").join("") +
     issueConflicts(data, week,londonDay())
-      .map((c) => '<p class="impact">' + esc(c.text) + "</p>")
+      .map(agreementWarning)
       .join("") +
     "</div>"
   );
@@ -873,7 +877,7 @@ function closePanel(force = false) {
 }
 let formChanged = false;
 const dirty = () =>
-  formChanged || (draft && JSON.stringify(draft) !== savedDraft);
+  formChanged || $("#overrideFirm")?.checked || (draft && JSON.stringify(draft) !== savedDraft);
 drawer.addEventListener("input", () => {
   if (drawer.querySelector("#decisionError")) formChanged = true;
 });
@@ -926,7 +930,7 @@ function editor(a,civilDay,candidates) {
   if (period) {
     panel("Shift details",short(a.day),lockBanner(period)+"<p><strong>"+esc(getPerson(a.person).name)+" · "+
       esc(a.kind)+"</strong><br>"+a.parts.map(r=>r.map(clock).join("–")).join(" / ")+"</p>"+
-      outcomeLines(a,workedEntries(data).get(a.id)));
+      outcomeLines(a,workedEntries(data).get(a.id)) + agreementOverrideHistory(a.id,true));
     return;
   }
   if (tab !== "rota") {
@@ -1023,6 +1027,9 @@ function editorForm(focus = true) {
     a.id ? "Edit shift" : "Add shift",
     short(a.day),
     '<div id="impact"></div>' +
+      '<div id="agreementException" hidden><label class="attendee"><input type="checkbox" id="overrideFirm">Override the listed firm restrictions for this shift</label>' +
+      '<label class="field" id="exceptionReasonField" hidden>Manager reason<input id="exceptionReason" maxlength="500"></label></div>' +
+      agreementOverrideHistory(a.id) +
       (a.id && a.status === "Confirmed"
         ? '<section class="outcome"><strong>Planned ' +
           esc(roleText(assignedRole(data, a))) +
@@ -1063,7 +1070,7 @@ function editorForm(focus = true) {
       '<div id="error" role="alert" class="err"></div>',
     (a.id ? command("Delete shift", "withdraw", a.id) : "") +
       button("Cancel", "close") +
-      button("Save shift", "save", "btn primary", "check"),
+      button('<span id="shiftSaveLabel">Save shift</span>', "save", "btn primary", "check"),
     focus,
   );
   impact();
@@ -1089,6 +1096,19 @@ function sync() {
     draft.credit = NaN;
   }
 }
+function agreementOverrideHistory(id, readOnly = false) {
+  const history = (data.ledger.agreementOverrides ?? []).filter(o => o.shift === id);
+  if (!history.length) return "";
+  return '<details><summary>Override history</summary>' + history.map(o =>
+    '<p>' + esc(o.stamp.replace("T"," ").slice(0,16)) + ' UTC · ' + esc(o.actor) + ' · ' + esc(o.status) + '</p><p>' +
+    esc(o.summary) + '</p><p>' + esc(o.reason) + '</p>' +
+    (o.endedBy ? '<p>Withdrawn by ' + esc(o.endedBy) + ' · ' + esc(o.endedAt.slice(0,10)) + '</p>' : "") +
+    (!readOnly && o.status === "Approved" ? command("Withdraw override", "withdrawapproval", o.id) : "")).join("") + '</details>';
+}
+function pendingAgreementOverride() {
+  if ($("#overrideFirm")?.checked)
+    return {rev:Number($("#agreementException").dataset.rev), reason:$("#exceptionReason").value.trim()};
+}
 let reviewedStaffing, staffingIntent;
 function impact() {
   reviewedStaffing=undefined;
@@ -1097,10 +1117,23 @@ function impact() {
   if (!box) return;
   $("#creditHint").textContent = Number.isFinite(a.credit)
     ? "Credited hours · " + hours(a.credit) + " h" : "Enter start and finish times.";
+  const exception = $("#agreementException");
+  const agreementScope = JSON.stringify([data.ledger.rev, a.person, a.day, a.kind, a.parts]);
+  if (exception.dataset.review !== agreementScope) {
+    $("#overrideFirm").checked = false;
+    $("#exceptionReason").value = "";
+    exception.dataset.review = agreementScope;
+    exception.dataset.rev = String(data.ledger.rev);
+  }
+  const approval = pendingAgreementOverride();
+  $("#exceptionReasonField").hidden = !approval;
+  $("#shiftSaveLabel").textContent = approval ? "Override and save shift" : "Save shift";
   try {
-    validate(data,{...a,status:"Confirmed"});
+    validate(data,{...a,status:"Confirmed"},{agreementOverride:approval});
+    exception.hidden = !agreementConflicts(data,a).some(c => c.firm);
     if (a.kind==="Split") $("#creditHint").textContent+=" · Second interval starts "+long(dayOfMinute(ranges(a)[1][0]));
   } catch (e) {
+    exception.hidden = !e.agreementConflict && !approval;
     box.innerHTML =
       '<div class="impact warn"><div class="impact-title">' +
       I("alert") +
@@ -1206,7 +1239,7 @@ function quickShift(person, day = week * 7) {
     $("#quickOptions").innerHTML = ["Early", "Late", "Long day", "Night"]
       .map((kind) => {
         const a = candidate(kind);
-        let conflict = "",
+        let conflict = "", reviewRestriction = false,
           preference = "";
         if (a.person)
           try {
@@ -1216,6 +1249,7 @@ function quickShift(person, day = week * 7) {
               .join(" · ");
           } catch (e) {
             conflict = e.message;
+            reviewRestriction = !!e.agreementConflict;
           }
         const [s, e] = a.parts[0];
         return (
@@ -1224,10 +1258,11 @@ function quickShift(person, day = week * 7) {
           '" data-quick="' +
           kind +
           '" ' +
-          (!a.person || conflict ? "disabled" : "") +
+          (reviewRestriction ? 'data-review-kind="' + esc(kind) + '" aria-label="Review ' + esc(kind.toLowerCase()) + ' restriction"' :
+            !a.person || conflict ? "disabled" : "") +
           "><strong>" +
           I(styleOf(kind)[1]) +
-          "Add " +
+          (reviewRestriction ? "Review " : "Add ") +
           kind.toLowerCase() +
           "</strong><span>" +
           clock(s) +
@@ -1252,6 +1287,12 @@ function quickShift(person, day = week * 7) {
     options();
   };
   $("#quickOptions").onclick = (ev) => {
+    const review = ev.target.closest("[data-review-kind]");
+    if (review) {
+      editor(candidate(review.dataset.reviewKind));
+      $("#overrideFirm")?.focus();
+      return;
+    }
     const b = ev.target.closest("[data-quick]");
     if (b && !b.disabled) save(candidate(b.dataset.quick));
   };
@@ -1502,6 +1543,9 @@ async function save(a) {
   else if (!a) {
     sync();
     a = structuredClone(draft);
+    delete a.agreementOverride;
+    const approval = pendingAgreementOverride();
+    if (approval) a.agreementOverride = approval;
   }
   const controls = Array.from(
     drawer.querySelectorAll("button,input,select,textarea"),
@@ -1510,7 +1554,7 @@ async function save(a) {
 
   try {
     // The server checks the current training capacity on submission and audits a payroll refusal.
-    if (!retryShift) validate(data, a, {checkTrainingCapacity:false});
+    if (!retryShift) validate(data, a, {checkTrainingCapacity:false, agreementOverride:a.agreementOverride});
     const pickup = retryShift ? retryShift.pickup : annualPickup(data,a);
     if (!retryShift && pickup && !confirm(getPerson(a.person).name+" already has annual leave booked. Add this "+
       hours(a.credit)+" h shift and keep the booked leave?")) return;
@@ -1914,7 +1958,7 @@ function openPublish() {
         gaps().length +
         " staffing gaps. Publishing freezes the current week.</p>" +
         issueConflicts(data, week)
-          .map((c) => '<p class="impact">' + esc(c.text) + "</p>")
+          .map(agreementWarning)
           .join("") +
         field("Reason for publishing with gaps", "pubReason", "") + publicationList(),
       () => ({ type: "publish", week, reason: $("#pubReason").value }),
@@ -2902,6 +2946,7 @@ function staffRows() {
           esc(roleText(roleOn(data, p, week * 7))) +
           (isArchived(data,p.id) ? ' · Archived' : '') + '</div></div><div class="actions">' +
           command("Edit profile", "profile", p.id) +
+          command("Agreements", "staffagreements", p.id) +
           command(isArchived(data,p.id) ? "Restore" : "Archive", "archiveperson", p.id) +
           "</div></div>",
       )
@@ -3134,10 +3179,10 @@ function agreementForm(id, key) {
       dateField("From date", "agreeFrom", a?.from ?? week * 7) +
       dateField("Through date", "agreeTo", a?.to ?? week*7+6) +
       select("Weekday rule", "agreeScope", [
-        ["availability", "Working days are limited to the selected days"],
-        ["selected", "Apply this agreement on the selected days only"]
+        ["availability", "Only work on these days"],
+        ["selected", "Set rules for these days"]
       ], a?.selectedDaysOnly ? "selected" : "availability") +
-      '<fieldset><legend>Weekdays</legend>' +
+      '<p class="sub" id="agreeScopeHelp"></p><fieldset><legend>Weekdays</legend>' +
       ticks(
         "ad",
         dayNames.map((n, i) => [i, n]),
@@ -3155,18 +3200,18 @@ function agreementForm(id, key) {
       field("Earliest start", "agreeStart", optTime("start"), "time") +
       field("Latest finish", "agreeEnd", optTime("end"), "time") +
       "</div>" +
-      field("Maximum hours per week (optional)", "agreeLimit", a?.limit != null ? hours(a.limit) : "",
+      '<fieldset><legend>Optional limits</legend><div class="pair">' +
+      field("Hours per week", "agreeLimit", a?.limit != null ? hours(a.limit) : "",
         "number", 'min="0" max="168" step="any"') +
       field(
-        "Maximum shifts per week (optional)",
+        "Shifts per week",
         "agreeMax",
         a?.maxShifts ?? "",
         "number", 'min="0" max="50" step="1"',
       ) +
-      field("Maximum consecutive shifts (optional)", "agreeConsecutive", a?.maxConsecutive ?? "",
+      '</div>' + field("Maximum consecutive shifts", "agreeConsecutive", a?.maxConsecutive ?? "",
         "number", 'min="1" step="1"') +
-      '<p class="sub">Count each confirmed assignment once on its first working date. Two shifts starting on the same day count twice. A day with no shift starting breaks the run, even across weeks.</p>' +
-      '<p class="sub" id="agreeScopeHelp"></p>' +
+      '<p class="sub">Count each confirmed assignment once on its first working date. Two shifts starting on the same day count twice. A day with no shift starting breaks the run, even across weeks.</p></fieldset>' +
       field("Private agreement notes", "agreeNotes", a?.notes || "", "text", 'maxlength="1000"') +
       '<button type="button" class="btn" id="reviewAgreement">Check existing shifts</button>' +
       '<div id="agreementReview" role="status"></div>',
@@ -3837,6 +3882,15 @@ document.addEventListener("click", (ev) => {
     },
     profile: () => profileForm(k.profile),
     contract: () => contractForm(k.contract),
+    withdrawapproval: () => {
+      const approval = data.ledger.agreementOverrides?.find(o => o.id === k.withdrawapproval);
+      if (!approval) return;
+      decisionForm("Withdraw override", esc(getPerson(approval.person).name) + " · " + short(approval.day),
+        '<p>' + esc(approval.summary) + '</p><p>The shift stays on the rota. Its firm restrictions will be checked again on publication.</p>',
+        () => ({type:"withdrawAgreementOverride",id:approval.id}));
+      drawer.querySelector('[data-action="commitDecision"]').textContent = "Withdraw override";
+    },
+    staffagreements: () => agreementList(k.staffagreements),
     agreements: () => agreementList(k.agreements),
     agreement: () => agreementForm(...k.agreement.split(",")),
     editrole: () => editRole(k.editrole),

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {demoRota} from "../seed.mjs";
-import {applyDecision, issueConflicts, shiftCredit, templates, validate} from "../public/core.js";
+import {applyDecision, issueConflicts, shiftCredit, templates, validate, saveMetadata, existingOperation} from "../public/core.js";
 import {agreementConflicts} from "../public/workforce.js";
 import {auditSnapshot, auditChanges} from "../public/audit-model.js";
 import {publishedWeek} from "../published.mjs";
@@ -113,4 +113,79 @@ test("save, audit, stale clients and payroll locks preserve new agreement fields
   assert.equal(d.ledger.agreements[0].maxConsecutive,null);
   save(d,"close",{start:0,weeks:4});
   assert.throws(() => rule(d,{id,from:30,to:40,maxConsecutive:1}),/locked/);
+});
+
+function approve(d, duty) {
+  const prior = d.shifts.find(s => s.id === duty.id);
+  const input = {...duty, operation:crypto.randomUUID(), agreementOverride:{rev:d.ledger.rev,reason:"Reviewed by rota lead"}};
+  validate(d,duty,input);
+  saveMetadata(d,duty,prior,input,"manager");
+  d.shifts = d.shifts.filter(s => s.id !== duty.id).concat(duty);
+  d.ledger.rev++;
+  return input;
+}
+
+test("a one-off duty approval records the decision, survives reissue and cannot approve a copied or changed shift", () => {
+  const d = demoRota(), duty = shift(7,"Late",[[900,1140]]);
+  rule(d,{kinds:["Early"]});
+  const before = auditSnapshot(d);
+  assert.throws(() => validate(d,duty), /Firm restriction/);
+  const input = approve(d,duty);
+  const [approval] = d.ledger.agreementOverrides;
+  assert.equal(approval.actor,"manager");
+  assert.equal(approval.shift,duty.id);
+  assert.equal(approval.reason,input.agreementOverride.reason);
+  assert.ok(auditChanges(before,auditSnapshot(d),"Add shift","op").some(e => e.type === "agreement override"));
+  assert.equal(existingOperation(d.ledger,input,"manager").id,duty.id);
+  assert.throws(() => existingOperation(d.ledger,{...input,agreementOverride:{...input.agreementOverride,reason:"Another reason"}},"manager"),/different booking/);
+  publish(d,1);
+  assert.equal(d.ledger.publications.at(-1).warnings[0].overridden,true);
+  assert.ok(!JSON.stringify(publishedWeek(d,1)).includes(approval.reason));
+  assert.throws(() => save(d,"copyWeek",{week:1,to:2}),/Firm restriction/);
+  assert.throws(() => validate(d,{...duty,day:8}),/Firm restriction/);
+  rule(d,{...d.ledger.agreements[0],end:1000});
+  assert.throws(() => publish(d,1),/Firm restriction/);
+});
+
+test("a reviewed weekly or consecutive breach covers the same assignments whichever week is checked", () => {
+  const d = demoRota();
+  d.shifts.push(shift(5),shift(7));
+  rule(d,{maxConsecutive:2,maxShifts:1,limit:240});
+  const sunday = shift(6);
+  approve(d,sunday);
+  for (const w of [0,1]) {
+    assert.ok(issueConflicts(d,w).every(c => !c.firm));
+    publish(d,w);
+  }
+  assert.throws(() => validate(d,shift(8)),/4 consecutive shifts/);
+  assert.throws(() => validate(d,shift(1)),/weekly limit/);
+  assert.throws(() => validate(d,{...sunday,parts:[[540,780]]}),/Firm restriction/);
+});
+
+test("a changed rota, a missing reason, overlapping duties and payroll locks cannot use the override", () => {
+  const d = demoRota(), duty = shift(7,"Late");
+  rule(d,{kinds:["Early"]});
+  const opts = reason => ({agreementOverride:{rev:d.ledger.rev,reason}});
+  assert.throws(() => validate(d,duty,opts(" ")),/reason/);
+  assert.throws(() => validate(d,duty,{agreementOverride:{rev:0,reason:"Reviewed"}}),/rota changed/);
+  d.shifts.push(shift(7));
+  assert.throws(() => validate(d,duty,opts("Reviewed")),/already has a shift/);
+  d.shifts = [];
+  save(d,"close",{start:0,weeks:4});
+  assert.throws(() => validate(d,duty,opts("Reviewed")),/locked/);
+});
+
+test("withdrawing an override restores firm checks and preserves the already published copy", () => {
+  const d = demoRota(), duty = shift(5);
+  rule(d,{days:[0]});
+  approve(d,duty);
+  publish(d,0);
+  const before = structuredClone(d.ledger.publications);
+  const approval = d.ledger.agreementOverrides[0];
+  save(d,"withdrawAgreementOverride",{id:approval.id});
+  assert.equal(approval.endedBy,"manager");
+  assert.equal(approval.status,"Withdrawn");
+  assert.throws(() => publish(d,0),/Firm restriction/);
+  assert.deepEqual(d.ledger.publications,before);
+  assert.ok(d.shifts.some(s => s.id === duty.id));
 });

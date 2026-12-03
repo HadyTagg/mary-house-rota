@@ -386,7 +386,7 @@ export async function database(initialRota = demoRota, beforeClose) {
           rev: (prior?.rev || 0) + 1,
         };
         try {
-          validate(d,{...a,secondDayOffset:input.secondDayOffset});
+          validate(d,{...a,secondDayOffset:input.secondDayOffset},{agreementOverride:input.agreementOverride});
           checkPickup(d,a,input.pickup);
           checkStaffingReview(d,prior,a,input.reviewedStaffing,input.intendedRole);
         } catch (error) {

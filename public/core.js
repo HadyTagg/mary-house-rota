@@ -869,7 +869,7 @@ export function checkPickup(data,a,confirmation) {
   if (annualPickup(data,a) !== (confirmation ?? null))
     throw Object.assign(Error("The annual leave on this date needs review. Refresh and confirm the shift with its leave hours."),{code:"STALE"});
 }
-export function validate(data, a, {checkTrainingCapacity=true}={}) {
+export function validate(data, a, {checkTrainingCapacity=true, agreementOverride}={}) {
   const p = data.people.find((p) => p.id === a.person);
   if (
     !p?.eligible ||
@@ -911,19 +911,6 @@ export function validate(data, a, {checkTrainingCapacity=true}={}) {
     (!prior || prior.person !== a.person || prior.day !== a.day)
   )
     throw Error("This role is archived.");
-  if (
-    !prior ||
-    prior.day !== a.day ||
-    prior.person !== a.person ||
-    prior.kind !== a.kind ||
-    prior.credit !== a.credit ||
-    prior.status !== a.status ||
-    JSON.stringify(prior.parts) !== JSON.stringify(a.parts)
-  ) {
-    const conflict = agreementConflicts(data, a).find((c) => c.firm);
-    if (conflict) throw Error(conflict.text);
-
-  }
   if (
     prior &&
     data.ledger.actuals.some((r) => r.id === prior.id) &&
@@ -973,6 +960,16 @@ export function validate(data, a, {checkTrainingCapacity=true}={}) {
       throw Error(
         "This person is booked on group training during that interval.",
       );
+  }
+  const conflicts = agreementConflicts(data, a).filter(c => c.firm);
+  if (agreementOverride) {
+    if (agreementOverride.rev !== data.ledger.rev)
+      throw Object.assign(Error("The rota changed. Review the restriction again."), {code:"STALE"});
+    if (!conflicts.length) throw Error("There is no current firm restriction to override.");
+    if (typeof agreementOverride.reason !== "string" || !agreementOverride.reason.trim() || agreementOverride.reason.length > 500)
+      throw Error("Enter an override reason of up to 500 characters.");
+  } else if (conflicts.length) {
+    throw Object.assign(Error(conflicts.map(c => c.text).join(". ")), {agreementConflict:true});
   }
 }
 
@@ -1707,6 +1704,16 @@ export function applyDecision(data, input, actor, stamp) {
     }
     Object.assign(l,next.ledger);data.shifts=next.shifts;l.rev++;return;
   }
+  if (input.type === "withdrawAgreementOverride") {
+    const approval = l.agreementOverrides?.find(o => o.id === input.id && o.status === "Approved");
+    if (!approval) throw Error("This approval is no longer current.");
+    const shift = data.shifts.find(s => s.id === approval.shift);
+    if (!shift) throw Error("This shift is no longer on the rota.");
+    requireOpenPeriod(shiftLockedPeriod(data, shift));
+    Object.assign(approval, {status:"Withdrawn", endedBy:actor, endedAt:stamp});
+    l.rev++;
+    return;
+  }
   if (input.type === "unlock") {
     const period = payrollPeriods(l).findLast(p => p.weeks === input.weeks);
     if (!period || period.version !== input.version || reopenedPeriod(l,input.weeks) || !reason)
@@ -2261,7 +2268,7 @@ export function scheduledAgreementConflicts(d, shifts = d.shifts, window) {
     const label=d.people.find(p=>p.id===shift.person).name+" · "+
       dateLabel(day,{weekday:"short",day:"numeric",month:"short"})+" · "+shift.kind+" "+
       duties.map(pair=>pair.map(clock).join("–")).join(" / ");
-    return agreementConflicts(d,shift,duties,total,actuals.get(shift.id)).map(c=>({...c,text:label+" · "+c.text}));
+    return agreementConflicts(d,shift,duties,total,actuals.get(shift.id)).map(c=>({...c,shift:shift.id,text:label+" · "+c.text}));
   });
 }
 function subtractInterval(intervals,lo,hi) {
@@ -2363,6 +2370,16 @@ function planTimingChanged(a,prior) {
     JSON.stringify(prior.parts)!==JSON.stringify(a.parts));
 }
 export function saveMetadata(d, a, prior, input, actor) {
+  if (prior && d.ledger.agreementOverrides && (prior.person !== a.person || prior.day !== a.day || planTimingChanged(a, prior))) {
+    d.ledger.agreementOverrides = d.ledger.agreementOverrides.map(o =>
+      o.shift === a.id && o.status === "Approved" ? {...o,status:"Superseded"} : o);
+  }
+  if (input.agreementOverride) {
+    const conflicts = agreementConflicts(d, a, undefined, undefined, undefined, true).filter(c => c.firm);
+    (d.ledger.agreementOverrides ??= []).push({id:input.operation ?? crypto.randomUUID(), shift:a.id, person:a.person,
+      day:a.day, status:"Approved", actor, stamp:new Date().toISOString(), reason:input.agreementOverride.reason.trim(),
+      summary:conflicts.map(c => c.text).join(". "), keys:conflicts.flatMap(c => c.keys)});
+  }
   (d.ledger.shiftRoles ??= {})[a.id]=allocationRole(d,a,prior);
   if (planTimingChanged(a,prior)) {
     const actual = d.ledger.actuals.find((x) => x.id === a.id);
@@ -2538,6 +2555,7 @@ function operationSignature(x) {
     ...(x.coverTeam ? [x.coverTeam] : []),
     ...(x.secondDayOffset != null ? [{secondDayOffset:x.secondDayOffset}] : []),
     ...(x.id ? [x.id,x.rev,!!x.pickup] : []),
+    ...(x.agreementOverride ? ["agreementOverride",x.agreementOverride.rev,x.agreementOverride.reason] : []),
   ]);
 }
 export function existingOperation(ledger, input, actor) {

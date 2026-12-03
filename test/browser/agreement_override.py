@@ -1,0 +1,61 @@
+"""Review a blocked allocation in place and publish the explicitly approved shift."""
+from playwright.sync_api import expect, sync_playwright
+from findings import act, commit, disposable_server, launch_browser
+from review13 import next_future_week, with_accounts
+
+
+def run(page, v, signer, other, reader, staff, navigate, request, decision):
+    week = next_future_week()
+    day = week * 7
+    person = "MH001"
+    decision("agreement", person=person, **{"from":day, "to":day+20},
+             days=list(range(7)), kinds=["Late"], firm=True, start=None, end=None,
+             limit=None, maxShifts=None, notes="Private arrangement")
+    navigate(page, f"/manager?week={week}")
+    v.locator(f'[data-new="{person},{day}"]').click()
+    expect(v.locator('[data-quick="Early"]')).to_contain_text("Review early")
+    v.get_by_role("button",name="Review early restriction").click()
+    expect(v.locator("#impact")).to_contain_text("Early shifts are outside")
+    v.locator("#overrideFirm").check()
+    v.get_by_role("button",name="Override and save shift").click()
+    expect(v.locator("#error")).to_contain_text("Enter an override reason")
+    v.locator("#exceptionReason").fill("One additional duty agreed privately")
+    act(v,"save")
+    expect(v.locator("#drawer")).to_be_hidden()
+    state = request(page,"rota")
+    saved = state["ledger"]["agreementOverrides"]
+    assert len(saved) == 1 and saved[0]["actor"] == "rowan.ellis"
+    v.locator(f'[data-edit="{saved[0]["shift"]}"]').first.click()
+    v.get_by_text("Override history", exact=True).click()
+    expect(v.locator("#drawer")).to_contain_text(saved[0]["reason"])
+    expect(v.locator("#impact")).to_contain_text("Manager override")
+    v.get_by_role("button", name="Close panel").click()
+    act(v,"publish")
+    expect(v.locator("#drawer")).to_contain_text("Manager override")
+    v.locator("#pubReason").fill("Reviewed weekly cover")
+    commit(v)
+    issued = request(reader,f"planner?week={week}&layout=compact")
+    assert issued["published"] and "Early" in str(issued)
+    assert saved[0]["reason"] not in str(issued) and "Private arrangement" not in str(issued)
+    v.locator(f'[data-edit="{saved[0]["shift"]}"]').first.click()
+    v.get_by_text("Override history",exact=True).click()
+    v.get_by_role("button",name="Withdraw override").click()
+    commit(v)
+    act(v,"publish")
+    v.get_by_role("button",name="Review shift").click()
+    v.locator("#overrideFirm").check()
+    v.locator("#exceptionReason").fill("Reconfirmed with staff")
+    act(v,"save")
+    expect(v.locator("#drawer")).to_be_hidden()
+    # A later change to the agreement requires review from the publish panel.
+    decision("agreement", **{**state["ledger"]["agreements"][0], "end": 800})
+    navigate(page, f"/manager?week={week}")
+    act(v,"publish")
+    v.get_by_role("button",name="Review shift").click()
+    expect(v.locator("#overrideFirm")).to_be_visible()
+    expect(v.locator("#overrideFirm")).not_to_be_checked()
+
+
+if __name__ == "__main__":
+    with sync_playwright() as pw, launch_browser(pw.chromium) as browser, disposable_server() as (url, password):
+        with_accounts(browser, url, password, run)

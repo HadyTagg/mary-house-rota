@@ -1870,3 +1870,5 @@ button.metric-alert:hover { border-color: #bb935d; background: #fbefd9; }
   .planner-fullscreen .jump-date { display: none; }
   .planner-fullscreen .scroller table { --name: 8rem; }
 }
+
+#agreementException { margin-bottom: 1rem; }

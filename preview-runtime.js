@@ -261,7 +261,7 @@ async function previewRequest(raw, init) {
               const prior = d.shifts.find((s) => s.id === x.id);
               if (x.id && (!prior || prior.rev !== x.rev))
                 reject("This shift or its attendance changed in another session. Reopen the shift to review its staffing impact.", 409);
-              validate(d, x);
+              validate(d, x, {agreementOverride:x.agreementOverride});
               checkPickup(d,x,x.pickup);
               checkStaffingReview(d,prior,x,x.reviewedStaffing,x.intendedRole);
               const s = {

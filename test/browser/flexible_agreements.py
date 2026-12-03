@@ -41,7 +41,7 @@ def run(page, view, signer, other, reader, staff, navigate, request, decision):
         return view.locator('[data-quick="Early"]')
 
     choice = sunday()
-    expect(choice).to_be_disabled()
+    expect(choice).to_have_attribute("data-review-kind","Early")
     expect(choice).to_contain_text("3 consecutive shifts")
     agreements()
     expect(view.locator("#drawer .listitem")).to_contain_text("Applies on Mon")
