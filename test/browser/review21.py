@@ -28,12 +28,15 @@ def workflows(page, view, signer, other, reader, staff, navigate, request, decis
         buttons.last.click()  # The existing agreement's Edit button follows Add.
         view.locator("#agreeFrom").fill(iso(day))
         view.locator("#agreeTo").fill(iso(27))
+        if not view.locator("#agreeStart").is_visible():
+            view.get_by_text("Shift types and times",exact=True).click()
         view.locator("#agreeStart").fill(start)
         view.locator("#agreeEnd").fill(end)
         view.locator("#firm").select_option("firm" if firm else "prefer")
         for item in view.locator('[name="ak"]').all():
             item.set_checked(item.get_attribute("value") in ["Split", "Night"])
-        commit(view)
+        act(view,"commitDecision")
+        expect(view.get_by_role("button",name="Add agreement")).to_be_visible()
 
     def publish(week, warning=None, blocked=False):
         manager(week)
@@ -75,7 +78,10 @@ def workflows(page, view, signer, other, reader, staff, navigate, request, decis
     def staff_cell(pid, day, times):
         navigate(reader, "/planner?week=" + str(day // 7))
         cell = staff.locator(".personrow").filter(has_text=names[pid]).locator("td").nth(day % 7)
-        expect(cell).to_contain_text(times)
+        if times == "–":
+            expect(cell).to_have_text(times)
+        else:
+            expect(cell).to_contain_text(times)
 
     def check_pay(pid, hours, signed=False):
         manager()
@@ -127,12 +133,14 @@ def workflows(page, view, signer, other, reader, staff, navigate, request, decis
         agreement(pid, 7, "09:00", "17:00")
         for week in [0,1]:
             publish(week, warning, True)
-        staff_cell(pid, 7, "01:00–03:00")
+        staff_cell(pid, 6, "Mon 01:00–03:00")
+        staff_cell(pid, 7, "–")
         agreement(pid, 7, "09:00", "17:00", firm=False)
         for week in [0,1]:
             publish(week, ("Preference", *warning))
         staff_cell(pid, 6, "20:00–22:00")
-        staff_cell(pid, 7, "01:00–03:00")
+        staff_cell(pid, 6, "Mon 01:00–03:00")
+        staff_cell(pid, 7, "–")
         agreement(pid, 7, "09:00", "17:00")
         manager()
         view.locator(f'[data-edit="{saved["id"]}"]').first.click()
@@ -143,7 +151,8 @@ def workflows(page, view, signer, other, reader, staff, navigate, request, decis
         for week in [0,1]:
             publish(week)
         staff_cell(pid, 6, "20:00–22:00")
-        staff_cell(pid, 7, "10:00–12:00")
+        staff_cell(pid, 6, "Mon 10:00–12:00")
+        staff_cell(pid, 7, "–")
         assert state()["ledger"]["publications"][:len(frozen)] == frozen
         check_pay(pid, 4)
         for action,person in [("Add shift",pid),("Edit shift",pid),("copyWeek",None),("publish",None)]:

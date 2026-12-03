@@ -2801,7 +2801,7 @@ document.addEventListener("click", async (ev) => {
       }
       closePanel(true);
       render(true);
-      if (input.type === "deleteAgreement") agreementList(input.person);
+      if (input.type === "agreement" || input.type === "deleteAgreement") agreementList(input.person);
       toast(input.type === "deleteTraining" ? "Training session deleted" : savedMessage(receipt));
 
     } catch (e) {
@@ -3151,8 +3151,8 @@ function contractForm(id) {
 function agreementDetails(a) {
   const days = a.days.length === 7 ? "All days" : a.days.map(day => dayNames[day]).join(", ") || "No days";
   const rules = [
-    a.selectedDaysOnly ? "Applies on " + days : "Agreed days · " + days,
-    a.kinds.length === Object.keys(templates).length ? "All shift types" : a.kinds.join(", ") || "No shift types",
+    a.selectedDaysOnly ? "Applies on " + days : a.days.length === 7 ? "Any day" : "Working days · " + days,
+    a.kinds.length !== Object.keys(templates).length && (a.kinds.join(", ") || "No shift types"),
     a.start != null && "From " + clock(a.start), a.end != null && "Finish by " + clock(a.end),
     a.limit != null && hours(a.limit) + " h per week maximum",
     a.maxShifts != null && a.maxShifts + " shifts per week maximum",
@@ -3210,6 +3210,12 @@ const tickValues = (name) =>
 function agreementForm(id, key) {
   const a = (data.ledger.agreements || []).find((x) => x.id === key);
   const optTime = (k) => (a?.[k] != null ? clock(a[k]) : "");
+  const allDays = dayNames.map((_, i) => i);
+  const kinds = Object.keys(templates);
+  const scope = a?.selectedDaysOnly ? "selected" : a && a.days.length !== 7 ? "working" : "all";
+  const scopeOptions = [["all","Any day"], ["working","Only works on these days"], ["selected","Special rules on these days"]];
+  const hasShiftRule = a && (a.kinds.length !== kinds.length || a.start != null || a.end != null);
+  const hasLimits = a && (a.limit != null || a.maxShifts != null || a.maxConsecutive != null);
   decisionForm(
     "Flexible working agreement",
     esc(getPerson(id).name),
@@ -3217,34 +3223,29 @@ function agreementForm(id, key) {
       "Agreement type",
       "firm",
       [
-        ["firm", "Firm restriction"],
-        ["prefer", "Preference"],
+        ["firm", "Firm restriction · override required"],
+        ["prefer", "Preference · warning only"],
       ],
       a?.firm === false ? "prefer" : "firm",
     ) +
+      '<div class="pair agreement-dates">' +
       dateField("From date", "agreeFrom", a?.from ?? week * 7) +
-      dateField("Through date", "agreeTo", a?.to ?? week*7+6) +
-      '<fieldset><legend>Weekdays</legend><div class="actions">' +
-      ticks(
-        "ad",
-        dayNames.map((n, i) => [i, n]),
-        a?.days ?? dayNames.map((_, i) => i),
-      ) +
-      '</div><label class="attendee"><input id="flagOtherWeekdays" type="checkbox" aria-describedby="agreeScopeHelp"' +
-      (a?.selectedDaysOnly ? "" : " checked") + '> Flag shifts on unticked weekdays</label>' +
-      '<p class="sub" id="agreeScopeHelp"></p></fieldset>' +
-      "<fieldset><legend>Agreed shift types</legend>" +
-      ticks(
-        "ak",
-        Object.keys(templates).map((k) => [k, k]),
-        a?.kinds ?? Object.keys(templates),
-      ) +
-      "</fieldset>" +
-      '<div class="pair">' +
+      dateField("Through date", "agreeTo", a?.to ?? week*7+6) + '</div>' +
+      '<fieldset id="agreementDays"><legend>When does this apply?</legend>' +
+      scopeOptions.map(([value,label]) => '<label class="attendee"><input type="radio" name="agreementScope" value="' +
+        value + '"' + (scope === value ? ' checked' : '') + '> ' + label + '</label>').join('') +
+      '<div id="agreementDaySelection"><div class="actions">' +
+      ticks("ad", allDays.map(i => [i,dayNames[i]]), a?.days ?? allDays) +
+      '</div><p class="sub" id="agreeScopeHelp"></p></div></fieldset>' +
+      '<details class="agreement-section"' + (hasShiftRule ? ' open' : '') + '><summary>Shift types and times</summary>' +
+      '<fieldset><legend>Agreed shift types</legend><div class="actions">' +
+      ticks("ak", kinds.map(k => [k,k]), a?.kinds ?? kinds) +
+      '</div></fieldset><div class="pair">' +
       field("Earliest start", "agreeStart", optTime("start"), "time") +
       field("Latest finish", "agreeEnd", optTime("end"), "time") +
-      "</div>" +
-      '<fieldset><legend>Optional limits</legend><div class="pair">' +
+      '</div></details>' +
+      '<details class="agreement-section"' + (hasLimits ? ' open' : '') + '><summary>Weekly and consecutive limits</summary>' +
+      '<p class="sub" id="weeklyLimitScope"></p><div class="pair">' +
       field("Hours per week", "agreeLimit", a?.limit != null ? hours(a.limit) : "",
         "number", 'min="0" max="168" step="any"') +
       field(
@@ -3255,9 +3256,10 @@ function agreementForm(id, key) {
       ) +
       '</div>' + field("Maximum consecutive shifts", "agreeConsecutive", a?.maxConsecutive ?? "",
         "number", 'min="1" step="1"') +
-      '<p class="sub">A run includes earlier shifts on any weekday, even across weeks. Two shifts starting on the same day count twice. A day with no shift starting breaks the run.</p></fieldset>' +
+      '<p class="sub">A run includes earlier shifts on any weekday, even across weeks. Two shifts starting on the same day count twice. A day with no shift starting breaks the run.</p></details>' +
+      '<details class="agreement-section"' + (a?.notes ? ' open' : '') + '><summary>Private notes</summary>' +
       field("Private agreement notes", "agreeNotes", a?.notes || "", "text", 'maxlength="1000"') +
-      '<button type="button" class="btn" id="reviewAgreement">Check existing shifts</button>' +
+      '</details><button type="button" class="btn" id="reviewAgreement">Check existing shifts</button>' +
       '<div id="agreementReview" role="status"></div>',
     () => ({
       type: "agreement",
@@ -3266,9 +3268,9 @@ function agreementForm(id, key) {
       firm: $("#firm").value === "firm",
       from: readDay("agreeFrom"),
       to: readDay("agreeTo"),
-      selectedDaysOnly: !$("#flagOtherWeekdays").checked,
+      selectedDaysOnly: chosenScope() === "selected",
       maxConsecutive: optionalLimit("agreeConsecutive"),
-      days: tickValues("ad").map(Number),
+      days: chosenScope() === "all" ? allDays : tickValues("ad").map(Number),
       kinds: tickValues("ak"),
       start: $("#agreeStart").value ? minutes($("#agreeStart").value) : null,
       end: $("#agreeEnd").value ? minutes($("#agreeEnd").value) : null,
@@ -3276,6 +3278,7 @@ function agreementForm(id, key) {
       maxShifts: optionalLimit("agreeMax"),
       notes: $("#agreeNotes").value,
     }),
+    command("Cancel","agreements",id) + button("Save","commitDecision","btn primary"),
   );
   function optionalLimit(id, asHours = false) {
     const input = $("#" + id);
@@ -3299,12 +3302,19 @@ function agreementForm(id, key) {
     } catch (error) { review.textContent = error.message; }
   };
   drawer.querySelector(".drawer-main").addEventListener("input", () => review.replaceChildren());
-  function describeScope() {
-    $("#agreeScopeHelp").textContent = $("#flagOtherWeekdays").checked ?
-      "Weekly limits count shifts across the whole week." :
-      "This agreement applies only on the ticked dates. Weekly limits count shifts starting on those dates.";
+  function chosenScope() {
+    return drawer.querySelector('[name="agreementScope"]:checked').value;
   }
-  $("#flagOtherWeekdays").onchange = describeScope;
+  function describeScope() {
+    const scope = chosenScope();
+    $("#agreementDaySelection").hidden = scope === "all";
+    $("#agreeScopeHelp").textContent = scope === "selected" ? "Other weekdays can have their own rules." :
+      "The planner flags shifts on other weekdays.";
+    $("#weeklyLimitScope").textContent = scope === "selected" ?
+      "Weekly limits count shifts starting on the selected weekdays within the agreement dates." :
+      "Weekly limits count shifts across the whole Monday–Sunday week.";
+  }
+  $("#agreementDays").onchange = describeScope;
   describeScope();
 }
 function outcomeLines(a, record) {

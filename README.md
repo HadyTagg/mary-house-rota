@@ -40,7 +40,15 @@ The female staffing check starts at zero with no roles selected. Under **Setting
 
 Use **Staff → Add staff member**, **Staff → Edit profile** or **Settings → Manage roles**. Contract hours are available inside Edit profile. Roles can be renamed or archived. Role changes, contracts and flexible agreements have effective dates. In **Contract hours**, select a date in the first week, choose **Usual hours or repeating pattern**, and enter hours in week order. For example, `30, 36, 0` gives 30 hours that week, 36 the next, then a zero-hour week before repeating. The four-week preview includes scheduled changes and overrides. **One week only** changes that week and keeps the cycle in step. **Remove one-week override** restores the hours due under the pattern. The cycle continues across payroll periods and calendar years. Payroll references identify recipients and must be unique. A separate verification tick is no longer needed.
 
-Open **Staff → Edit profile → Flexible working agreements** to set a firm restriction or an advisory preference. Select the weekdays the person has agreed to work. If Friday is their only working day, select **Fri** and leave **Flag shifts on unticked weekdays** ticked. The planner flags shifts on other days and counts weekly limits across the whole week. If they can work any day but must finish by 15:00 on Fridays, select **Fri**, untick the box and set **Latest finish** to **15:00**. This agreement then checks Friday duties, and its weekly limits count shifts starting on Fridays within its dates. Use **Check existing shifts** to see which assignments would be affected before saving.
+Open **Staff → Edit profile → Flexible working agreements**. Choose **Firm restriction** when exceptions need manager approval, or **Preference** for a warning. Set the dates and choose when the agreement applies.
+
+| What the person agreed | What to enter |
+| --- | --- |
+| Up to three consecutive shifts on any day | Choose **Any day**. Open **Weekly and consecutive limits** and enter **3** for **Maximum consecutive shifts**. |
+| Friday is their only working day | Choose **Only works on these days** and select just **Fri**. The planner flags shifts on other days. Weekly limits count the whole week. |
+| They can work any day but must finish by 15:00 on Friday | Choose **Special rules on these days** and select just **Fri**. Open **Shift types and times** and set **Latest finish** to **15:00**. Any weekly limit on this rule counts only shifts starting on the selected weekdays within the agreement dates. |
+
+Select several weekdays together when the same conditions apply. For different conditions, save one agreement and add the next from the staff member’s agreement list. **Check existing shifts** previews conflicts before saving. Editing an agreement opens the sections that already contain rules or notes.
 
 To remove a rule, select **Delete** beside the agreement, review its dates and restrictions, then select **Delete agreement**. The planner immediately stops applying that rule. If the agreement covers a signed payroll period, the confirmation shows which period must be unlocked first.
 
