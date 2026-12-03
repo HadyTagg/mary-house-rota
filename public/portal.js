@@ -1,8 +1,9 @@
-import {plannerCard, trainingCard, cardLine, detailSection, detailTimeline, cardKey, styleOf} from "./planner-card.js";
+import {installCardStatuses, plannerCard, trainingCard, cardLine, detailSection, detailTimeline, cardKey, styleOf} from "./planner-card.js";
 import {dateLabel, dayFromDateInput, isoDay, validWeek, weekFromQuery, weekOfDay, clock} from "./rota-time.js";
 import {auditCsv} from "./audit-csv.js";
 import {comparePlannerStaff, installStaffPickers} from "./staff-picker.js";
 installStaffPickers();
+installCardStatuses();
 const A = window.MaryAccess,
   main = document.querySelector("#main"),
   mast = document.querySelector("#mast");

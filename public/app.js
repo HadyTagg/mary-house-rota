@@ -1,4 +1,4 @@
-import {plannerCard, trainingCard, cardLine, detailSection, detailTimeline, cardKey, plannerIcons, leaveStyles, styleOf} from "./planner-card.js";
+import {installCardStatuses, plannerCard, trainingCard, cardLine, detailSection, detailTimeline, cardKey, plannerIcons, leaveStyles, styleOf} from "./planner-card.js";
 import {weekFromQuery, dayFromDateInput, isoDay, dayOfMinute, weekOfDay, minuteOfDay, wholeMinutesFromHours} from "./rota-time.js";
 import {groupTrainingAttendance, hasUnpublishedChanges} from "./published-planner.js";
 import {installRoleReordering} from "./role-reorder.js";
@@ -451,8 +451,8 @@ function shiftChip(a, gaps, outcome, credits, dutyDay) {
     detailSection("Needs attention",attention.map(cardLine).join(""));
   const classes=(away ? "leave-chip "+leaveStyles[category][0] : style)+(warnings.length ? " problem" : "");
   const card=plannerCard({style:"shift-card "+classes,title,time:headline,icon:away ? leaveStyles[category][1] : icon,
-    iconMinutes:away ? intervalMinutes(absent) : undefined,markers,caption:adjusted ? summary : "",dutyDay,action:["edit",a.id],actionLabel:["Shift details",getPerson(a.person).name,short(a.day),title,headline,
-      ...markers.map(([,label])=>label)].join(", "),selected:draft?.id===a.id,summary,details:info});
+    iconMinutes:away ? intervalMinutes(absent) : undefined,markers,caption:adjusted ? summary : "",dutyDay,action:["edit",a.id],actionLabel:["Shift details",getPerson(a.person).name,short(a.day),title,headline].join(", "),
+    selected:draft?.id===a.id,summary,details:info});
   return window.MaryAccess.withPlannerNote(card,esc(data.ledger.shiftNotes?.[a.id]));
 }
 function sessChip(s) {
@@ -4044,6 +4044,7 @@ document.addEventListener("click", (ev) => {
 });
 
 installStaffPickers();
+installCardStatuses();
 start();
 setInterval(() => {
   if (data && tab !== "settings" && lastCheckDay!==undefined && lastCheckDay!==londonDay() && !dirty()) {

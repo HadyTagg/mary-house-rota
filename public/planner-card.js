@@ -71,28 +71,96 @@ export function cardKey(key, label) {
   return '<span class="key">'+cardIcon(key)+escapeCard(label)+'</span>';
 }
 
+// Measure the actual badge text. A 15m badge and a 10h45m badge need different space.
+function fitCardStatuses(strip) {
+  const card=strip.closest(".planner-card");
+  const more=card.querySelector(".card-more");
+  const css=getComputedStyle(strip);
+  const width=strip.getBoundingClientRect().width-parseFloat(css.paddingRight);
+  if (width<=0) return;
+  const gap=parseFloat(css.columnGap);
+  const badges=Array.from(strip.querySelectorAll(".card-status"), element=>({
+    element,width:element.getBoundingClientRect().width
+  }));
+  const total=badges.reduce((sum,badge)=>sum+badge.width,0)+gap*(badges.length-1);
+  const omitted=new Set();
+  if (total>width) {
+    let remaining=width-parseFloat(getComputedStyle(more).width);
+    // Reserve warnings first, then fit the greatest number of complete badges.
+    // The DOM retains the usual reading order regardless of which badges fit.
+    for (const {width} of badges.filter(b=>b.element.hasAttribute("data-warning"))) remaining-=width+gap;
+    for (const {element,width} of badges.filter(b=>!b.element.hasAttribute("data-warning")).sort((a,b)=>a.width-b.width)) {
+      if (width+gap<=remaining) remaining-=width+gap;
+      else omitted.add(element);
+    }
+  }
+  const section=card.querySelector(".extra-statuses");
+  const rows=section.querySelectorAll("li");
+  badges.forEach(({element},index)=>{
+    const hidden=omitted.has(element);
+    element.toggleAttribute("data-overflowed",hidden);
+    rows[index].hidden=!hidden;
+  });
+  const count=omitted.size;
+  if (!count && more===document.activeElement) card.querySelector("summary").focus({preventScroll:true});
+  more.hidden=section.hidden=!count;
+  strip.toggleAttribute("data-has-more",Boolean(count));
+  if (count) {
+    more.textContent="+"+count;
+    const names=badges.filter(({element})=>omitted.has(element)).map(({element})=>element.title).join(", ");
+    more.title=names;
+    more.setAttribute("aria-label",count+" more "+(count===1 ? "status" : "statuses")+" for "+card.querySelector(".card-title").textContent+" · "+names);
+  }
+}
+
+export function installCardStatuses() {
+  const observer=new ResizeObserver(entries=>{
+    const strips=new Set(entries.map(({target})=>target.closest("rota-card-statuses")));
+    for (const strip of strips) if (strip?.isConnected) fitCardStatuses(strip);
+  });
+  let sequence=0;
+  customElements.define("rota-card-statuses",class extends HTMLElement {
+    connectedCallback() {
+      const card=this.closest(".planner-card");
+      const details=card.querySelector(".card-details");
+      const more=card.querySelector(".card-more");
+      details.id ||= "planner-card-details-"+(++sequence);
+      more.setAttribute("aria-controls",details.id);
+      more.onclick=()=>{details.open=!details.open;};
+      details.ontoggle=()=>more.setAttribute("aria-expanded",String(details.open));
+      observer.observe(this);
+      for (const badge of this.querySelectorAll(".card-status")) observer.observe(badge);
+    }
+    disconnectedCallback() {
+      observer.unobserve(this);
+      for (const badge of this.querySelectorAll(".card-status")) observer.unobserve(badge);
+    }
+  });
+}
+
 // Text and action values are escaped here. Only details is pre-rendered markup.
 export function plannerCard({style, title, time, icon, iconLabel, iconMinutes, markers=[], caption, action, actionLabel,
                              summary, details, dutyDay, selected=false}) {
-  // Share the two lines on busy shifts so a third amount stays in view.
-  const quantified=markers.filter(([, ,minutes])=>Number.isFinite(minutes));
-  const leading=quantified.length>=3 && iconMinutes==null ? quantified[0] : null;
-  const faceIcon=leading ? cardIcon(...leading) : cardIcon(icon,iconLabel,iconMinutes);
-  const flags=markers.filter(marker=>marker!==leading).map(marker=>cardIcon(...marker)).join("");
-  const face='<span class="shiftline">'+faceIcon+'<span class="card-title" title="'+escapeCard(title)+'">'+escapeCard(title)+'</span></span>'+
-    '<span class="time" title="'+escapeCard(time)+'">'+escapeCard(time)+'</span>'+
-    (flags || caption ? '<span class="card-indicators">'+flags+
-      (caption ? '<span class="card-caption">'+escapeCard(caption)+'</span>' : '')+'</span>' : '');
-  const totals=quantified
-    .map(([,label,minutes])=>label+" "+compactDuration(minutes));
+  const flags=markers.map(([key,label,minutes])=>'<span class="card-status"'+(key==="alert" ? ' data-warning' : '')+
+    ' title="'+escapeCard([label,compactDuration(minutes)].filter(Boolean).join(" · "))+'">'+cardIcon(key,label,minutes)+'</span>').join("");
+  const captionHtml=caption ? '<span class="card-caption">'+escapeCard(caption)+'</span>' : '';
+  const strip=flags ? '<rota-card-statuses class="card-indicators">'+flags+captionHtml+'</rota-card-statuses>' :
+    caption ? '<span class="card-indicators">'+captionHtml+'</span>' : '';
+  const extra=markers.length ? '<section class="detail-section extra-statuses" hidden><h4>Additional statuses</h4><ul>'+
+    markers.map(([key,label,minutes])=>'<li>'+cardIcon(key)+'<span>'+escapeCard(label)+
+      (Number.isFinite(minutes) ? ' · '+compactDuration(minutes) : '')+'</span></li>').join("")+'</ul></section>' : '';
+  const face='<span class="shiftline">'+cardIcon(icon,iconLabel,iconMinutes)+'<span class="card-title" title="'+escapeCard(title)+'">'+escapeCard(title)+'</span></span>'+
+    '<span class="time" title="'+escapeCard(time)+'">'+escapeCard(time)+'</span>'+strip;
+  const totals=markers.map(([,label,minutes])=>[label,compactDuration(minutes)].filter(Boolean).join(" "));
   if (Number.isFinite(iconMinutes)) totals.unshift((iconLabel || title)+" "+compactDuration(iconMinutes));
   const label=escapeCard(actionLabel || [title,time].filter(Boolean).join(", "));
   return '<div class="chip planner-card '+style+(selected ? ' sel' : '')+'">'+
     (action ? '<button type="button" class="card-face card-edit" data-'+action[0]+'="'+escapeCard(action[1])+
       '"'+(dutyDay==null ? "" : ' data-dutyday="'+escapeCard(dutyDay)+'"')+' aria-label="'+label+(totals.length ? ', '+escapeCard(totals.join(', ')) : '')+'">'+face+'</button>' : '<div class="card-face">'+face+'</div>')+
+    (flags ? '<button type="button" class="card-more" aria-expanded="false" hidden></button>' : '')+
     '<details class="card-details"><summary aria-label="Details for '+escapeCard([title,summary || time].filter(Boolean).join(", "))+'" title="Card details">'+
     '<span class="visually-hidden">'+escapeCard(summary || title)+'</span></summary>'+
-    '<div class="card-breakdown"><strong>'+escapeCard(title)+'</strong>'+details+'</div></details></div>';
+    '<div class="card-breakdown"><strong>'+escapeCard(title)+'</strong>'+extra+details+'</div></details></div>';
 }
 
 export function trainingCard({title, date, time, status="Training", duration, minutes, segments, sessionId, review, unpaid, recordedOnly}) {

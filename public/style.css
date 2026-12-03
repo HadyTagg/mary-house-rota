@@ -1513,18 +1513,58 @@ body:has(> #connectionVeil) > :not(#connectionVeil) {
 .planner-card .shiftline { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .card-face:has(.card-indicators) { gap: 0; }
 .card-measure { display: inline-flex; align-items: center; flex: none; gap: 1px; white-space: nowrap; font-size: var(--text-caption); font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; }
-.card-indicators:has(.card-measure) { overflow-x: auto; scrollbar-width: none; }
-.card-indicators:has(.card-measure)::-webkit-scrollbar { display: none; }
 .card-indicators { min-width: 0; display: flex; align-items: center; gap: 2px; height: .9rem; }
-.planner-card .card-indicators:has(.card-measure) { margin-right: calc(4px - var(--card-rail)); }
-.noted-card .card-indicators:has(.card-measure) { margin-right: calc(15px - var(--card-rail)); }
-.noted-card:has(.card-measure) > .note-indicator svg { justify-self: end; margin-right: 1px; }
+.planner-card { --status-end: 4px; }
+.noted-card > .planner-card { --status-end: var(--card-rail); }
+.card-face:has(rota-card-statuses) { align-content: end; padding-bottom: 3px; }
+.planner-card rota-card-statuses {
+  position: relative;
+  overflow: clip;
+  gap: 4px;
+  margin-right: calc(4px - var(--card-rail));
+  padding-right: calc(var(--status-end) - 4px);
+}
+.card-status { display: inline-flex; flex: none; align-items: center; }
+/* Keep omitted badges measurable when the card resizes. */
+.card-status[data-overflowed] { position: absolute; left: 0; visibility: hidden; }
+.card-indicators[data-has-more] .card-caption { display: none; }
+.card-more {
+  position: absolute;
+  top: calc(var(--card-face-height) / 2);
+  right: var(--status-end);
+  width: 1.5rem;
+  height: calc(var(--card-face-height) / 2);
+  padding: 0;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-bold);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  isolation: isolate;
+}
+.card-more::before {
+  content: "";
+  position: absolute;
+  inset: auto 0 1px;
+  height: calc(.9rem + 4px);
+  box-sizing: border-box;
+  z-index: -1;
+  border: 1px solid currentColor;
+  border-radius: 5px;
+  background: var(--canvas);
+}
+.card-more:not([hidden]) { display: grid; align-content: end; padding-bottom: 3px; line-height: .9rem; }
+.noted-card:has(rota-card-statuses) > .note-indicator { align-items: end; padding-bottom: calc(3px + (.9rem - 12px) / 2); }
+.card-more:hover::before { background: var(--sky-pale); }
+.card-more:focus-visible { outline-offset: -2px; }
+.extra-statuses ul { margin: 0; padding: 0; list-style: none; }
+.extra-statuses li:not([hidden]) { display: flex; align-items: baseline; gap: 4px; }
+.extra-statuses svg { align-self: flex-start; }
 @container (max-width: 8rem) {
-  .card-indicators:has(.card-measure) { gap: 1px; }
+  .planner-card rota-card-statuses { gap: 2px; }
   .card-indicators .card-measure { gap: 0; }
   .card-indicators .card-measure [data-card-icon] { width: 12px; height: 12px; }
 }
-.training .card-indicators { margin-right: calc(5px - var(--card-rail)); }
+.training .card-indicators:not(rota-card-statuses) { margin-right: calc(var(--status-end) - var(--card-rail)); }
 /* Shared by card faces, attendance markers and both planner keys. */
 [data-card-icon] { stroke-width: 2.2; }
 .planner-card [data-card-icon], .legend .key [data-card-icon] { width: 14px; height: 14px; }
