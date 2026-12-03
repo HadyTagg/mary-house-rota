@@ -34,7 +34,7 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     commit(manager)
     navigate(page,"/manager?week=0")
     card=edit.locator("..")
-    expect(card.locator(".shiftline svg")).to_have_count(0)
+    expect(card.locator('.shiftline > [data-card-icon="sun"]:first-child')).to_be_visible()
     card.locator("summary").press("Enter")
     expect(card.locator(".timeline-label")).to_have_text(["Available for cover","Annual leave","Available for cover",
         "Unpaid absence during training","Training attended","Available for cover","Sick leave"])
@@ -49,7 +49,7 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     expect(public).not_to_contain_text("Sick")
     expect(public).not_to_contain_text("Annual leave")
     expect(public).not_to_contain_text("Private reason")
-    expect(staff.locator(".shiftline svg")).to_have_count(0)
+    expect(public.locator('.shiftline > [data-card-icon="sun"]:first-child')).to_be_visible()
 
     # Change the same booking to hours only and verify the morning supplies cover again.
     navigate(page,"/manager?week=0")

@@ -1523,7 +1523,7 @@ body:has(> #connectionVeil) > :not(#connectionVeil) {
   margin-right: calc(4px - var(--card-rail));
   padding-right: calc(var(--status-end) - 4px);
 }
-.card-status, .card-kind-symbol { display: inline-flex; flex: none; align-items: center; }
+.card-status { display: inline-flex; flex: none; align-items: center; }
 /* Keep omitted badges measurable when the card resizes. */
 .card-indicators > [data-overflowed] { position: absolute; left: 0; visibility: hidden; }
 .card-indicators[data-has-more] .card-caption { display: none; }

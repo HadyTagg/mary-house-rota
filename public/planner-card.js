@@ -102,12 +102,6 @@ function fitCardStatuses(strip) {
     rows[index].hidden=!hidden;
   });
   const count=omitted.size;
-  const kind=strip.querySelector(".card-kind-symbol");
-  if (kind) {
-    const used=badges.reduce((sum,b)=>sum+(omitted.has(b.element) ? 0 : b.width+gap),0)+
-      (count ? parseFloat(getComputedStyle(more).width)+gap : 0);
-    kind.toggleAttribute("data-overflowed",kind.getBoundingClientRect().width+used>width);
-  }
   if (!count && more===document.activeElement) card.querySelector("summary").focus({preventScroll:true});
   more.hidden=section.hidden=!count;
   strip.toggleAttribute("data-has-more",Boolean(count));
@@ -147,21 +141,19 @@ export function installCardStatuses() {
 // Text and action values are escaped here. Only details is pre-rendered markup.
 export function plannerCard({style, title, time, icon, iconLabel, iconMinutes, markers=[], caption, action, actionLabel,
                              summary, details, dutyDay, selected=false}) {
-  // A plain shift glyph repeats the title, so timed badges take priority in the footer.
-  const decorative=markers.length && !iconLabel && !Number.isFinite(iconMinutes) && icon!=="alert";
-  if (!decorative)
+  const shiftSymbol=["early","late","sun","moon","clock"].includes(icon);
+  if (!shiftSymbol)
     markers=[[icon,iconLabel || title,iconMinutes],...markers];
   const flags=markers.map(([key,label,minutes])=>'<span class="card-status"'+(key==="alert" ? ' data-warning' : '')+
     ' title="'+escapeCard([label,compactDuration(minutes)].filter(Boolean).join(" · "))+'">'+cardIcon(key,label,minutes)+'</span>').join("");
   const captionHtml=caption ? '<span class="card-caption">'+escapeCard(caption)+'</span>' : '';
-  const kind=decorative ? '<span class="card-kind-symbol" aria-hidden="true">'+cardIcon(icon)+'</span>' : '';
-  const canOverflow=decorative || markers.length>1 || Number.isFinite(markers[0][2]);
+  const canOverflow=markers.length>1 || Number.isFinite(markers[0]?.[2]);
   const tag=canOverflow ? "rota-card-statuses" : "span";
-  const strip='<'+tag+' class="card-indicators">'+kind+flags+captionHtml+'</'+tag+'>';
+  const strip=flags || captionHtml ? '<'+tag+' class="card-indicators">'+flags+captionHtml+'</'+tag+'>' : '';
   const extra=canOverflow ? '<section class="detail-section extra-statuses" hidden><h4>Additional statuses</h4><ul>'+
     markers.map(([key,label,minutes])=>'<li>'+cardIcon(key)+'<span>'+escapeCard(label)+
       (Number.isFinite(minutes) ? ' · '+compactDuration(minutes) : '')+'</span></li>').join("")+'</ul></section>' : '';
-  const face='<span class="shiftline"><span class="card-title" title="'+escapeCard(title)+'">'+escapeCard(title)+'</span></span>'+
+  const face='<span class="shiftline">'+(shiftSymbol ? cardIcon(icon) : '')+'<span class="card-title" title="'+escapeCard(title)+'">'+escapeCard(title)+'</span></span>'+
     '<span class="time" title="'+escapeCard(time)+'">'+escapeCard(time)+'</span>'+strip;
   const totals=markers.filter(([,label,minutes])=>label!==title || Number.isFinite(minutes))
     .map(([,label,minutes])=>[label,compactDuration(minutes)].filter(Boolean).join(" "));
