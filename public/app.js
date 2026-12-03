@@ -288,7 +288,8 @@ function render(keep = false) {
   }
   if (keep && $(".scroller"))
     gridScroll = [$(".scroller").scrollLeft, $(".scroller").scrollTop];
-  weekTraining = floorTraining(data);
+  weekActivities=learningActivities(data);
+  weekTraining = floorTraining(data,weekActivities);
   const g = gaps(),
     sessions = trainingSessionRows("week").filter(row => !row.session.individual),
     sh = data.shifts.filter(s=>weekOfDay(s.day)===week);
@@ -365,7 +366,7 @@ function render(keep = false) {
     rememberGrid();
   }
 }
-let weekTraining = [];
+let weekTraining = [], weekActivities = [];
 function alongsideCredits() {
   const credits=[];
   for (const booking of data.ledger.bookings || []) {
@@ -401,20 +402,25 @@ function shiftChip(a, gaps, outcome, credits, dutyDay, dayDetails="") {
     credits.length ? "Leave credit · "+short(credits[0].row.day) :
     adjusted ? (work.length ? "Recorded hours" : "No work recorded") : "Shift details";
   const markers=[];
-  if (category==="Sick leave") markers.push(["heart","Sick leave"]);
-  else if (!away && leaveStyles[category]) markers.push([leaveStyles[category][1],category]);
-  if (credits.length && category!=="Annual leave") markers.push(["cal","Annual leave alongside work"]);
+  if (category==="Sick leave") markers.push(["heart","Sick leave",!unresolved && absent.length ? intervalMinutes(absent) : undefined]);
+  else if (!away && leaveStyles[category]) markers.push([leaveStyles[category][1],category,!unresolved && absent.length ? intervalMinutes(absent) : undefined]);
+  if (credits.length && category!=="Annual leave") markers.push(["cal","Annual leave alongside work",credits.reduce((sum,c)=>sum+quarter(c.row.leave),0)]);
   const trainingAbsence=[];
   if (unavailable.length) {
     for (const [unpaid, key, label] of [[false,"heart","Sick leave"],[true,"unpaid","Unpaid absence"]]) {
       const activities=weekTraining.filter(s=>s.status==="Unavailable" && Boolean(s.unpaid)===unpaid);
       const spans=shiftTrainingCover(unavailable,activities,a.person).unavailable;
       if (!spans.length) continue;
-      if (!markers.some(([k])=>k===key)) markers.push([key,label]);
+      const existing=markers.find(([k])=>k===key);
+      if (existing && Number.isFinite(existing[2])) existing[2]+=intervalMinutes(spans);
+      else if (!existing) markers.push([key,label,intervalMinutes(spans)]);
       trainingAbsence.push(label+" during training "+cardTime(spans,a.day,true));
     }
   }
-  if (blocked.length) markers.push(["book","Training affects cover"]);
+  if (blocked.length) {
+    const known=shiftTrainingCover(blocked,weekActivities,a.person).blocked;
+    markers.push(["book","Training affects cover",known.length ? intervalMinutes(known) : undefined]);
+  }
   if (flags.length) markers.push(["alert",flags.join(" · ")]);
   const info=dayDetails+cardLine(short(a.day)+" · "+roleText(role))+cardLine("Planned "+cardTime(plan,a.day))+
     (summary!=="Shift details" ? cardLine(summary) : "")+
@@ -427,12 +433,13 @@ function shiftChip(a, gaps, outcome, credits, dutyDay, dayDetails="") {
     warnings.map(w=>'<span class="flag">'+w+'</span>').join("");
   const classes=(away ? "leave-chip "+leaveStyles[category][0] : style)+(warnings.length ? " problem" : "");
   const card=plannerCard({style:"shift-card "+classes,title,time:headline,icon:away ? leaveStyles[category][1] : icon,
-    markers,caption:adjusted ? summary : "",dutyDay,action:["edit",a.id],actionLabel:["Shift details",getPerson(a.person).name,short(a.day),title,headline,
+    iconMinutes:away ? intervalMinutes(absent) : undefined,markers,caption:adjusted ? summary : "",dutyDay,action:["edit",a.id],actionLabel:["Shift details",getPerson(a.person).name,short(a.day),title,headline,
       ...markers.map(([,label])=>label)].join(", "),selected:draft?.id===a.id,summary,details:info});
   return window.MaryAccess.withPlannerNote(card,esc(data.ledger.shiftNotes?.[a.id]));
 }
 function sessChip(s) {
   return trainingCard({...s,time:sessionTime(s),sessionId:s.id,
+    minutes:s.status==="Unavailable" ? s.end-s.start : s.credit,
     duration:s.status==="Unavailable" ? null : elapsedLabel(s.credit),
     review:s.status==="Attended" && data.ledger.attendance[s.id+"-"+s.people[0]]?.review});
 }
@@ -479,7 +486,7 @@ function content() {
     days = Array.from({ length: 7 }, (_, i) => week * 7 + i),
     sh = data.shifts.filter(s=>weekOfDay(s.day)===week);
   const weekAttendance = new Map(data.ledger.actuals.map(r=>[r.id,r]));
-  const activities=learningActivities(data).filter(s=>weekOfDay(s.day)===week);
+  const activities=weekActivities.filter(s=>weekOfDay(s.day)===week);
   const sess=plannerSessionCards(data,groupTrainingAttendance(activities,true),weekAttendance);
   const cardGaps=new Map(sh.map(s=>[s.id,[]]));
   // A gap without a visible duty on its grid date needs its own Open cover entry.
@@ -594,7 +601,8 @@ function content() {
                 !(row.weekMarker && b.rows.some(x=>shiftsById.get(x.shift)?.day===d))) {
               const [style,icon] = styleOf(b.category);
               const time=row.weekMarker ? "Whole week" : hours(quarter(row.leave))+" h";
-              entries.unshift(plannerCard({style:"leave-chip "+style,icon,title:b.category,time,
+              entries.unshift(plannerCard({style:"leave-chip "+style,icon,title:b.category,
+                iconMinutes:row.weekMarker ? undefined : quarter(row.leave),time:row.weekMarker ? time : short(d),
                 action:["booking",b.id],details:cardLine(short(d)+" · "+time)+cardLine(p.name)}));
             }
           }

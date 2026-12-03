@@ -1495,7 +1495,7 @@ body:has(> #connectionVeil) > :not(#connectionVeil) {
 
 /* A fixed face leaves only the native disclosure in the flow below it. */
 :root { --card-face-height: 3.125rem; --card-rail: 24px; }
-.chip.planner-card { min-height: 0; padding: 0; }
+.chip.planner-card { container-type: inline-size; min-height: 0; padding: 0; }
 .card-face {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -1512,7 +1512,18 @@ body:has(> #connectionVeil) > :not(#connectionVeil) {
 }
 .planner-card .shiftline { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .card-face:has(.card-indicators) { gap: 0; }
+.card-measure { display: inline-flex; align-items: center; flex: none; gap: 1px; white-space: nowrap; font-size: var(--text-caption); font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; }
+.card-indicators:has(.card-measure) { overflow-x: auto; scrollbar-width: none; }
+.card-indicators:has(.card-measure)::-webkit-scrollbar { display: none; }
 .card-indicators { min-width: 0; display: flex; align-items: center; gap: 2px; height: .9rem; }
+.planner-card .card-indicators:has(.card-measure) { margin-right: calc(4px - var(--card-rail)); }
+.noted-card .card-indicators:has(.card-measure) { margin-right: calc(15px - var(--card-rail)); }
+.noted-card:has(.card-measure) > .note-indicator svg { justify-self: end; margin-right: 1px; }
+@container (max-width: 8rem) {
+  .card-indicators:has(.card-measure) { gap: 1px; }
+  .card-indicators .card-measure { gap: 0; }
+  .card-indicators .card-measure [data-card-icon] { width: 12px; height: 12px; }
+}
 .training .card-indicators { margin-right: calc(5px - var(--card-rail)); }
 /* Shared by card faces, attendance markers and both planner keys. */
 [data-card-icon] { stroke-width: 2.2; }

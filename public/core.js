@@ -2607,7 +2607,11 @@ export function learningActivities(data) {
 }
 export function floorTraining(data,activities=learningActivities(data)) {
   return activities.flatMap(activity=>{
-    if (activity.start != null) return [activity];
+    if (activity.start != null) {
+      // Frozen cover blocks must distinguish a timed midnight-to-midnight course
+      // from the full-day reservation made for an untimed course below.
+      return [activity.start===0 && activity.end===1440 ? {...activity,timed:true} : activity];
+    }
     if (unknownLearning(data,activity,activity.people[0])) return [{...activity,start:0,end:1440}];
     return [];
   });

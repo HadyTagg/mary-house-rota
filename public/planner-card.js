@@ -38,9 +38,18 @@ const symbols = {"&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"}
 const escapeCard = value => String(value ?? "").replace(/[&<>"']/g, ch => symbols[ch]);
 export const cardLine = text => '<span>'+escapeCard(text)+'</span>';
 
-export function cardIcon(key, label) {
+function compactDuration(minutes) {
+  if (!Number.isFinite(minutes)) return "";
+  const hours=Math.floor(minutes/60), remaining=minutes%60;
+  return (hours ? hours+"h" : "")+(remaining || !hours ? remaining+"m" : "");
+}
+
+export function cardIcon(key, label, minutes) {
   const svg='<svg data-card-icon="'+escapeCard(key)+'" aria-hidden="true" viewBox="0 0 24 24"><path d="'+plannerIcons[key]+'"/></svg>';
-  return label ? '<span class="card-symbol" role="img" aria-label="'+escapeCard(label)+'" title="'+escapeCard(label)+'">'+svg+'</span>' : svg;
+  const amount=compactDuration(minutes);
+  const title=[label,amount].filter(Boolean).join(" · ");
+  const symbol=label ? '<span class="card-symbol" role="img" aria-label="'+escapeCard(label)+'" title="'+escapeCard(title)+'">'+svg+'</span>' : svg;
+  return amount ? '<span class="card-measure">'+symbol+'<span>'+amount+'</span></span>' : symbol;
 }
 
 export function cardKey(key, label) {
@@ -48,29 +57,37 @@ export function cardKey(key, label) {
 }
 
 // Text and action values are escaped here. Only details is pre-rendered markup.
-export function plannerCard({style, title, time, icon, iconLabel, markers=[], caption, action, actionLabel,
+export function plannerCard({style, title, time, icon, iconLabel, iconMinutes, markers=[], caption, action, actionLabel,
                              summary, details, dutyDay, selected=false}) {
-  const flags=markers.map(([key,label])=>cardIcon(key,label)).join("");
-  const face='<span class="shiftline">'+cardIcon(icon,iconLabel)+'<span class="card-title" title="'+escapeCard(title)+'">'+escapeCard(title)+'</span></span>'+
+  // Share the two lines on busy shifts so a third amount stays in view.
+  const quantified=markers.filter(([, ,minutes])=>Number.isFinite(minutes));
+  const leading=quantified.length>=3 && iconMinutes==null ? quantified[0] : null;
+  const faceIcon=leading ? cardIcon(...leading) : cardIcon(icon,iconLabel,iconMinutes);
+  const flags=markers.filter(marker=>marker!==leading).map(marker=>cardIcon(...marker)).join("");
+  const face='<span class="shiftline">'+faceIcon+'<span class="card-title" title="'+escapeCard(title)+'">'+escapeCard(title)+'</span></span>'+
     '<span class="time" title="'+escapeCard(time)+'">'+escapeCard(time)+'</span>'+
     (flags || caption ? '<span class="card-indicators">'+flags+
       (caption ? '<span class="card-caption">'+escapeCard(caption)+'</span>' : '')+'</span>' : '');
+  const totals=quantified
+    .map(([,label,minutes])=>label+" "+compactDuration(minutes));
+  if (Number.isFinite(iconMinutes)) totals.unshift((iconLabel || title)+" "+compactDuration(iconMinutes));
   const label=escapeCard(actionLabel || [title,time].filter(Boolean).join(", "));
   return '<div class="chip planner-card '+style+(selected ? ' sel' : '')+'">'+
     (action ? '<button type="button" class="card-face card-edit" data-'+action[0]+'="'+escapeCard(action[1])+
-      '"'+(dutyDay==null ? "" : ' data-dutyday="'+escapeCard(dutyDay)+'"')+' aria-label="'+label+'">'+face+'</button>' : '<div class="card-face">'+face+'</div>')+
+      '"'+(dutyDay==null ? "" : ' data-dutyday="'+escapeCard(dutyDay)+'"')+' aria-label="'+label+(totals.length ? ', '+escapeCard(totals.join(', ')) : '')+'">'+face+'</button>' : '<div class="card-face">'+face+'</div>')+
     '<details class="card-details"><summary aria-label="Details for '+escapeCard([title,summary || time].filter(Boolean).join(", "))+'" title="Card details">'+
     '<span class="visually-hidden">'+escapeCard(summary || title)+'</span></summary>'+
-    '<div class="card-breakdown"><strong>'+escapeCard(title)+'</strong>'+details+'</div></details></div>';
+    '<div class="card-breakdown"><strong>'+escapeCard(title)+'</strong>'+(totals.length ? cardLine(totals.join(' · ')) : '')+details+'</div></details></div>';
 }
 
-export function trainingCard({title, time, status="Training", duration, segments, sessionId, review, unpaid}) {
+export function trainingCard({title, time, status="Training", duration, minutes, segments, sessionId, review, unpaid}) {
   const absent=status==="Unavailable";
   const statusText=absent ? (unpaid ? "Unpaid absence" : "Sick leave") : status;
   const markers=[];
-  if (segments?.some(s=>s.label==="Sick leave")) markers.push(["heart","Sick leave"]);
-  if (segments?.some(s=>s.label==="Unpaid")) markers.push(["unpaid","Unpaid absence"]);
-  if (segments?.some(s=>s.label==="Unavailable")) markers.push(["unavailable","Unavailable"]);
+  for (const [label,key,name] of [["Sick leave","heart","Sick leave"],["Unpaid","unpaid","Unpaid absence"],["Unavailable","unavailable","Unavailable"]]) {
+    const parts=segments?.filter(s=>s.label===label);
+    if (parts?.length) markers.push([key,name,parts.reduce((sum,s)=>sum+s.minutes,0)]);
+  }
   if (review) markers.push(["alert","Attendance review required"]);
   const durationLabel=duration && [duration,status==="Booked" ? "booked" : status==="Attended" ? "attended" : "training"].join(" ");
   const details=(segments ? "" : cardLine([statusText,time].filter(Boolean).join(" · ")))+
@@ -79,9 +96,9 @@ export function trainingCard({title, time, status="Training", duration, segments
       '<div class="attendance-segment'+(s.label==="Attended" ? ' attended' : '')+'">'+cardLine(s.label)+
       '<span class="segment-time">'+escapeCard(s.time)+'</span></div>').join("")+'</div>' : "")+
     (review ? cardLine("Attendance review required") : "");
-  return plannerCard({title:title || "Training",time,caption:segments ? duration : durationLabel || statusText,style:"training"+(segments ? " attendance-card" : ""),
+  return plannerCard({title:title || "Training",time,caption:segments ? "" : statusText,iconMinutes:minutes,style:"training"+(segments ? " attendance-card" : ""),
     icon:absent ? (unpaid ? "unpaid" : "heart") : "book",
-    iconLabel:absent ? statusText : [statusText==="Training" ? "" : "Training",statusText,duration].filter(Boolean).join(" · "),
+    iconLabel:absent ? statusText : [statusText==="Training" ? "" : "Training",statusText].filter(Boolean).join(" · "),
     markers,summary:[statusText,time].join(" "),details,
     action:sessionId ? ["session",sessionId] : null,
     actionLabel:[sessionId && "View session", title,statusText,time].filter(Boolean).join(", ")});

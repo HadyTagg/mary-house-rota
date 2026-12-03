@@ -85,13 +85,14 @@ function publishedCard(entry,day) {
   if (kind==="Training") return A.withPlannerNote(trainingCard(entry),safe(shiftNote));
   const [style,icon]=styleOf(kind);
   const markers=[];
-  if (coverDetails?.training) markers.push(["book","Training affects cover"]);
-  if (coverDetails?.unavailable && kind!=="Unavailable") markers.push(["unavailable","Unavailable"]);
+  if (coverDetails?.training) markers.push(["book","Training affects cover",coverDetails.trainingMinutes]);
+  if (coverDetails?.unavailable && kind!=="Unavailable") markers.push(["unavailable","Unavailable",coverDetails.unavailableMinutes]);
   const date=dateLabel(day,{weekday:"short",day:"numeric",month:"short"});
   const details=cardLine(date)+(note ? cardLine(note) : "")+time.split(" · ").filter(Boolean).map(cardLine).join("")+
     (headline==null && coverDetails?.training ? cardLine("Training affects cover "+coverDetails.training) : "")+
     (headline==null && coverDetails?.unavailable ? cardLine("Unavailable "+coverDetails.unavailable) : "");
   const card=plannerCard({style:"published-card "+style,title:kind,icon,markers,
+    iconMinutes:kind==="Unavailable" ? entry.minutes ?? coverDetails?.unavailableMinutes : undefined,
     time:headline || time || date,summary:note,details});
   return A.withPlannerNote(card,safe(shiftNote));
 }

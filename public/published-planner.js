@@ -36,7 +36,7 @@ export function groupTrainingAttendance(activities, manager=false) {
     if (attended.length!==1) continue;
     const segments=group.slice().sort((a,b)=>a.start-b.start).map(part=>({
       label:part.status==="Attended" ? "Attended" : manager ? (part.unpaid ? "Unpaid" : "Sick leave") : "Unavailable",
-      time:clock(part.start)+"–"+clock(part.end),
+      time:clock(part.start)+"–"+clock(part.end),minutes:part.end-part.start,
     }));
     for (const part of group) replacements.set(part,null);
     replacements.set(attended[0],{...attended[0],segments});
@@ -82,6 +82,10 @@ function publicationGroups(p,legacyDirectory,viewerPerson,compact,includeStaffId
   const people=new Map(directory.map(s=>[s.id,{...s,days:Array.from({length:7},()=>[])}]));
   const dutyRoles=new Map();
   const actuals = new Map((p.absences ?? []).map((a) => [a.id, a]));
+  // Untimed courses can reserve an entire day of cover. Only timed sessions
+  // establish how many training minutes actually overlap the displayed duty.
+  const timedTraining=compact ? [...(p.sessions ?? []).filter(s=>s.start!=null),
+    ...(p.trainingBlocks ?? []).filter(s=>s.timed || s.start!==0 || s.end!==1440)] : [];
   for (const shift of p.shifts) {
     const record = actuals.get(shift.id);
     const person=people.get(shift.person);
@@ -117,9 +121,16 @@ function publicationGroups(p,legacyDirectory,viewerPerson,compact,includeStaffId
       const cover=crossDate || compact ? shiftTrainingCover(work,p.trainingBlocks ?? [],shift.person) : null;
       if (compact && (cover.blocked.length || cover.unavailable.length || absent.length)) {
         coverDetails={};
-        if (cover.blocked.length) coverDetails.training=cardTime(cover.blocked,shift.day);
+        if (cover.blocked.length) {
+          coverDetails.training=cardTime(cover.blocked,shift.day);
+          const known=shiftTrainingCover(cover.blocked,timedTraining,shift.person).blocked;
+          if (known.length) coverDetails.trainingMinutes=intervalMinutes(known);
+        }
         const unavailable=[...cover.unavailable,...absent].sort((a,b)=>a[0]-b[0]);
-        if (unavailable.length) coverDetails.unavailable=cardTime(unavailable,shift.day,true);
+        if (unavailable.length) {
+          coverDetails.unavailable=cardTime(unavailable,shift.day,true);
+          coverDetails.unavailableMinutes=intervalMinutes(unavailable);
+        }
       }
       if (crossDate) {
         const {available,blocked,unavailable}=cover;
@@ -151,7 +162,7 @@ function publicationGroups(p,legacyDirectory,viewerPerson,compact,includeStaffId
     const {day,splitDays:dutyDays,absences,whole,work:duties}=p.intervalsVersion>=16 ?
       dutyPlacement(shift,record) : historicalPlacement(p,shift,record);
     for (const [start,end] of absences)
-      addDuty(dayOfMinute(start),{kind:"Unavailable",time:p.intervalsVersion>=16 ? dutyTime([start,end]) : clock(start)+"–"+clock(end)});
+      addDuty(dayOfMinute(start),{kind:"Unavailable",...(compact ? {minutes:end-start} : {}),time:p.intervalsVersion>=16 ? dutyTime([start,end]) : clock(start)+"–"+clock(end)});
     if (whole) continue;
     const cell=person.days[day-week*7];
     if (!cell && !dutyDays) continue;
@@ -187,10 +198,10 @@ function publicationGroups(p,legacyDirectory,viewerPerson,compact,includeStaffId
   }
   const sessions=compact && p.sessions && p.intervalsVersion>=18 ? compactPublishedSessions(p) : p.sessions ?? [];
   for (const session of sessions) {
-    const entry=session.status==="Unavailable" ? {kind:"Unavailable",time:clock(session.start)+"–"+clock(session.end)} : {
+    const entry=session.status==="Unavailable" ? {kind:"Unavailable",...(compact ? {minutes:session.end-session.start} : {}),time:clock(session.start)+"–"+clock(session.end)} : {
       kind:"Training", ...(p.intervalsVersion>=4 ? {status:session.status} : {}),
       ...(p.intervalsVersion>=3 ? {title:session.title} : {}), time:publishedTrainingTime(session,p.intervalsVersion),
-      ...(compact && p.intervalsVersion>=17 && Number.isFinite(session.credit) ? {duration:elapsedLabel(session.credit)} : {}),
+      ...(compact && p.intervalsVersion>=17 && Number.isFinite(session.credit) ? {duration:elapsedLabel(session.credit),minutes:session.credit} : {}),
       ...(session.segments ? {segments:session.segments} : {}),
     };
     for (const id of session.people) people.get(id)?.days[session.day-week*7]?.push(entry);

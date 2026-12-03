@@ -25,6 +25,8 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     shift_card = edit.locator("..")
     for label in ["Unpaid absence","Sick leave","Training affects cover"]:
         expect(shift_card.get_by_role("img",name=label,exact=True)).to_be_visible()
+    for kind,amount in [("heart","1h"),("unpaid","15m"),("book","45m")]:
+        expect(shift_card.locator(".card-measure").filter(has=manager.locator(f'[data-card-icon="{kind}"]'))).to_have_text(amount)
     expect(manager.locator(".planner-card.leave-chip")).to_have_count(1)
     expect(manager.locator(".gaprow .planner-card").first).to_be_visible()
 
@@ -38,6 +40,7 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
             issued_shift=cards.filter(has=view.locator(".card-title",has_text="Custom"))
             expect(issued_shift.get_by_role("img",name="Unavailable",exact=True)).to_be_visible()
             expect(issued_shift.get_by_role("img",name="Training affects cover",exact=True)).to_be_visible()
+            expect(issued_shift.locator(".card-measure").filter(has=view.locator('[data-card-icon="unavailable"]'))).to_have_text("1h15m")
             expect(mixed).not_to_contain_text(private)
         for width in (1440,390):
             host.set_viewport_size({"width":width,"height":844})

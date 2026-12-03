@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {demoRota} from "../seed.mjs";
 import {applyDecision,attendanceFacts,dayAssignments,handoverRow,periodReport,plannerWeekHours,
-  projectTrainingAttendance,shiftCredit,trainingSickImpact,trainingLockedPeriods} from "../public/core.js";
+  projectTrainingAttendance,shiftCredit,trainingSickImpact,trainingLockedPeriods,workingPublication} from "../public/core.js";
 import {publishedWeek} from "../published.mjs";
 import {groupTrainingAttendance,hasUnpublishedChanges} from "../public/published-planner.js";
 
@@ -252,10 +252,10 @@ test("mixed attendance is one compact card, including previously issued weeks",(
   attend(d,s,"leftSick",{attendStart:600,attendEnd:780,absenceReason:"Private detail"});
   issue(d);
   const compact=()=>personDays(d,publishedWeek(d,0,undefined,undefined,true))[0];
-  const expected=[{kind:"Training",title:s.title,status:"Attended",time:"10:00–13:00",duration:"3 h",segments:[
-    {label:"Unavailable",time:"09:00–10:00"},
-    {label:"Attended",time:"10:00–13:00"},
-    {label:"Unavailable",time:"13:00–17:00"},
+  const expected=[{kind:"Training",title:s.title,status:"Attended",time:"10:00–13:00",duration:"3 h",minutes:180,segments:[
+    {label:"Unavailable",time:"09:00–10:00",minutes:60},
+    {label:"Attended",time:"10:00–13:00",minutes:180},
+    {label:"Unavailable",time:"13:00–17:00",minutes:240},
   ]}];
   assert.deepEqual(compact(),expected);
   const snapshot=d.ledger.publications[0];
@@ -284,4 +284,16 @@ test("training cards keep different people, courses, dates and provisional booki
   assert.deepEqual(cards.slice(0,-1),other);
   assert.deepEqual(cards.at(-1).segments.map(s=>s.label),["Unpaid","Attended","Sick leave"]);
   assert.deepEqual(source,original);
+});
+
+test("overnight card hours distinguish timed training from a full-day cover reservation",()=>{
+  for (const timed of [true,false]) {
+    const d=demoRota();
+    course(d,7,timed ? 0 : null,timed ? 1440 : null,120);
+    duty(d,6,[[1200,480]]);
+    d.ledger.publications.push(workingPublication(d,0));
+    const [shift]=personDays(d,publishedWeek(d,0,undefined,undefined,true))[6];
+    assert.ok(shift.coverDetails.training);
+    assert.equal(shift.coverDetails.trainingMinutes,timed ? 480 : undefined);
+  }
 });
