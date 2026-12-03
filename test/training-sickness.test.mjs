@@ -4,6 +4,7 @@ import {demoRota} from "../seed.mjs";
 import {applyDecision,attendanceFacts,dayAssignments,handoverRow,periodReport,plannerWeekHours,
   projectTrainingAttendance,shiftCredit,trainingSickImpact,trainingLockedPeriods} from "../public/core.js";
 import {publishedWeek} from "../published.mjs";
+import {groupTrainingAttendance,hasUnpublishedChanges} from "../public/published-planner.js";
 
 const person="MH001";
 function change(d,type,fields) {
@@ -244,4 +245,43 @@ test("whole training sickness cannot take the last available time from a course 
   change(d,"close",{start:0,weeks:4});
   assert.throws(()=>attend(d,s,"sick"),/locked/i);
   assert.equal(d.ledger.attendance[s.id+"-"+person].sickInterval,undefined);
+});
+
+test("mixed attendance is one compact card, including previously issued weeks",()=>{
+  const d=demoRota(), s=course(d,0,540,1020);
+  attend(d,s,"leftSick",{attendStart:600,attendEnd:780,absenceReason:"Private detail"});
+  issue(d);
+  const compact=()=>personDays(d,publishedWeek(d,0,undefined,undefined,true))[0];
+  const expected=[{kind:"Training",title:s.title,status:"Attended",time:"10:00–13:00",segments:[
+    {label:"Unavailable",time:"09:00–10:00"},
+    {label:"Attended",time:"10:00–13:00"},
+    {label:"Unavailable",time:"13:00–17:00"},
+  ]}];
+  assert.deepEqual(compact(),expected);
+  const snapshot=d.ledger.publications[0];
+  for (const part of snapshot.sessions) if (part.status==="Unavailable") delete part.id;
+  assert.deepEqual(compact(),expected);
+  assert.equal(hasUnpublishedChanges(d,0),false);
+  attend(d,s,"full");
+  assert.equal(hasUnpublishedChanges(d,0),true);
+  assert.deepEqual(compact(),expected);
+  // An ambiguous historical absence remains its own anonymous entry.
+  const block=snapshot.trainingBlocks.find(part=>part.status==="Unavailable");
+  snapshot.trainingBlocks.push({...block,id:"other-course"});
+  assert.equal(compact().length,2);
+  assert.ok(compact().some(e=>e.kind==="Unavailable"));
+  assert.doesNotMatch(JSON.stringify(compact()),/unpaid|sick|private detail|other-course/i);
+});
+
+test("training cards keep different people, courses, dates and provisional bookings separate",()=>{
+  const base={id:"A",day:0,people:[person],title:"Briefing",status:"Attended",start:600,end:720};
+  const late={...base,status:"Unavailable",unpaid:true,start:540,end:600};
+  const sick={...base,status:"Unavailable",start:720,end:780};
+  const other=[{...base,id:"B"},{...base,people:["MH002"]},{...base,day:1},{...base,status:"Booked"}];
+  const source=[late,...other,sick,base];
+  const original=structuredClone(source);
+  const cards=groupTrainingAttendance(source,true);
+  assert.deepEqual(cards.slice(0,-1),other);
+  assert.deepEqual(cards.at(-1).segments.map(s=>s.label),["Unpaid","Attended","Sick leave"]);
+  assert.deepEqual(source,original);
 });

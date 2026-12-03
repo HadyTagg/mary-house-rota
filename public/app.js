@@ -1,5 +1,5 @@
 import {weekFromQuery, dayFromDateInput, isoDay, dayOfMinute, weekOfDay, minuteOfDay, wholeMinutesFromHours} from "./rota-time.js";
-import {hasUnpublishedChanges} from "./published-planner.js";
+import {groupTrainingAttendance, hasUnpublishedChanges} from "./published-planner.js";
 import {installRoleReordering} from "./role-reorder.js";
 import {comparePlannerStaff, installStaffPickers} from "./staff-picker.js";
 import {
@@ -448,6 +448,8 @@ function shiftChip(a, gaps, outcome, credits) {
 }
 function sessChip(s) {
   const review=s.status==="Attended" && data.ledger.attendance[s.id+"-"+s.people[0]]?.review;
+  if (s.segments)
+    return window.MaryAccess.trainingAttendanceCard({title:s.title,time:sessionTime(s),segments:s.segments},esc,s.id,review);
   return (
     '<button class="chip training" data-session="' +
     s.id +
@@ -494,7 +496,8 @@ function content() {
     days = Array.from({ length: 7 }, (_, i) => week * 7 + i),
     sh = data.shifts.filter(s=>weekOfDay(s.day)===week);
   const weekAttendance = new Map(data.ledger.actuals.map(r=>[r.id,r]));
-  const sess=plannerSessionCards(data,learningActivities(data).filter(s=>weekOfDay(s.day)===week),weekAttendance);
+  const activities=learningActivities(data).filter(s=>weekOfDay(s.day)===week);
+  const sess=plannerSessionCards(data,groupTrainingAttendance(activities,true),weekAttendance);
   const cardGaps=new Map(sh.map(s=>[s.id,[]]));
   // A gap without a visible duty on its grid date needs its own Open cover entry.
   const open=g.filter(gap=>{

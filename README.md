@@ -60,6 +60,8 @@ In the working planner, open a shift and select **Add note** or **Edit note**. P
 
 Open **Training → View session → Record attendance** beside the staff member. Choose **Arrived late or left early** and enter the actual arrival and finish to leave the missed time unpaid. Choose **Went home sick** to credit sick leave from departure until the scheduled finish. A late arrival before that is unpaid. Choose **Sick for whole session** for a full sickness absence. For a session booked in hours only, enter its scheduled start. For example, on a 09:00–17:00 course, arriving at 10:00 and going home sick at 13:00 records one unpaid hour, three training hours and four sick hours.
 
+On the weekly planner, expand the training card to see the attended and missed times in order. Managers see the unpaid and sick intervals. On the published staff planner, missed time is labelled **Unavailable**.
+
 If the person worked on the floor outside their attended training times, choose **Attended part, otherwise on shift**. Overlapping training, unpaid absence and sickness each remove the corresponding care cover. Existing shift sickness counts once. Record any further sickness after the session on the shift. Attendance corrections recalculate open payroll. Previously recorded payments are kept until that attendance is amended.
 
 Managers can enter, amend or clear the optional **Absence reason** when recording sickness, leave, missed training or an attendance adjustment. The reason stays in the manager workspace.

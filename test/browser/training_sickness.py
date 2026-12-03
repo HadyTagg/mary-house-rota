@@ -71,6 +71,38 @@ def run(page, view, second, other, reader, staff, navigate, request, decision):
         e for group in staff_data["groups"] for row in group["staff"] for e in row["days"][1]]
     assert "Independent learning" not in str(staff_data)
 
+    # A mixed, standalone course takes one slot in each planner.
+    form(direct)
+    view.locator("#attMode").select_option("leftSick")
+    view.locator("#sickTrainingStart").fill("09:00")
+    view.locator("#attStart").fill("09:15")
+    view.locator("#attEnd").fill("09:45")
+    view.locator("#absenceReason").fill("Private fictional explanation")
+    commit(view)
+    tab(view, "rota")
+    decision("publish",week=week,reason="Publish mixed attendance")
+    navigate(reader,f"/planner?week={week}")
+    for workspace, labels in [(view,["Unpaid","Attended","Sick leave"]),
+                              (staff,["Unavailable","Attended","Unavailable"])]:
+        card=workspace.locator(".attendance-card").filter(has_text="Independent learning")
+        expect(card).to_have_count(1)
+        expect(card.locator("xpath=ancestor::td[1]").locator(".chip")).to_have_count(1)
+        summary=card.locator("summary")
+        expect(summary).to_contain_text("Attended 09:15–09:45")
+        expect(card.locator(".attendance-breakdown")).to_be_hidden()
+        summary.focus()
+        summary.press("Enter")
+        expect(card.locator(".attendance-segment > span:first-child")).to_have_text(labels)
+        expect(card.locator(".segment-time")).to_have_text(["09:00–09:15","09:15–09:45","09:45–10:30"])
+        expect(card).not_to_contain_text("Private fictional explanation")
+        if workspace is view:
+            card.get_by_role("button",name="View session").click()
+            expect(view.locator("#drawer")).to_contain_text("Independent learning")
+        else:
+            expect(card.get_by_role("button",name="View session")).to_have_count(0)
+            summary.press("Space")
+            expect(card.locator(".attendance-breakdown")).to_be_hidden()
+
 
 if __name__ == "__main__":
     with sync_playwright() as pw, launch_browser(pw.chromium) as browser, disposable_server() as (url,password):

@@ -90,6 +90,7 @@ function login(reset = false) {
   };
 }
 function publishedCard(entry) {
+  if (entry.segments) return A.trainingAttendanceCard(entry,safe);
   const {kind,title,status,time,headline,note,shiftNote}=entry;
   const heading=kind==="Training" && title ? "Training · "+title+(status ? " · "+status : "") : kind;
   const face='<span class="shiftline">'+safe(heading)+'</span><span class="time">'+safe(headline ?? time)+'</span>';

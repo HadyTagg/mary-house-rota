@@ -185,6 +185,17 @@ import {currentWeek, isoDay, validWeek} from "./rota-time.js";
     logo,
     managerTabs,
     withPlannerNote,
+    trainingAttendanceCard({title,time,segments},escape,sessionId,review=false) {
+      const book='<svg aria-hidden="true" viewBox="0 0 24 24"><path d="m2 9 10-5 10 5-10 5z M5 11v5c4 3 10 3 14 0v-5 M22 9v7"/></svg>';
+      return '<details class="chip training published-card attendance-card"><summary>'+
+        '<span class="shiftline">'+book+'<span><span class="visually-hidden">Training · </span>'+escape(title)+'</span></span>'+
+        '<span class="time">Attended '+escape(time)+'</span>'+
+        (review ? '<span class="card-alert">Attendance review required</span>' : '')+'</summary>'+
+        '<div class="attendance-breakdown">'+segments.map(({label,time})=>
+          '<div class="attendance-segment'+(label==="Attended" ? ' attended' : '')+'"><span>'+escape(label)+'</span><span class="segment-time">'+escape(time)+'</span></div>'
+        ).join('')+(sessionId ? '<button type="button" class="session-link" data-session="'+escape(sessionId)+'">View session</button>' : '')+
+        '</div></details>';
+    },
     plannerFullscreenButton: fullscreenButton(false),
     leavePlannerFullscreen,
     replaceWeek(path, week) {

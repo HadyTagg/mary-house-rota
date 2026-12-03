@@ -2351,7 +2351,7 @@ export function workingPublication(data,week,shifts=weekAssignments(data,week)) 
   const allActivities=learningActivities(data);
   const activities=allActivities.filter(s=>weekOfDay(s.day)===week);
   const issuedActivities=plannerSessionCards(data,activities,attendance).map(a=>a.status==="Unavailable"
-    ? {status:a.status,day:a.day,people:a.people,start:a.start,end:a.end} : a);
+    ? {id:a.id,status:a.status,day:a.day,people:a.people,start:a.start,end:a.end} : a);
   return {
     week,
     intervalsVersion: 18,

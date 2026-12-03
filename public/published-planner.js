@@ -19,6 +19,45 @@ function publishedTrainingTime(session,version) {
   return (minutes / 60).toLocaleString("en-GB",{maximumFractionDigits:2})+" h";
 }
 
+// Combine only the timed parts of the same person's recorded attendance.
+export function groupTrainingAttendance(activities, manager=false) {
+  const groups=new Map();
+  for (const part of activities) {
+    if (!part.id || part.people.length!==1 || part.start==null || part.end==null ||
+        !["Attended","Unavailable"].includes(part.status)) continue;
+    const key=JSON.stringify([part.id,part.day,part.people[0]]);
+    if (!groups.has(key)) groups.set(key,[]);
+    groups.get(key).push(part);
+  }
+  const replacements=new Map();
+  for (const group of groups.values()) {
+    if (group.length<2) continue;
+    const attended=group.filter(part=>part.status==="Attended");
+    if (attended.length!==1) continue;
+    const segments=group.slice().sort((a,b)=>a.start-b.start).map(part=>({
+      label:part.status==="Attended" ? "Attended" : manager ? (part.unpaid ? "Unpaid" : "Sick leave") : "Unavailable",
+      time:clock(part.start)+"–"+clock(part.end),
+    }));
+    for (const part of group) replacements.set(part,null);
+    replacements.set(attended[0],{...attended[0],segments});
+  }
+  return activities.map(part=>replacements.has(part) ? replacements.get(part) : part).filter(Boolean);
+}
+
+// Older issues omitted the course ID from an unavailable interval. Only link
+// it when the frozen cover records identify one course for that person and time.
+function compactPublishedSessions(issue) {
+  const sessions=issue.sessions.map(part=>{
+    if (part.id || part.status!=="Unavailable" || part.people.length!==1) return part;
+    const matches=(issue.trainingBlocks ?? []).filter(block=>block.status==="Unavailable" &&
+      block.day===part.day && block.people.includes(part.people[0]) &&
+      block.start<=part.start && part.end<=block.end);
+    const ids=new Set(matches.map(block=>block.id));
+    return ids.size===1 ? {...part,id:matches[0].id} : part;
+  });
+  return groupTrainingAttendance(sessions);
+}
+
 export function latestPublication(ledger, week) {
   return ledger.publications.findLast(issue => issue.week === week);
 }
@@ -137,14 +176,15 @@ function publicationGroups(p,legacyDirectory,viewerPerson,compact,includeStaffId
           },
     );
   }
-  for (const s of p.sessions ?? [])
-    for (const id of s.people) {
-      people
-        .get(id)
-        ?.days[
-          s.day - week * 7
-        ]?.push(s.status==="Unavailable" ? {kind:"Unavailable",time:clock(s.start)+"–"+clock(s.end)} : { kind: "Training", ...(p.intervalsVersion>=4 ? {status:s.status} : {}), ...(p.intervalsVersion>=3 ? {title:s.title} : {}), time:publishedTrainingTime(s,p.intervalsVersion) });
-    }
+  const sessions=compact && p.sessions && p.intervalsVersion>=18 ? compactPublishedSessions(p) : p.sessions ?? [];
+  for (const session of sessions) {
+    const entry=session.status==="Unavailable" ? {kind:"Unavailable",time:clock(session.start)+"–"+clock(session.end)} : {
+      kind:"Training", ...(p.intervalsVersion>=4 ? {status:session.status} : {}),
+      ...(p.intervalsVersion>=3 ? {title:session.title} : {}), time:publishedTrainingTime(session,p.intervalsVersion),
+      ...(session.segments ? {segments:session.segments} : {}),
+    };
+    for (const id of session.people) people.get(id)?.days[session.day-week*7]?.push(entry);
+  }
   const issuedDuties={shifts:p.shifts,ledger:{actuals:p.absences ?? []}};
   for (const b of p.bookings ?? [])
     for (const r of b.rows)
@@ -170,7 +210,7 @@ function publicationGroups(p,legacyDirectory,viewerPerson,compact,includeStaffId
     for (const row of booking.rows) {
       if (row.shift) continue;
       const cell=people.get(booking.person)?.days[row.day-week*7];
-      if (cell?.every(item=>item.kind==="Training")) cell.push({kind:"Unavailable",time:""});
+      if (cell?.every(item=>item.kind==="Training" && !item.segments)) cell.push({kind:"Unavailable",time:""});
     }
   }
   const labels = [...(p.roleLabels ?? legacyRoles.map(id => ({id, name:id})))];

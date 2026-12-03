@@ -1622,6 +1622,32 @@ body:has(> #connectionVeil) > :not(#connectionVeil) {
 .published-card .shiftline { padding-right: 10px; }
 .card-note { display: block; margin-top: 4px; font-size: var(--text-caption); font-weight: var(--weight-semibold); }
 .published-card .card-breakdown { margin: 0 7px; border-top: 1px solid var(--edge); }
+.attendance-card .shiftline { align-items: baseline; }
+.attendance-card .shiftline svg { flex: none; align-self: flex-start; margin-top: .15em; }
+.attendance-card .attendance-breakdown {
+  border-top: 1px solid var(--edge);
+  margin: 0 7px;
+  padding: 4px 0;
+  font-size: var(--text-caption);
+}
+.attendance-segment {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 .4em;
+  padding: 2px 0;
+}
+.attendance-segment.attended { font-weight: var(--weight-semibold); }
+.segment-time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.session-link {
+  display: block;
+  min-height: 24px;
+  padding: 2px 0;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+}
 @media (pointer: coarse) {
   .card-details summary { min-height: 32px; align-items: center; }
 }
