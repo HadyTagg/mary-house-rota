@@ -1254,6 +1254,16 @@ summary {
   font-size: var(--text-compact);
   line-height: var(--leading-body);
 }
+.quick-choice[data-review-kind] {
+  align-self: start;
+  gap: 2px;
+  padding: 8px 12px;
+}
+.quick-choice[data-review-kind] small {
+  color: var(--text-warning);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
+}
 .quick-choice:disabled {
   color: var(--muted);
   opacity: 1;

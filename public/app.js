@@ -1248,8 +1248,8 @@ function quickShift(person, day = week * 7) {
               .map((c) => c.text)
               .join(" · ");
           } catch (e) {
-            conflict = e.message;
             reviewRestriction = !!e.agreementConflict;
+            conflict = reviewRestriction ? "Outside agreement" : e.message;
           }
         const [s, e] = a.parts[0];
         return (
@@ -1267,9 +1267,8 @@ function quickShift(person, day = week * 7) {
           clock(s) +
           "–" +
           clock(e) +
-          " · " +
-          hours(quarter(a.credit)) +
-          " h</span>" +
+          (reviewRestriction ? "" : " · " + hours(quarter(a.credit)) + " h") +
+          "</span>" +
           (conflict || preference
             ? "<small>" + esc(conflict || preference) + "</small>"
             : "") +

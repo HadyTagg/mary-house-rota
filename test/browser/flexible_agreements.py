@@ -48,7 +48,9 @@ def run(page, view, signer, other, reader, staff, navigate, request, decision):
 
     choice = sunday()
     expect(choice).to_have_attribute("data-review-kind","Early")
-    expect(choice).to_contain_text("3 consecutive shifts")
+    expect(choice.locator("small")).to_have_text("Outside agreement")
+    choice.click()
+    expect(view.locator("#impact")).to_contain_text("3 consecutive shifts")
     agreements()
     expect(view.locator("#drawer .listitem")).to_contain_text("Applies on Mon")
     expect(view.locator("#drawer .listitem")).to_contain_text("2 consecutive shifts maximum")

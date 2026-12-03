@@ -9,17 +9,22 @@ def run(page, v, signer, other, reader, staff, navigate, request, decision):
     day = week * 7
     person = "MH001"
     decision("agreement", person=person, **{"from":day, "to":day+20},
-             days=list(range(7)), kinds=["Late"], firm=True, start=None, end=None,
+             days=list(range(7)), kinds=["Late"], firm=True, start=540, end=None,
              limit=None, maxShifts=None, notes="Private arrangement")
     navigate(page, f"/manager?week={week}")
     v.locator(f'[data-new="{person},{day}"]').click()
     for kind in ["Early", "Long day", "Night"]:
         choice = v.locator(f'[data-quick="{kind}"]')
         expect(choice.locator("strong")).to_have_text(kind)
-        expect(choice.locator("small")).to_contain_text("outside the agreement")
+        expect(choice.locator("small")).to_have_text("Outside agreement")
     expect(v.locator('[data-quick="Late"] strong')).to_have_text("Add late")
-    v.locator('[data-quick="Early"]').click()
+    early = v.locator('[data-quick="Early"]')
+    expect(early.locator("span")).to_have_text("07:30–14:30")
+    expect(early).to_have_accessible_name("Early 07:30–14:30 Outside agreement")
+    early.focus()
+    early.press("Enter")
     expect(v.locator("#impact")).to_contain_text("Early shifts are outside")
+    expect(v.locator("#impact")).to_contain_text("earliest start is 09:00")
     v.locator("#overrideFirm").check()
     v.get_by_role("button",name="Override and save shift").click()
     expect(v.locator("#error")).to_contain_text("Enter an override reason")
