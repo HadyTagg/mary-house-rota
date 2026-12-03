@@ -406,13 +406,12 @@ function shiftChip(a, gaps, outcome, credits) {
   const title=away ? category : a.kind;
   const headline=briefDutyTime(adjusted && work.length ? work : plan,a.day);
   const flags=[exclusion,unresolved && "Times need review",warnings.length && "Cover gap"].filter(Boolean);
-  const shiftNote=data.ledger.shiftNotes?.[a.id];
   const summary=absent.length && !unresolved ? (away ? a.kind : category==="Sick leave" ? "Sick" : category)+" · "+elapsedLabel(intervalMinutes(absent))+" · "+cardDates(absent) :
     unavailable.length ? "Sick · "+cardDates(unavailable) :
     blocked.length && !exclusion ? "Training · "+cardDates(blocked) :
     credits.length ? "Leave credit · "+short(credits[0].row.day) :
-    adjusted ? (work.length ? "Recorded hours" : "No work recorded") : shiftNote ? "Shift note" : "Shift details";
-  const info=noteDisplay(shiftNote)+detail+credits.map(c=>'<span>'+esc(c.label)+'</span>').join("")+
+    adjusted ? (work.length ? "Recorded hours" : "No work recorded") : "Shift details";
+  const info=detail+credits.map(c=>'<span>'+esc(c.label)+'</span>').join("")+
     (away && bookingFor(data,a.id)?.week!=null ? '<span>Whole week</span>' : "")+
     (unavailable.length ? '<span>Sick during training '+cardTime(unavailable,a.day)+'</span>' : "")+
     (!exclusion && blocked.length ? '<span>Training affects cover '+cardTime(blocked,a.day)+'</span>' : "")+
@@ -426,10 +425,11 @@ function shiftChip(a, gaps, outcome, credits) {
   const edit='<button type="button" data-edit="'+esc(a.id)+'" aria-label="'+
     esc(["Shift details",getPerson(a.person).name,short(a.day),title,headline,...flags].join(", "))+'"';
   const selected=draft?.id===a.id ? " sel" : "";
-  if (!info) return edit+' class="chip '+classes+selected+'">'+face+'</button>';
-  return '<div class="chip shift-card '+classes+'">'+edit+' class="card-edit'+selected+'">'+face+'</button>'+
-    '<details class="card-details"><summary>'+esc(summary + (shiftNote && summary !== "Shift note" ? " · Shift note" : ""))+'</summary><div class="card-breakdown">'+
+  const card = !info ? edit+' class="chip '+classes+selected+'">'+face+'</button>' :
+    '<div class="chip shift-card '+classes+'">'+edit+' class="card-edit'+selected+'">'+face+'</button>'+
+    '<details class="card-details"><summary>'+esc(summary)+'</summary><div class="card-breakdown">'+
     '<span>Planned '+cardTime(plan,a.day)+'</span>'+info+'</div></details></div>';
+  return window.MaryAccess.withPlannerNote(card,esc(data.ledger.shiftNotes?.[a.id]));
 }
 function sessChip(s) {
   const review=s.status==="Attended" && data.ledger.attendance[s.id+"-"+s.people[0]]?.review;
@@ -951,7 +951,7 @@ function editor(a,civilDay,candidates) {
     .querySelector('[data-edit="' + CSS.escape(a.id || "none") + '"]')
     ?.classList.add("sel");
 }
-function noteDisplay(value, label = "Shift note") {
+function noteDisplay(value, label = "Note") {
   return value ? '<span class="planner-note"><strong>'+esc(label)+'</strong> '+esc(value)+'</span>' : "";
 }
 function noteField(id,label,hint,value) {
@@ -960,14 +960,14 @@ function noteField(id,label,hint,value) {
     '<p class="sub" id="'+id+'Help">'+hint+'</p>';
 }
 function shiftNoteField(value) {
-  return noteField("shiftNote","Shift note (optional)","Everyone with access to the staff planner can read this note once the week is published.",value);
+  return noteField("shiftNote","Note (optional)","Everyone with access to the staff planner can read this note once the week is published.",value);
 }
 function absenceReasonField(value) {
   return noteField("absenceReason","Absence reason (optional)","Visible only in the manager workspace.",value);
 }
 function shiftNoteForm(id) {
   const shift=data.shifts.find(s=>s.id===id);
-  decisionForm("Shift note",esc(getPerson(shift.person).name)+" · "+short(shift.day),shiftNoteField(data.ledger.shiftNotes?.[id]),
+  decisionForm("Note",esc(getPerson(shift.person).name)+" · "+short(shift.day),shiftNoteField(data.ledger.shiftNotes?.[id]),
     () => ({type:"shiftNote",id,shiftNote:$("#shiftNote").value}));
 }
 function field(label, id, value, type = "text", attr = "") {
@@ -1056,7 +1056,7 @@ function editorForm(focus = true) {
       '<label class="field" id="exceptionReasonField" hidden>Manager reason<input id="exceptionReason" maxlength="500"></label></div>' +
       agreementOverrideHistory(a.id) +
       (a.id ? noteDisplay(data.ledger.shiftNotes?.[a.id]) +
-        command(data.ledger.shiftNotes?.[a.id] ? "Edit shift note" : "Add shift note","shiftnote",a.id) : "") +
+        command(data.ledger.shiftNotes?.[a.id] ? "Edit note" : "Add note","shiftnote",a.id) : "") +
       (a.id && a.status === "Confirmed"
         ? '<section class="outcome"><strong>Planned ' +
           esc(roleText(assignedRole(data, a))) +

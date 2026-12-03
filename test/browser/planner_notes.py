@@ -4,6 +4,43 @@ from findings import act, commit, disposable_server, launch_browser
 from review13 import next_future_week, with_accounts
 
 
+def card_geometry(chip):
+    return chip.evaluate("""chip => {
+        const box=chip.getBoundingClientRect();
+        const lines=[...chip.querySelectorAll('.shiftline,.time,.card-alert,summary,.card-note')]
+            .map(line=>{
+                const r=line.getBoundingClientRect();
+                return [line.innerText,r.x-box.x,r.y-box.y,r.width,r.height];
+            });
+        return [box.width,box.height,chip.closest('tr').offsetHeight,lines];
+    }""")
+
+
+def read_note(view, text):
+    indicator=view.get_by_role("button",name="View note",exact=True)
+    card=indicator.locator("..").locator(":scope > .chip")
+    before=card_geometry(card)
+    indicator.focus()
+    indicator.press("Enter")
+    popover=view.get_by_role("dialog",name="Note",exact=True)
+    expect(popover).to_be_visible()
+    expect(popover.locator("p")).to_have_text(text)
+    assert popover.locator("p").evaluate("p => p.textContent") == text
+    assert popover.evaluate("""p => {
+        const b=p.getBoundingClientRect();
+        return b.left>=0 && b.right<=innerWidth && b.top>=0 && b.bottom<=innerHeight;
+    }""")
+    assert card_geometry(card) == before
+    popover.get_by_role("button",name="Close note").press("Escape")
+    expect(popover).to_have_count(0)
+    expect(indicator).to_be_focused()
+    indicator.click()
+    view.get_by_role("button",name="Close note",exact=True).click()
+    expect(popover).to_have_count(0)
+    assert card_geometry(card) == before
+    return before
+
+
 def run(page, manager, signer, other, reader, staff, navigate, request, decision):
     week = next_future_week()
     person, day = "MH001", week * 7 + 6
@@ -12,7 +49,7 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     navigate(page, f"/manager?week={week}")
     manager.locator(f'[data-new="{person},{day}"]').click()
     act(manager, "quickDetails")
-    manager.locator("#shiftNote").fill(shared)
+    manager.get_by_label("Note (optional)",exact=True).fill(shared)
     manager.locator("#kind").select_option("Night")
     expect(manager.locator("#shiftNote")).to_have_value(shared)
     act(manager, "save")
@@ -20,9 +57,7 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     state = request(page, "rota")
     shift = next(s for s in state["shifts"] if s["person"] == person and s["day"] == day)
     edit = manager.locator(f'[data-edit="{shift["id"]}"]').first
-    card = edit.locator("..")
-    card.locator("summary").click()
-    expect(card.locator(".planner-note")).to_contain_text(shared)
+    read_note(manager, shared)
 
     edit.click()
     manager.get_by_role("button", name="Record sickness", exact=True).click()
@@ -30,10 +65,7 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     commit(manager)
     decision("publish", week=week, reason="Issue test week")
     navigate(reader, f"/planner?week={week}")
-    note = staff.locator(".published-card").filter(has_text=shared)
-    expect(note).to_have_count(1)
-    note.locator("summary").click()
-    expect(note.locator(".planner-note")).to_be_visible()
+    noted_staff = read_note(staff, shared)
     path = f"planner?week={week}&layout=compact"
     issued = request(reader, path)
     entries = [entry for group in issued["groups"] for person in group["staff"] for day in person["days"] for entry in day]
@@ -56,16 +88,47 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     commit(manager)
     assert "absenceReason" not in request(page,"rota")["ledger"]["bookings"][-1]
 
+    noted_manager = read_note(manager, shared)
     edit.click()
-    manager.get_by_role("button", name="Edit shift note").click()
+    manager.get_by_role("button", name="Edit note",exact=True).click()
     manager.locator("#shiftNote").fill("")
     commit(manager)
+    expect(manager.get_by_role("button",name="View note",exact=True)).to_have_count(0)
+    manager_chip=edit.locator("xpath=ancestor-or-self::*[contains(concat(' ',normalize-space(@class),' '),' chip ')][1]")
+    assert card_geometry(manager_chip) == noted_manager
     assert issued == request(reader, path)
     decision("publish", week=week, reason="Publish note removal")
     navigate(reader, f"/planner?week={week}")
     expect(staff.locator(".personrow").first).to_be_visible()
-    expect(staff.locator(".planner-note")).to_have_count(0)
+    expect(staff.get_by_role("button",name="View note",exact=True)).to_have_count(0)
+    name=next(p["name"] for p in state["people"] if p["id"]==person)
+    assert card_geometry(staff.locator(".personrow").filter(has_text=name).locator("td").nth(6).locator(".chip")) == noted_staff
     assert "shiftNote" not in str(request(reader,path))
+
+
+    # A plain shift keeps its original face even in the compact fullscreen layout.
+    simple=request(page,"shift",dict(person=person,day=week*7+2,kind="Early",parts=[[450,870]]))
+    decision("publish", week=week, reason="Publish Wednesday shift")
+    manager_edit=manager.locator(f'[data-edit="{simple["id"]}"]').first
+    staff_chip=staff.locator(".personrow").filter(has_text=name).locator("td").nth(2).locator(".chip")
+    def fullscreen(client,view,route):
+        navigate(client, f"/{route}?week={week}")
+        view.locator('[data-planner-screen="enter"]').click()
+        expect(view.locator("html")).to_have_class("planner-fullscreen")
+    fullscreen(page,manager,"manager")
+    plain_manager=card_geometry(manager_edit)
+    fullscreen(reader,staff,"planner")
+    plain_staff=card_geometry(staff_chip)
+    manager_edit.click()
+    manager.get_by_role("button",name="Add note",exact=True).click()
+    manager.get_by_label("Note (optional)",exact=True).fill(shared)
+    commit(manager)
+    assert read_note(manager,shared) == plain_manager
+    expect(manager.locator("html")).to_have_class("planner-fullscreen")
+    decision("publish", week=week, reason="Share Wednesday note")
+    fullscreen(reader,staff,"planner")
+    assert read_note(staff,shared) == plain_staff
+    expect(staff.locator("html")).to_have_class("planner-fullscreen")
 
 
 if __name__ == "__main__":

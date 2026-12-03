@@ -1551,6 +1551,49 @@ body:has(> #connectionVeil) > :not(#connectionVeil) {
   outline-offset: -1px;
 }
 .card-breakdown { padding: 0 0 5px; font-size: var(--text-caption); line-height: var(--leading-body); }
+/* The marker and its popover sit outside the card's layout. */
+.noted-card { position: relative; }
+.note-indicator {
+  position: absolute;
+  inset: auto -2px 0 auto;
+  width: 24px;
+  height: 24px;
+  padding: 0 0 2px;
+  display: grid;
+  place-items: end;
+  color: var(--muted);
+  border-radius: 5px;
+}
+.published-card + .note-indicator { max-height: 50%; }
+.note-indicator svg { width: 11px; height: 12px; fill: var(--canvas); stroke-width: 1.35; }
+.note-indicator:hover, .note-indicator:focus-visible { color: var(--action); }
+.note-popover {
+  width: min(19rem, calc(100vw - 16px));
+  max-height: min(18rem, calc(100dvh - 16px));
+  overflow: auto;
+  padding: 10px 14px;
+  background: white;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 4px 18px #1c35632b;
+  font-size: var(--text-compact);
+  text-align: left;
+}
+@supports (position-area: top span-left) {
+  .note-popover {
+    inset: auto;
+    margin: 4px;
+    position-area: top span-left;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+    position-visibility: anchors-visible;
+    justify-self: end;
+  }
+}
+.note-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.note-heading button { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; }
+.note-heading svg { width: 14px; height: 14px; }
+.note-popover p { margin: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .planner-note { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
 .planner-note-input { display: block; font-family: inherit; resize: vertical; }
 .card-breakdown > span { display: block; margin-top: 4px; }
@@ -1888,6 +1931,7 @@ button.metric-alert:hover { border-color: #bb935d; background: #fbefd9; }
     padding: 2px 5px;
     min-height: 1.5rem;
   }
+  .planner-fullscreen .note-indicator svg { width: 9px; }
   .planner-fullscreen .scroller .time { margin-top: 0; }
   .planner-fullscreen .empty { height: 1.75rem; }
 }

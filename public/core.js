@@ -2488,7 +2488,7 @@ export function absenceReasonFields(input, previous) {
   return value ? {absenceReason:value} : {};
 }
 function setShiftNote(ledger, id, value) {
-  const note = optionalPlannerText(value, "Shift note");
+  const note = optionalPlannerText(value, "Note");
   if (note) (ledger.shiftNotes ??= {})[id] = note;
   else if (ledger.shiftNotes) delete ledger.shiftNotes[id];
 }

@@ -56,7 +56,7 @@ If a firm restriction blocks a shift, select the shift card marked **Outside agr
 
 Set **Maximum consecutive shifts** to limit an uninterrupted run across weeks. Each confirmed assignment counts once on the date its first working interval starts. Two separate shifts starting on one day count twice. A split or overnight shift counts once, and a date with no shift starting breaks the run. A limit on a particular weekday includes preceding shifts on other weekdays. Allocation, week copying and publication use the same checks.
 
-In the working planner, open a shift and select **Add shift note** or **Edit shift note**. Publish the week to share the note with everyone who can view the staff planner. Open **Shift note** on the card to read it.
+In the working planner, open a shift and select **Add note** or **Edit note**. Publish the week to share the note with everyone who can view the staff planner. Select the small note icon in the corner of the card to read it in either workspace.
 
 In **Training**, open a session, select **Record attendance** beside the staff member, and choose **Absent – sick**. The form shows the sick hours before you save. For training booked as hours only, enter the scheduled start. The rota moves overlapping care hours into sick leave and credits any remaining session time separately. An existing shift absence covers the same minutes once. To correct the entry, reopen attendance and choose the actual outcome.
 
