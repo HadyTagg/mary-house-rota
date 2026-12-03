@@ -286,12 +286,7 @@ function rememberSignedReport(handover=null) {
 }
 function render(keep = false) {
   if (tab!=="payroll") rememberSignedReport();
-  if (!window.MaryAccess.sim)
-    history.replaceState(
-      history.state,
-      "",
-      location.pathname + "?week=" + week + location.hash,
-    );
+  window.MaryAccess.replaceWeek(tab === "rota" ? "/manager" : "/" + tab, week);
   mast();
   if (tab === "settings") {
     recordTab("settings","settings",null,week*7,week*7+6);
@@ -1447,8 +1442,7 @@ function dayPanel(d) {
       coverDetails.filter(s=>s.day===d && s.band==="Daily" && s.have>=s.need).map(s=>
         '<p class="impact">Daily cover · '+esc(roleText(s.role))+" · "+s.have+" of "+s.need+"</p>").join("")) +
       "<h3>" +
-      sh.length +
-      " scheduled shifts</h3>" +
+      countLabel(sh.length, "scheduled shift", "scheduled shifts") + "</h3>" +
       sh
         .map(
           ({ shift: a, available, work, recordedWork, plan, carryIn, exclusion, absence }) =>
@@ -1698,7 +1692,14 @@ document.addEventListener("click", async (ev) => {
     if (cmd === "next" || cmd === "prev") {
       week += cmd === "next" ? 1 : -1;
       weekMemo = null;
-    } else tab = cmd;
+    } else {
+      tab = cmd;
+      if (cmd === "training" && b.classList.contains("metric")) {
+        trainingScope = "week";
+        trainingPerson = "";
+        bookingSearch.training = "";
+      }
+    }
     gridScroll = [0, 0];
     render();
     if (cmd === "next" || cmd === "prev") $("#" + cmd).focus({preventScroll:true});
@@ -1797,13 +1798,7 @@ async function start() {
     signedIn = session;
     window.MaryAccess.monitor(session);
     await reload();
-    tab =
-      {
-        "/staff": "staff",
-        "/payroll": "payroll",
-        "/training": "training",
-        "/settings": "settings",
-      }[window.MaryAccess.path()] || "rota";
+    tab = window.MaryAccess.managerTabs[window.MaryAccess.path()] || "rota";
     const routeWeek = new URLSearchParams(
       window.MaryAccess.sim ? window.MARY_SIM.search() : location.search,
     ).get("week");

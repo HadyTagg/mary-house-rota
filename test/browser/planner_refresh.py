@@ -81,6 +81,25 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     manager.locator("#auditPrev").click()
     expect(manager.locator("#auditStatus")).to_contain_text("Page 1")
     assert summaries.all_text_contents() == first_page
+    row = manager.locator("#auditRows details").first
+    manager.locator("body").evaluate("""() => {
+      const call = MaryAccess.call;
+      MaryAccess.call = async (route, query) => {
+        if (route === "audit" && query?.id) {
+          await new Promise(resolve => window.releaseDetail = resolve);
+          MaryAccess.call = call;
+        }
+        return call(route,query);
+      };
+    }""")
+    summary = row.locator("summary")
+    summary.click()
+    expect(row).to_have_attribute("aria-busy", "true")
+    summary.click()
+    summary.click()
+    row.evaluate("() => window.releaseDetail()")
+    expect(row.locator("pre")).not_to_be_empty()
+    expect(row.locator(".actions")).to_have_count(1)
 
 
 if __name__ == "__main__":

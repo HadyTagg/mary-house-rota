@@ -80,27 +80,26 @@ const reject = (message, status = 422) => {
   throw Object.assign(Error(message), { status });
 };
 function draw(path,restoring=false) {
-  if (!restoring && history.state?.signedReport) history.replaceState(null,"");
   address = path;
+  history.replaceState({...history.state,rotaRoute:path,signedReport:restoring ? history.state?.signedReport : null},"");
   const account = identity();
-  if (!account || account.temporary) address = "/";
-  if (
-    account?.access === "Staff" &&
-    address !== "/" &&
-    !address.startsWith("/planner")
-  )
-    address = "/planner";
+  const route = path.split("?")[0];
+  const managerPage = account?.access === "Manager" && !account.temporary && Object.hasOwn(managerTabs,route);
   const frame = document.createElement("iframe");
   frame.title = "Mary House fictional test workspace";
-  frame.srcdoc = (
-    ["/manager","/settings"].includes(address.split("?")[0]) ? pages.manager : pages.portal
-  ).replace("__MARY_ROUTE__", () => JSON.stringify(address));
+  frame.srcdoc = (managerPage ? pages.manager : pages.portal)
+    .replace("__MARY_ROUTE__", () => JSON.stringify(address));
   document.querySelector("#screen").replaceChildren(frame);
 }
 const simulator = (window.MarySimulator = {
   path: () => address.split("?")[0],
   search: () => address.split("?")[1] || "",
   navigate: draw,
+  replaceRoute(path, source) {
+    if (source !== document.querySelector("#screen iframe")?.contentWindow || path === address) return;
+    address = path;
+    history.replaceState({...history.state,rotaRoute:path},"");
+  },
   fetch(raw, init = {}) {
     const run = () => previewRequest(raw,init);
     return navigator.locks ? navigator.locks.request(storeKey,run) : run();
@@ -186,7 +185,7 @@ async function previewRequest(raw, init) {
           result = {
             username: a.username,
             access: a.access,
-            label: a.name,
+            label: d.people.find(p => p.id === a.person)?.name ?? a.name,
             temporary: !!a.temporary,
           };
         else if (r === "password") {
@@ -204,17 +203,18 @@ async function previewRequest(raw, init) {
           a.temporary = false;
           delete a.deadline;
           a.revision++;
-          remember({ username: a.username, revision: a.revision });
           save();
+          remember({ username: a.username, revision: a.revision });
         } else {
           if (a.temporary) reject("Set your own password.", 403);
           if (r === "planner" || r === "planner-version") {
             const week=requiredPlannerWeek(u.searchParams.get("week"));
-            const published=publishedWeek(d,week,undefined,a.person,u.searchParams.get("layout")==="compact");
-            if (r==="planner-version") result={week,published:published.published,version:published.version};
-            else {
+            if (r==="planner-version") {
+              const issue = latestPublication(d.ledger,week);
+              result = issue ? {week,published:true,version:issue.version} : {week,published:false};
+            } else {
               demoEvent(a,{action:"View published planner",first:week*7,last:week*7+6});save();
-              result=published;
+              result=publishedWeek(d,week,undefined,a.person,u.searchParams.get("layout")==="compact");
             }
           } else {
             if (a.access !== "Manager") reject("Manager access required.", 403);
@@ -385,10 +385,9 @@ window.addEventListener("message", async (e) => {
   const frame = document.querySelector("#screen iframe");
   if (e.source !== frame?.contentWindow) return;
   const m = e.data;
-  if (
-    m?.type === "mh-go" &&
-    /^\/(manager|planner|settings|accounts|audit)?(\?week=-?\d+)?$/.test(m.path)
-  ) {
+  if (m?.type === "mh-go") {
+    const route = typeof m.path === "string" && /^(\/[a-z]*)(?:\?week=-?\d+)?$/.exec(m.path)?.[1];
+    if (!Object.hasOwn(managerTabs,route) && !["/", "/planner", "/accounts", "/audit"].includes(route)) return;
     draw(m.path);
     return;
   }
@@ -411,4 +410,4 @@ window.addEventListener("message", async (e) => {
 window.addEventListener("pageshow", (e) => {
   if (e.persisted) draw("/");
 });
-draw(history.state?.signedReport ? "/manager" : "/",true);
+draw(history.state?.rotaRoute ?? (history.state?.signedReport ? "/manager" : "/"),true);

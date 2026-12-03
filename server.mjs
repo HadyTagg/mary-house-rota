@@ -1,3 +1,4 @@
+import {managerTabs} from "./public/manager-routes.js";
 import {requiredPlannerWeek} from "./public/rota-time.js";
 import {sessionLifetimeSeconds} from "./account-lifetimes.mjs";
 import {rejectedWorkforceScope,rejectedConflictScope,bookingRejection,rejectedTrainingScope,rejectedShiftScope} from "./public/audit-model.js";
@@ -23,6 +24,7 @@ const publicFiles = {
   "/": "portal.html",
   "/staff-picker.js": "staff-picker.js",
   "/rota-time.js": "rota-time.js",
+  "/manager-routes.js": "manager-routes.js",
   "/access.js": "access.js",
   "/audit-csv.js":"audit-csv.js",
   "/portal.js": "portal.js",
@@ -37,13 +39,6 @@ const managerFiles = {
   "/workforce.js": "workforce.js",
   "/core.js": "core.js",
 };
-const managerViews = new Set([
-  "/staff",
-  "/payroll",
-  "/draft",
-  "/training",
-  "/settings",
-]);
 server = http.createServer(async (req, res) => {
   res.setHeader("Cache-Control", "no-store, private, max-age=0");
   res.setHeader("Vary", "Cookie");
@@ -135,6 +130,18 @@ server = http.createServer(async (req, res) => {
     }
     if (get && ["/api/planner","/api/planner-version"].includes(r)) {
       const week=requiredPlannerWeek(url.searchParams.get("week"));
+      if (r === "/api/planner-version") {
+        const issue = await db.tx(async c => {
+          await guard()(c);
+          const {rows} = await c.query(
+            `SELECT issue->'version' AS version FROM mh_ledger,
+              jsonb_array_elements(payload->'publications') WITH ORDINALITY AS p(issue, position)
+             WHERE id=1 AND issue->'week'=to_jsonb($1::integer)
+             ORDER BY position DESC LIMIT 1`, [week]);
+          return rows[0];
+        });
+        return json(200, issue ? {week,published:true,version:issue.version} : {week,published:false});
+      }
       let viewerPerson;
       const d = await db.read(async c=>{
         const account=await guard()(c);
@@ -142,7 +149,6 @@ server = http.createServer(async (req, res) => {
         viewerPerson=rows[0]?.person;
       });
       const published=publishedWeek(d,week,undefined,viewerPerson,url.searchParams.get("layout")==="compact");
-      if(r.endsWith("-version"))return json(200,{week,published:published.published,version:published.version});
       await db.tx(async c=>appendAudit(c,await guard()(c),{action:"View published planner",first:week*7,last:week*7+6}));
       return json(200,published);
     }
@@ -150,7 +156,7 @@ server = http.createServer(async (req, res) => {
     const manager = await db.tx(guard("Manager"));
     if (get && Object.hasOwn(managerFiles, r))
       return await file(managerFiles[r]);
-    if (get && managerViews.has(r)) return await file("index.html");
+    if (get && Object.hasOwn(managerTabs,r)) return await file("index.html");
     if(get && r==="/audit")return await file("portal.html");
     if(post && r==="/api/audit"){
       const filters=await body();
@@ -243,7 +249,7 @@ server = http.createServer(async (req, res) => {
       (status === 401 || status === 403) &&
       get &&
       req.headers.accept?.includes("text/html") &&
-      (managerViews.has(r) || ["/accounts", "/manager", "/planner"].includes(r))
+      (Object.hasOwn(managerTabs,r) || ["/accounts", "/audit", "/planner"].includes(r))
     )
       return await file("portal.html", status);
     if (status === 500) console.error(e.message);

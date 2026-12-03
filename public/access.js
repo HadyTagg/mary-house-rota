@@ -1,3 +1,4 @@
+import {managerTabs} from "./manager-routes.js";
 import {currentWeek, isoDay, validWeek} from "./rota-time.js";
 (() => {
   const sim = window.MARY_SIM;
@@ -118,6 +119,12 @@ import {currentWeek, isoDay, validWeek} from "./rota-time.js";
   const logo = '<img class="trust-logo" src="/martha-trust-logo.png" width="260" height="239" alt="Martha Trust">';
   window.MaryAccess = {
     logo,
+    managerTabs,
+    replaceWeek(path, week) {
+      const target = path + "?week=" + week;
+      if (sim) sim.replaceRoute(target);
+      else history.replaceState(history.state, "", target + location.hash);
+    },
     sim: !!sim,
     path,
     go,

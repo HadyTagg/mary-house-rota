@@ -18,11 +18,15 @@ function publishedTrainingTime(session,version) {
   return (minutes / 60).toLocaleString("en-GB",{maximumFractionDigits:2})+" h";
 }
 
+export function latestPublication(ledger, week) {
+  return ledger.publications.findLast(issue => issue.week === week);
+}
+
 // Every value in this object is rendered in the published planner.
 export function publishedWeek(data, week, legacyDirectory=originalDirectory, viewerPerson, compact=false) {
   if (!validWeek(week))
     throw Error("Choose a valid rota week.");
-  const p = data.ledger.publications.findLast((p) => p.week === week);
+  const p = latestPublication(data.ledger, week);
   if (!p) return { week, published: false };
   // Before editable profiles, publications used the fixed fictional directory.
   const legacyRoles = p.minima?.some((b) => b.role === "Chef")

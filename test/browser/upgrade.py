@@ -7,11 +7,7 @@ from playwright.sync_api import expect
 
 def prepare_source(env,root,commit,fixture):
     with tempfile.TemporaryDirectory(prefix="mh-older-code-") as dest:
-        repo=root
-        if not (repo/".git").is_dir():
-            repo=Path(dest)/"history.git"
-            subprocess.run(["git","clone","-q","--bare",root.parent/"Mary_House_Rota_TEST.bundle",repo],check=True)
-        archive=subprocess.check_output(["git","-C",repo,"archive",commit])
+        archive=subprocess.check_output(["node",root/"test/historical-archive.mjs",commit,dest])
         subprocess.run(["tar","-xf","-","-C",dest],input=archive,check=True)
         (Path(dest)/"node_modules").symlink_to((root/"node_modules").resolve(),target_is_directory=True)
         subprocess.run(["node","--input-type=module","-e",fixture],cwd=dest,env=env,check=True)

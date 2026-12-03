@@ -1,7 +1,7 @@
 """Check interrupted manager workflows and published planner navigation."""
 from playwright.sync_api import expect, sync_playwright
 
-from findings import act, disposable_server, launch_browser
+from findings import act, disposable_server, launch_browser, login
 from review13 import iso, with_accounts
 
 
@@ -118,8 +118,64 @@ def accounts(page, view, signer, other, reader, staff, navigate, request, decisi
     expect(view.locator("#jumpWeek")).to_have_value(iso(12 * 7))
 
 
+def routes(page, view, signer, other, reader, staff, navigate, request, decision):
+    for path, selected in [("staff", "staff"), ("draft", "rota"), ("training", "training"), ("payroll", "payroll")]:
+        navigate(signer, f"/{path}?week=7")
+        expect(other.locator(".tab.active")).to_have_attribute("data-action", selected)
+        expect(other.locator("#jumpWeek")).to_have_value(iso(49))
+    other.locator('.tab[data-action="leave"]').click()
+    expect(other.locator(".tab.active")).to_have_text("Leave")
+    signer.reload()
+    expect(other.locator(".tab.active")).to_have_text("Leave")
+    expect(other.locator("#jumpWeek")).to_have_value(iso(49))
+    for path in ("payroll", "audit"):
+        other.get_by_role("button", name="Sign out").click()
+        expect(other.locator("#loginForm")).to_be_visible()
+        navigate(signer, f"/{path}?week=11")
+        login(other, "fixture.signer", "Fictional-Test-Password-26")
+        if path == "audit":
+            expect(other.get_by_role("heading", name="Audit Log")).to_be_visible()
+            other.get_by_role("button", name="Manager workspace").click()
+        else:
+            expect(other.locator(".tab.active")).to_have_text("Payroll")
+        expect(other.locator("#jumpWeek")).to_have_value(iso(77))
+
+    person = next(p for p in request(page, "rota")["people"] if p["id"] == "MH050")
+    decision("profile", person=person["id"], name="Updated Reader", role=person["role"], sex="Not recorded")
+    assert request(reader, "me")["label"] == "Updated Reader"
+    navigate(reader, "/payroll?week=7")
+    expect(staff.locator("#publishedGrid")).to_be_visible()
+    expect(staff.locator("#jumpWeek")).to_have_value(iso(49))
+
+
+def preview_password_retry(page, view, signer, other, reader, staff, navigate, request, decision):
+    if not view.locator("body").evaluate("() => Boolean(window.MARY_SIM)"):
+        return
+    temporary = request(page, "accounts", {"action":"reset","username":"fixture.signer"})["temporaryPassword"]
+    navigate(signer, "/")
+    login(other, "fixture.signer", temporary)
+    expect(other.locator("h1")).to_have_text("Set your password")
+    signer.evaluate("""() => {
+      const write = Storage.prototype.setItem;
+      Storage.prototype.setItem = function(key,value) {
+        if (this === localStorage) {
+          Storage.prototype.setItem = write;
+          throw new DOMException("Storage temporarily full", "QuotaExceededError");
+        }
+        return write.call(this,key,value);
+      };
+    }""")
+    password = other.locator("#password")
+    for attempt in (1, 2):
+        password.fill("Fictional-Retry-Password-26")
+        other.locator("#loginForm button").click()
+        if attempt == 1:
+            expect(other.locator("#formError")).to_contain_text("could not save")
+    expect(other.locator("#jumpWeek")).to_be_visible()
+
+
 def run(*args):
-    for scenario in (picker, draft, saving, weeks, accounts):
+    for scenario in (picker, draft, saving, weeks, accounts, routes, preview_password_retry):
         scenario(*args)
 
 

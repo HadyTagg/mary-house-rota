@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
-import {mkdtemp,rm,mkdir,symlink,access,realpath} from "node:fs/promises";
+import {mkdtemp,rm,mkdir,symlink,realpath} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import path from "node:path";
 import {pathToFileURL,fileURLToPath} from "node:url";
@@ -17,15 +17,9 @@ test("MHR-017 and MHR-019 historical PostgreSQL upgrades, restart, immutable sco
   delete process.env.DATABASE_URL;process.env.ROTA_PG_PORT="55489";
   let db;
   try {
-    let repository=root;
-    try {await access(path.join(root,".git"));}
-    catch {
-      repository=path.join(dir,"history.git");
-      execFileSync("git",["clone","-q","--bare",path.resolve(root,"../Mary_House_Rota_TEST.bundle"),repository]);
-    }
     for (const [name,commit] of [["old","0ff76cdbbdfe36c869bb86cc6c63c54c9c6b280d"],["reviewed","9672a723356c708c33c6501af15d85b58f102b60"]]) {
       const dest=path.join(dir,name);await mkdir(dest);
-      const source=execFileSync("git",["-C",repository,"archive",commit],{maxBuffer:5e6});
+      const source=execFileSync(process.execPath,[path.join(root,"test/historical-archive.mjs"),commit,dir],{maxBuffer:5e6});
       execFileSync("tar",["-xf","-","-C",dest],{input:source});
       await symlink(await realpath(path.join(root,"node_modules")),path.join(dest,"node_modules"),"dir");
     }

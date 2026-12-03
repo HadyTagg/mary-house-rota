@@ -224,7 +224,7 @@ async function planner() {
   dollar("#newIssue")?.remove();
   dollar("#prev").disabled = !validWeek(current - 1);
   dollar("#next").disabled = !validWeek(current + 1);
-  if (!A.sim) history.replaceState(null, "", "/planner?week=" + current);
+  A.replaceWeek("/planner", current);
   dollar("#jumpWeek").value = isoDay(current * 7);
   dollar(".week-range").textContent = title;
   dollar("#publicationBadge").replaceChildren();
@@ -438,9 +438,12 @@ async function auditScreen(){
     dollar("#auditPrev").disabled=!pages.length;dollar("#auditNext").disabled=!r.more;
     box.innerHTML=r.rows.map(e=>'<details class="audit-row"><summary><time>'+safe(auditTime(e.stamp))+'</time> <strong>'+safe(e.action)+'</strong> <span>'+safe(e.outcome)+'</span><br>'+safe(auditSummary(e))+'</summary><pre></pre></details>').join("")||"<p>No matching events.</p>";
     box.querySelectorAll("details").forEach((el,i)=>el.ontoggle=async()=>{
-      if(!el.open||el.lastChild.textContent)return;
+      const pre=el.querySelector("pre");
+      if (!el.open || pre.textContent || el.getAttribute("aria-busy")==="true") return;
+      el.setAttribute("aria-busy","true");
       try{
-        const d=await A.call("audit",{id:r.rows[i].id}),event=d.rows[0],pre=el.querySelector("pre");
+        const d=await A.call("audit",{id:r.rows[i].id}),event=d.rows[0];
+        if (turn!==serial) return;
         pre.textContent=JSON.stringify(event,null,2);
         const links=document.createElement("div");links.className="actions";el.append(links);
         for(const [label,query] of [["Related operation",{operation:event.operation}],["Previous record event",{id:event.related}],["Preceding payroll unlock",{id:event.lastUnlock}]]){
@@ -454,7 +457,8 @@ async function auditScreen(){
             } while(cursor);
             pre.textContent=JSON.stringify(rows,null,2);}catch(error){status.textContent=error.message;}finally{link.disabled=false;}};
         }
-      }catch(e){status.textContent=e.message;}
+      }catch(e){if(turn===serial)status.textContent=e.message;}
+      finally{el.removeAttribute("aria-busy");}
     });
    }catch(e){
      if(turn!==serial)return;
@@ -482,29 +486,16 @@ function route() {
   }
   A.monitor(me);
   const path = A.path();
-  if (path === "/") {
-    A.go(me.access === "Manager" ? "/manager" : "/planner");
-    return;
-  }
-  if(path==="/audit" && me.access==="Manager"){auditScreen().catch(fail);return;}
-  if (path === "/accounts" && me.access === "Manager") {
-    accounts().catch(fail);
-    return;
-  }
+  const weekQuery = param === null ? "" : "?week=" + week;
+  if (path === "/audit" && me.access === "Manager") { auditScreen().catch(fail); return; }
+  if (path === "/accounts" && me.access === "Manager") { accounts().catch(fail); return; }
   if (path !== "/planner") {
-    A.go(
-      me.access === "Manager" &&
-        [
-          "/manager",
-          "/payroll",
-          "/draft",
-          "/staff",
-          "/training",
-          "/settings",
-        ].includes(path)
-        ? path
-        : "/planner",
-    );
+    let destination = "/planner";
+    if (me.access === "Manager") {
+      if (path === "/") destination = "/manager";
+      else if (Object.hasOwn(A.managerTabs,path)) destination = path;
+    }
+    A.go(destination + weekQuery);
     return;
   }
   planner().catch(fail);

@@ -7,14 +7,15 @@ const plain = (s) =>
     .replace(/^import [\s\S]*?from ["'][^"']+["'];?\s*/gm, "")
     .replace(/^export \{[^}]+\} from [^;]+;$/gm, "")
     .replace(/^export /gm, "");
+const routes = plain(local("manager-routes.js"));
 const time = plain(local("rota-time.js"));
 const core = ["rota-time.js", "core.js", "workforce.js","audit-model.js"].map((n) => plain(local(n))).join("\n");
 const inline = (s) =>
   "<script>" + s.replace(/<\/script/gi, "<\\/script") + "</script>";
 const bridge = `(()=>{
- const route=__MARY_ROUTE__, pending=new Map();let serial=0;
+ let route=__MARY_ROUTE__, serial=0;const pending=new Map();
  window.addEventListener("message",e=>{if(e.source!==parent||e.data?.type!=="mh-result")return;const done=pending.get(e.data.id);if(!done)return;pending.delete(e.data.id);done({ok:e.data.ok,status:e.data.status,json:async()=>e.data.value});});
- window.MARY_SIM={path:()=>route.split("?")[0],search:()=>route.split("?")[1]||"",navigate:path=>parent.postMessage({type:"mh-go",path},"*"),fetch:(url,init)=>new Promise(done=>{const id=++serial;pending.set(id,done);parent.postMessage({type:"mh-request",id,url,init},"*");})};
+ window.MARY_SIM={path:()=>route.split("?")[0],search:()=>route.split("?")[1]||"",replaceRoute:path=>{route=path;parent.MarySimulator.replaceRoute(path,window);},navigate:path=>parent.postMessage({type:"mh-go",path},"*"),fetch:(url,init)=>new Promise(done=>{const id=++serial;pending.set(id,done);parent.postMessage({type:"mh-request",id,url,init},"*");})};
 })();`;
 const logoData = "data:image/png;base64," + readFileSync(new URL("./public/martha-trust-logo.png", import.meta.url)).toString("base64");
 const page = (name, app) =>
@@ -24,7 +25,7 @@ const page = (name, app) =>
       (_, file) => "<style>" + local(file) + "</style>",
     )
     .replace('<script type="module" src="/access.js"></script>', () =>
-      inline(bridge + "(()=>{" + time + "\n" + plain(local("access.js")) + "})();"),
+      inline(bridge + "(()=>{" + routes + "\n" + time + "\n" + plain(local("access.js")) + "})();"),
     )
     .replace(/<script type="module" src="[^"]+"><\/script>/, () =>
       inline("(()=>{" + plain(local("staff-picker.js")) + "\n" + app + "})();"),
@@ -41,7 +42,7 @@ const script =
   ";const pages=" +
   JSON.stringify(pages) +
   ";\n" +
-  core +
+  routes + "\n" + core +
   "\n" +
   plain(read("published.mjs")) +
   "\n" +

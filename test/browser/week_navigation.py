@@ -2,17 +2,19 @@
 from playwright.sync_api import expect, sync_playwright
 
 from findings import disposable_server, launch_browser, tab
-from review13 import iso, with_accounts
+from review13 import iso, next_future_week, with_accounts
 
 
 def run(page, manager, signer, other, reader, staff, navigate, request, decision):
-    request(page, "shift", dict(person="MH001", day=0, kind="Early", parts=[[450, 870]]))
-    decision("target", day=2, band="Early", counts={"Registered nurse": 1})
-    decision("session", day=2, mode="direct", credit=30, title="Week navigation workshop", people=["MH002"])
-    decision("publish", week=0, reason="Check published week navigation")
-    decision("close", start=4, weeks=8)
+    start = next_future_week()
+    monday = start * 7
+    request(page, "shift", dict(person="MH001", day=monday, kind="Early", parts=[[450, 870]]))
+    decision("target", day=monday+2, band="Early", counts={"Registered nurse": 1})
+    decision("session", day=monday+2, mode="direct", credit=30, title="Week navigation workshop", people=["MH002"])
+    decision("publish", week=start, reason="Check published week navigation")
+    decision("close", start=start+4, weeks=start+8)
     for host, view, path in [(page, manager, "/manager"), (reader, staff, "/planner")]:
-        navigate(host, path + "?week=0")
+        navigate(host, f"{path}?week={start}")
         date = view.locator("#jumpWeek")
         controls = [view.get_by_role("button", name=label) for label in ("Previous week", "Next week")] + [date]
 
@@ -20,7 +22,7 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
             return [control.bounding_box() for control in controls]
 
         def check_week(number):
-            expect(date).to_have_value(iso(7 * number))
+            expect(date).to_have_value(iso(monday + 7 * number))
             if path == "/manager":
                 expect(view.locator(".rota-status")).to_have_text("Payroll locked" if 4 <= number < 8 else "Working rota")
             else:
@@ -37,13 +39,21 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
             expect(view.locator("#content .issue-card")).to_have_count(5)
             training = summary.get_by_role("button", name="1 group training session")
             expect(training).to_have_attribute("title", "Week navigation workshop · 1 booking")
+            tab(view, "training")
+            # A weekly summary should still open this week after using the all-dates filter.
+            scope = view.locator("#trainingScope")
+            if not scope.is_visible():
+                view.locator(".booking-filter-toggle").click()
+            scope.select_option("all")
+            tab(view, "rota")
             training.click()
+            expect(scope).to_have_value("week")
             expect(view.locator("#content")).to_contain_text("Week navigation workshop")
             tab(view, "rota")
 
         for width in [320, 390, 768, 1024, 1440]:
             host.set_viewport_size({"width": width, "height": 844})
-            date.fill(iso(0))
+            date.fill(iso(monday))
             check_week(0)
             baseline = positions()
             if path == "/manager":

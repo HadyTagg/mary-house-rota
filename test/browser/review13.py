@@ -2,10 +2,15 @@
 from tab_controls import tab_control
 import csv
 import json
-from datetime import date,timedelta
+from datetime import date,datetime,timedelta
+from zoneinfo import ZoneInfo
 from playwright.sync_api import expect
 from review3 import audit_csv
 from upgrade import prepare_source
+
+def next_future_week():
+    today = datetime.now(ZoneInfo("Europe/London")).date()
+    return max(0, (today - date(2026,11,30)).days // 7 + 1)
 
 def iso(day):
     return (date(2026,11,30)+timedelta(days=day)).isoformat()

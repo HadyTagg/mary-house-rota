@@ -5,17 +5,19 @@ from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 from findings import act, commit, disposable_server, launch_browser, tab
 from handover_pdf import assert_pdf_week, prepare_print, printed
-from review13 import iso, with_accounts
+from review13 import iso, next_future_week, with_accounts
 from review15 import audit_events
 
 
 def scenario(page,v,second,other,reader,staff,navigate,request,decision):
+    start = next_future_week()
+    day = start * 7 + 2
     a,b="MH001","MH002"
     state=lambda:request(page,"rota")
     names={p["id"]:p["name"] for p in state()["people"]}
 
     def manager(week):
-        navigate(page,"/manager?week="+str(week))
+        navigate(page,"/manager?week="+str(start+week))
         expect(v.locator(".personrow").first).to_be_visible()
 
     def panel(week):
@@ -35,7 +37,7 @@ def scenario(page,v,second,other,reader,staff,navigate,request,decision):
         return state()["ledger"]["publications"][-1]
 
     def published_cell(week,pid):
-        navigate(reader,"/planner?week="+str(week))
+        navigate(reader,"/planner?week="+str(start+week))
         return staff.locator(".personrow").filter(has_text=names[pid]).locator("td").nth(2)
 
     def payroll(pid,version=None):
@@ -58,16 +60,16 @@ def scenario(page,v,second,other,reader,staff,navigate,request,decision):
         act(v,"closePay")
         commit(v)
 
-    decision("payrollWindow",start=4,length=4)
-    request(page,"shift",dict(person=a,day=2,kind="Early",parts=[[450,870]]))
-    decision("target",day=2,band="Early",counts={"Registered nurse":1})
-    sid=decision("session",title="Early workshop",day=2,mode="timed",start=540,end=600,people=[a,b])["session"]
+    decision("payrollWindow",start=start+4,length=4)
+    request(page,"shift",dict(person=a,day=day,kind="Early",parts=[[450,870]]))
+    decision("target",day=day,band="Early",counts={"Registered nurse":1})
+    sid=decision("session",title="Early workshop",day=day,mode="timed",start=540,end=600,people=[a,b])["session"]
     attend(0,a)
     commit(v)
     panel(0)
     v.locator("[data-editsession]").click()
     v.locator("#trTitle").fill("Later workshop")
-    v.locator("#trDay").fill(iso(30))
+    v.locator("#trDay").fill(iso(day+28))
     v.locator("#trStart").fill("10:00")
     v.locator("#trEnd").fill("11:00")
     commit(v)
@@ -81,7 +83,7 @@ def scenario(page,v,second,other,reader,staff,navigate,request,decision):
     later=issue(4)
     sign()
     frozen=state()["ledger"]["closed"]
-    pdf(b,"8/1",0,1)
+    pdf(b,f"{start+8}/1",0,1)
     panel(4)
     expect(v.locator(f'[data-attend="{sid},{b}"]')).to_have_count(0)
     editable=v.locator(f'[data-attend="{sid},{a}"]')
@@ -95,27 +97,27 @@ def scenario(page,v,second,other,reader,staff,navigate,request,decision):
     v.locator("#attEnd").fill("09:40")
     commit(v)
     manager(0)
-    v.locator('thead [data-day="2"]').click()
+    v.locator(f'thead [data-day="{day}"]').click()
     expect(v.locator("#drawer")).to_contain_text("09:10–09:40")
     new=issue(0)
-    assert [(g["start"]%1440,g["end"]%1440) for g in new["gaps"] if g["day"]==2 and g["role"]=="Registered nurse"]==[(550,580)]
+    assert [(g["start"]%1440,g["end"]%1440) for g in new["gaps"] if g["day"]==day and g["role"]=="Registered nurse"]==[(550,580)]
     expect(published_cell(0,a)).to_contain_text("09:10–09:40")
     expect(published_cell(4,b)).to_contain_text("10:00–11:00")
-    audit_events(page,v,navigate,request,"attendance",a,"completed","rowan.ellis",sid,first=iso(2),last=iso(2))
+    audit_events(page,v,navigate,request,"attendance",a,"completed","rowan.ellis",sid,first=iso(day),last=iso(day))
     before=state()
     for person,keep in [(a,False),(b,True)]:
         refused=decision("attendance",422,session=sid,person=person,attendanceMode="absent",keepDate=keep)
         assert "locked" in refused["error"].lower()
     assert state()==before
-    audit_events(page,v,navigate,request,"attendance",b,"blocked","rowan.ellis",sid,first=iso(30),last=iso(30))
-    decision("payrollWindow",start=0,length=4)
+    audit_events(page,v,navigate,request,"attendance",b,"blocked","rowan.ellis",sid,first=iso(day+28),last=iso(day+28))
+    decision("payrollWindow",start=start,length=4)
     pdf(a,None,6.5,0.5)
     sign()
-    pdf(a,"4/1",6.5,0.5)
-    pdf(b,"8/1",0,1)
+    pdf(a,f"{start+4}/1",6.5,0.5)
+    pdf(b,f"{start+8}/1",0,1)
     retained=state()["ledger"]
     assert frozen in retained["periods"] and old in retained["publications"] and later in retained["publications"]
-    print("PASS MHR-153: open 2 December paid 6.5 care + 0.5 training. Signed 30 December retained 1 training hour and stayed protected. Published interval, staff privacy, historical issues and actor/date CSV verified.",flush=True)
+    print("PASS MHR-153: corrected week paid 6.5 care + 0.5 training. The later signed week retained 1 training hour. Published interval, staff privacy, historical issues and actor/date CSV verified.",flush=True)
 
 
 if __name__=="__main__":
