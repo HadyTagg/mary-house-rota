@@ -166,7 +166,7 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     drawer.get_by_role("button",name="Close panel").click()
     manager.locator(f'thead [data-day="{day}"]').click()
     duty=drawer.locator(f'[data-dutyday="{day}"][data-edit="{shift["id"]}"]').locator("..")
-    expect(duty.get_by_role("img",name="Sick leave",exact=True)).to_be_visible()
+    check_status_strip(duty,statuses)
     duty.locator("summary").press("Space")
     expect(duty.locator(".card-breakdown")).to_contain_text("Unpaid absence during training")
     drawer.get_by_role("button",name="Close panel").click()
