@@ -1,4 +1,4 @@
-import {plannerCard, trainingCard, cardLine, cardIcon, styleOf} from "./planner-card.js";
+import {plannerCard, trainingCard, cardLine, cardKey, styleOf} from "./planner-card.js";
 import {dateLabel, dayFromDateInput, isoDay, validWeek, weekFromQuery, weekOfDay, clock} from "./rota-time.js";
 import {auditCsv} from "./audit-csv.js";
 import {comparePlannerStaff, installStaffPickers} from "./staff-picker.js";
@@ -175,16 +175,9 @@ function grid() {
     (!groups.length ? '<p class="no-match">No matching staff</p>' : "") +
     '</div><div class="legend">' +
     ["Early", "Late", "Long day", "Night"]
-      .map(
-        (k) =>
-          '<span class="key ' +
-          styleOf(k)[0] +
-          '"><i class="swatch"></i>' +
-          k +
-          "</span>",
-      )
+      .map(kind => cardKey(styleOf(kind)[1],kind))
       .join("") +
-    '<span class="key">'+cardIcon("book")+'Training</span><span class="key">'+cardIcon("unavailable")+'Unavailable</span>' +
+    cardKey("book","Training") + cardKey("unavailable","Unavailable") +
     "</div>"
   );
 }

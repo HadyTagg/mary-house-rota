@@ -1,4 +1,4 @@
-import {plannerCard, trainingCard, cardLine, cardIcon, plannerIcons, leaveStyles, styleOf} from "./planner-card.js";
+import {plannerCard, trainingCard, cardLine, cardKey, plannerIcons, leaveStyles, styleOf} from "./planner-card.js";
 import {weekFromQuery, dayFromDateInput, isoDay, dayOfMinute, weekOfDay, minuteOfDay, wholeMinutesFromHours} from "./rota-time.js";
 import {groupTrainingAttendance, hasUnpublishedChanges} from "./published-planner.js";
 import {installRoleReordering} from "./role-reorder.js";
@@ -625,17 +625,9 @@ function content() {
       : !matched ? '<p class="no-match">No matching staff</p>' : "") +
     '</div><div class="legend">' +
     ["Early", "Late", "Long day", "Night", ...Object.keys(leaveStyles)]
-      .map(
-        (k) =>
-          '<span class="key ' +
-          styleOf(k)[0] +
-          '"><i class="swatch"></i>' +
-          k +
-          "</span>",
-      )
+      .map(kind => cardKey(styleOf(kind)[1],kind))
       .join("") +
-    [["book","Training"],["heart","Sick leave"],["unpaid","Unpaid absence"]].map(([key,label])=>
-      '<span class="key">'+cardIcon(key)+esc(label)+'</span>').join("") +
+    [["book","Training"],["heart","Sick leave"],["unpaid","Unpaid absence"]].map(([key,label])=>cardKey(key,label)).join("") +
     "</div>";
 }
 function gapName(g) { return g.check === "female" ? "Female staff" : roleText(g.role); }

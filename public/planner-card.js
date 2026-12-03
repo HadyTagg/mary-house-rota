@@ -39,8 +39,12 @@ const escapeCard = value => String(value ?? "").replace(/[&<>"']/g, ch => symbol
 export const cardLine = text => '<span>'+escapeCard(text)+'</span>';
 
 export function cardIcon(key, label) {
-  const svg='<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+plannerIcons[key]+'"/></svg>';
+  const svg='<svg data-card-icon="'+escapeCard(key)+'" aria-hidden="true" viewBox="0 0 24 24"><path d="'+plannerIcons[key]+'"/></svg>';
   return label ? '<span class="card-symbol" role="img" aria-label="'+escapeCard(label)+'" title="'+escapeCard(label)+'">'+svg+'</span>' : svg;
+}
+
+export function cardKey(key, label) {
+  return '<span class="key">'+cardIcon(key)+escapeCard(label)+'</span>';
 }
 
 // Text and action values are escaped here. Only details is pre-rendered markup.

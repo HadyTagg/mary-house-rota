@@ -596,13 +596,6 @@ thead .weekend {
 .key {
   gap: 5px;
 }
-.swatch {
-  height: 9px;
-  width: 9px;
-  border: 1px solid var(--edge);
-  border-radius: 3px;
-  background: var(--bg);
-}
 .legend-note {
   margin-left: auto;
 }
@@ -1517,11 +1510,29 @@ body:has(> #connectionVeil) > :not(#connectionVeil) {
   color: inherit;
   background: transparent;
 }
-.planner-card .shiftline { display: flex; align-items: center; gap: 3px; min-width: 0; }
+.planner-card .shiftline { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .card-face:has(.card-indicators) { gap: 0; }
-.card-indicators { min-width: 0; display: flex; align-items: center; gap: 4px; height: .9rem; }
+.card-indicators { min-width: 0; display: flex; align-items: center; gap: 2px; height: .9rem; }
 .training .card-indicators { margin-right: calc(5px - var(--card-rail)); }
-.card-indicators svg { width: 12px; height: 12px; }
+/* Shared by card faces, attendance markers and both planner keys. */
+[data-card-icon] { stroke-width: 2.2; }
+.planner-card [data-card-icon], .legend .key [data-card-icon] { width: 14px; height: 14px; }
+[data-card-icon="heart"]       { fill: #ffdc24; stroke: #795100; }
+[data-card-icon="unpaid"]      { fill: #ff7393; stroke: #811d40; }
+[data-card-icon="book"]        { fill: #25dcc2; stroke: #005b5c; }
+[data-card-icon="alert"]       { fill: #ff9941; stroke: #84360b; }
+[data-card-icon="unavailable"] { fill: #c1ccdb; stroke: #40536c; }
+[data-card-icon="early"]       { fill: #75dc60; stroke: #226735; }
+[data-card-icon="late"]        { fill: #57c6ff; stroke: #155a8b; }
+[data-card-icon="sun"]         { fill: #ffc05a; stroke: #88450b; }
+[data-card-icon="moon"]        { fill: #aa94ff; stroke: #493683; }
+[data-card-icon="clock"]       { fill: #97cfff; stroke: #245685; }
+[data-card-icon="cal"]         { fill: #5ccfff; stroke: #155877; }
+[data-card-icon="people"]      { fill: #d898ff; stroke: #69378b; }
+[data-card-icon="sprout"]      { fill: #88de67; stroke: #286538; }
+@media (forced-colors: active) {
+  [data-card-icon] { fill: Canvas; stroke: CanvasText; }
+}
 .card-caption { font-size: var(--text-caption); line-height: 1.15; }
 .card-title, .planner-card .time, .card-caption {
   min-width: 0;
@@ -1566,7 +1577,6 @@ body:has(> #connectionVeil) > :not(#connectionVeil) {
   line-height: var(--leading-body);
   overflow-wrap: anywhere;
 }
-.legend .key svg { width: 14px; height: 14px; }
 /* The marker and its popover sit outside the card's layout. */
 .noted-card { position: relative; }
 .note-indicator {
