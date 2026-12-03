@@ -19,7 +19,7 @@ import {
   allocationRole, assignedRole, learningActivities, floorCoverExclusion, actualGridDay, absenceDuties, weeklyDirectory,
   timingUnresolved,
   dayAssignments,
-  issueConflicts,
+  issueConflicts, scheduledAgreementConflicts,
   payrollPeriods,
   payrollIssues,
   periodReport, plannerWeekHours, trainingToReconcile, trainingRemovalCredit,
@@ -904,7 +904,7 @@ document.addEventListener(
     if (!formChanged) return;
     if (
       target.matches(
-        '[data-action="commitDecision"],[data-action="close"],[data-access],#appendLeaveDay,.booking-filter-toggle',
+        '[data-action="commitDecision"],[data-action="close"],[data-access],#appendLeaveDay,#reviewAgreement,.booking-filter-toggle',
       )
     )
       return;
@@ -3076,21 +3076,23 @@ function agreementList(id) {
     "Flexible working agreements",
     esc(getPerson(id).name),
     command("Add agreement", "agreement", id) +
-      (data.ledger.agreements || [])
-        .filter((a) => a.person === id)
-        .map(
-          (a) =>
-            '<div class="listitem">' +
-            (a.firm ? "Firm restriction" : "Preference") +
-            " · " +
-            short(a.from) +
-            " – " +
-            short(a.to) +
-            " " +
-            command("Edit", "agreement", id + "," + a.id) +
-            "</div>",
-        )
-        .join(""),
+      (data.ledger.agreements || []).filter(a => a.person === id)
+        .sort((a,b) => a.from - b.from || a.to - b.to)
+        .map(a => {
+          const days = a.days.length === 7 ? "All days" : a.days.map(day => dayNames[day]).join(", ") || "No days";
+          const rules = [
+            a.selectedDaysOnly ? "Applies on " + days : "Agreed days · " + days,
+            a.kinds.length === Object.keys(templates).length ? "All shift types" : a.kinds.join(", ") || "No shift types",
+            a.start != null && "From " + clock(a.start), a.end != null && "Finish by " + clock(a.end),
+            a.limit != null && hours(a.limit) + " h per week maximum",
+            a.maxShifts != null && a.maxShifts + " shifts per week maximum",
+            a.maxConsecutive != null && a.maxConsecutive + " consecutive shifts maximum"
+          ].filter(Boolean);
+          return '<div class="listitem"><strong>' + (a.firm ? "Firm restriction" : "Preference") + '</strong> · ' +
+            dateLabel(a.from,{day:"numeric",month:"short",year:"numeric"}) + " – " +
+            dateLabel(a.to,{day:"numeric",month:"short",year:"numeric"}) + " " +
+            command("Edit", "agreement", id + "," + a.id) + '<p class="sub">' + esc(rules.join(" · ")) + '</p></div>';
+        }).join(""),
   );
 }
 const dayNames = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -3131,7 +3133,11 @@ function agreementForm(id, key) {
     ) +
       dateField("From date", "agreeFrom", a?.from ?? week * 7) +
       dateField("Through date", "agreeTo", a?.to ?? week*7+6) +
-      "<fieldset><legend>Agreed days</legend>" +
+      select("Weekday rule", "agreeScope", [
+        ["availability", "Working days are limited to the selected days"],
+        ["selected", "Apply this agreement on the selected days only"]
+      ], a?.selectedDaysOnly ? "selected" : "availability") +
+      '<fieldset><legend>Weekdays</legend>' +
       ticks(
         "ad",
         dayNames.map((n, i) => [i, n]),
@@ -3149,18 +3155,21 @@ function agreementForm(id, key) {
       field("Earliest start", "agreeStart", optTime("start"), "time") +
       field("Latest finish", "agreeEnd", optTime("end"), "time") +
       "</div>" +
-      numHours(
-        "Maximum hours per week (optional)",
-        "agreeLimit",
-        a?.limit != null ? hours(a.limit) : "",
-      ) +
+      field("Maximum hours per week (optional)", "agreeLimit", a?.limit != null ? hours(a.limit) : "",
+        "number", 'min="0" max="168" step="any"') +
       field(
         "Maximum shifts per week (optional)",
         "agreeMax",
         a?.maxShifts ?? "",
-        "number",
+        "number", 'min="0" max="50" step="1"',
       ) +
-      field("Private agreement notes", "agreeNotes", a?.notes || ""),
+      field("Maximum consecutive shifts (optional)", "agreeConsecutive", a?.maxConsecutive ?? "",
+        "number", 'min="1" step="1"') +
+      '<p class="sub">Count each confirmed assignment once on its first working date. Two shifts starting on the same day count twice. A day with no shift starting breaks the run, even across weeks.</p>' +
+      '<p class="sub" id="agreeScopeHelp"></p>' +
+      field("Private agreement notes", "agreeNotes", a?.notes || "", "text", 'maxlength="1000"') +
+      '<button type="button" class="btn" id="reviewAgreement">Check existing shifts</button>' +
+      '<div id="agreementReview" role="status"></div>',
     () => ({
       type: "agreement",
       id: key,
@@ -3168,15 +3177,46 @@ function agreementForm(id, key) {
       firm: $("#firm").value === "firm",
       from: readDay("agreeFrom"),
       to: readDay("agreeTo"),
+      selectedDaysOnly: $("#agreeScope").value === "selected",
+      maxConsecutive: optionalLimit("agreeConsecutive"),
       days: tickValues("ad").map(Number),
       kinds: tickValues("ak"),
       start: $("#agreeStart").value ? minutes($("#agreeStart").value) : null,
       end: $("#agreeEnd").value ? minutes($("#agreeEnd").value) : null,
-      limit: $("#agreeLimit").value ? enteredMinutes("agreeLimit") : null,
-      maxShifts: $("#agreeMax").value ? $("#agreeMax").valueAsNumber : null,
+      limit: optionalLimit("agreeLimit", true),
+      maxShifts: optionalLimit("agreeMax"),
       notes: $("#agreeNotes").value,
     }),
   );
+  function optionalLimit(id, asHours = false) {
+    const input = $("#" + id);
+    if (!input.validity.valid) throw Error(input.labels[0].textContent + " · " + input.validationMessage);
+    if (!input.value) return null;
+    return asHours ? wholeMinutesFromHours(input.valueAsNumber) : input.valueAsNumber;
+  }
+  const review = $("#agreementReview");
+  $("#reviewAgreement").onclick = () => {
+    try {
+      const edit = pendingDecision();
+      const projected = {...data, shifts:data.shifts.filter(s => s.person === id),
+        ledger:{...data.ledger, agreements:a ? [a] : []}};
+      applyDecision(projected, {...edit, rev:data.ledger.rev}, data.actor, "preview");
+      const conflicts = scheduledAgreementConflicts(projected);
+      review.innerHTML = conflicts.length
+        ? '<p>' + countLabel(conflicts.length, "affected assignment", "affected assignments") + '</p><ul>' +
+          conflicts.slice(0,10).map(c => '<li>' + esc(c.text) + '</li>').join("") + '</ul>' +
+          (conflicts.length > 10 ? '<p>Showing the first 10.</p>' : "")
+        : "<p>No existing shifts conflict with this agreement.</p>";
+    } catch (error) { review.textContent = error.message; }
+  };
+  drawer.querySelector(".drawer-main").addEventListener("input", () => review.replaceChildren());
+  function describeScope() {
+    $("#agreeScopeHelp").textContent = $("#agreeScope").value === "selected" ?
+      "Other weekdays can have their own agreement. Weekly limits count shifts starting on the selected dates. Consecutive limits include preceding shifts on any weekday." :
+      "Shifts on unchecked weekdays are outside this agreement. Weekly limits count the whole week.";
+  }
+  $("#agreeScope").onchange = describeScope;
+  describeScope();
 }
 function outcomeLines(a, record) {
   if (!record) return "";

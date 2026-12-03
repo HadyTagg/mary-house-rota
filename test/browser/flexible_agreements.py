@@ -1,0 +1,79 @@
+"""Exercise weekday scopes and consecutive limits through both sides of the planner."""
+from playwright.sync_api import expect, sync_playwright
+from findings import act, commit, disposable_server, launch_browser, tab
+from review13 import iso, next_future_week, with_accounts
+
+
+def run(page, view, signer, other, reader, staff, navigate, request, decision):
+    person = "MH001"
+    week = next_future_week()
+    monday = week * 7
+    for day in [monday+5, monday+7]:
+        request(page, "shift", dict(person=person, day=day, kind="Early", parts=[[450,870]]))
+
+    def agreements():
+        navigate(page, f"/manager?week={week}")
+        tab(view, "staff")
+        view.locator(f'[data-profile="{person}"]').click()
+        view.locator(f'[data-agreements="{person}"]').click()
+
+    agreements()
+    view.locator("[data-agreement]").click()
+    expect(view.locator("#agreeScope")).to_have_value("availability")
+    view.locator("#agreeScope").select_option("selected")
+    view.locator("#agreeTo").fill(iso(monday+20))
+    for box in view.locator('[name="ad"]').all():
+        box.set_checked(box.get_attribute("value") == "0")
+    view.locator("#agreeConsecutive").fill("2")
+    view.locator("#agreeLimit").fill("20.67")
+    view.locator("#agreeNotes").fill("Private fictional arrangement")
+    # Review uses unsaved rules, and stale results clear when the limit changes.
+    view.locator("#agreeConsecutive").fill("1")
+    view.locator("#reviewAgreement").click()
+    expect(view.locator("#agreementReview")).to_contain_text("No existing shifts conflict")
+    view.locator("#agreeConsecutive").fill("2")
+    expect(view.locator("#agreementReview")).to_be_empty()
+    commit(view)
+
+    def sunday():
+        navigate(page, f"/manager?week={week}")
+        view.locator(f'[data-new="{person},{monday+6}"]').click()
+        return view.locator('[data-quick="Early"]')
+
+    choice = sunday()
+    expect(choice).to_be_disabled()
+    expect(choice).to_contain_text("3 consecutive shifts")
+    agreements()
+    expect(view.locator("#drawer .listitem")).to_contain_text("Applies on Mon")
+    expect(view.locator("#drawer .listitem")).to_contain_text("2 consecutive shifts maximum")
+    view.get_by_role("button",name="Edit",exact=True).click()
+    expect(view.locator("#agreeScope")).to_have_value("selected")
+    expect(view.locator("#agreeConsecutive")).to_have_value("2")
+    expect(view.locator("#agreeLimit")).to_have_value("20.67")
+    view.locator("#firm").select_option("prefer")
+    commit(view)
+    choice = sunday()
+    expect(choice).to_be_enabled()
+    expect(choice).to_contain_text("3 consecutive shifts")
+    choice.click()
+    expect(view.locator("#drawer")).to_be_hidden()
+    agreements()
+    view.get_by_role("button",name="Edit",exact=True).click()
+    view.locator("#reviewAgreement").click()
+    expect(view.locator("#agreementReview")).to_contain_text("3 consecutive shifts")
+    navigate(page, f"/manager?week={week}")
+    act(view, "publish")
+    expect(view.locator("#drawer")).to_contain_text("3 consecutive shifts")
+    view.locator("#pubReason").fill("Check agreed preference")
+    commit(view)
+    navigate(reader, f"/planner?week={week}")
+    expect(staff.locator(".personrow").first).to_be_visible()
+    issued = request(reader, f"planner?week={week}&layout=compact")
+    assert issued["published"]
+    assert "Private fictional arrangement" not in str(issued)
+    assert "maxConsecutive" not in str(issued)
+
+
+if __name__ == "__main__":
+    with sync_playwright() as pw, launch_browser(pw.chromium) as browser, disposable_server() as (url, password):
+        with_accounts(browser, url, password, run)

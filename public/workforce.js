@@ -92,9 +92,11 @@ function openDay(d, day) {
 }
 // One assignment can contain several worked intervals but earns one rounded
 // working duration and counts once, in the week of its first working start.
-export function addWorkingAssignment(total,duties) {
+export function addWorkingAssignment(total,duties, daily) {
   if (!duties.length) return;
-  total.minutes+=quarter(intervalMinutes(duties));
+  const minutes = quarter(intervalMinutes(duties));
+  total.minutes += minutes;
+  if (daily) { daily.minutes += minutes; daily.shifts++; }
   total.shifts++;
   total.days.add(dayOfMinute(duties[0][0]));
 }
@@ -102,12 +104,19 @@ export function addWorkingAssignment(total,duties) {
 export function agreementWorkloads(data, records, proposal) {
   const weeks = new Map();
   const assignments = new Map();
+  const calendars = new Map();
   function include(shift, duties) {
     if (!duties.length) return;
-    const week = weekOfDay(dayOfMinute(duties[0][0]));
+    const day = dayOfMinute(duties[0][0]);
+    const week = weekOfDay(day);
+    if (!calendars.has(shift.person)) calendars.set(shift.person, new Map());
+    const calendar = calendars.get(shift.person);
     const key = shift.person + "/" + week;
-    const total = weeks.get(key) ?? {minutes:0, shifts:0, days:new Set()};
-    if (shift.status !== "Requested") addWorkingAssignment(total, duties);
+    const total = weeks.get(key) ?? {minutes:0, shifts:0, days:new Set(), calendar};
+    if (shift.status !== "Requested") {
+      if (!calendar.has(day)) calendar.set(day, {minutes:0, shifts:0});
+      addWorkingAssignment(total, duties, calendar.get(day));
+    }
     weeks.set(key, total);
     assignments.set(shift.id, {duties, total});
   }
@@ -117,6 +126,21 @@ export function agreementWorkloads(data, records, proposal) {
     include(shift, coverRanges(shift, records.get(shift.id)));
   }
   if (proposal) include(proposal.shift, proposal.duties);
+  // An uninterrupted run can cross any number of payroll or calendar weeks.
+  for (const calendar of calendars.values()) {
+    for (const start of calendar.keys()) {
+      if (calendar.has(start - 1)) continue;
+      const run = {end:start};
+      let count = 0;
+      for (let day = start; calendar.has(day); day++) {
+        const work = calendar.get(day);
+        count += work.shifts;
+        work.consecutive = count;
+        work.run = run;
+        run.end = day;
+      }
+    }
+  }
   return assignments;
 }
 function timeRestriction(agreement, from, to) {
@@ -149,6 +173,40 @@ function agreementDutyRanges(data,shift,record,work) {
   }
   return [...groups.values()];
 }
+function agreementAppliesOn(a, day) {
+  return day >= a.from && day <= a.to && (!a.selectedDaysOnly || a.days.includes(dayOfWeek(day)));
+}
+
+function weeklyAgreementTotal(a, total, day) {
+  if (!a.selectedDaysOnly)
+    return [...total.days].some(d => agreementAppliesOn(a, d)) ? total : null;
+  if (!agreementAppliesOn(a, day)) return null;
+  let minutes = 0, shifts = 0;
+  for (const d of total.days) {
+    if (!agreementAppliesOn(a, d)) continue;
+    const work = total.calendar.get(d);
+    minutes += work.minutes;
+    shifts += work.shifts;
+  }
+  return {minutes, shifts};
+}
+
+function consecutiveConflict(a, calendar, day) {
+  if (a.maxConsecutive == null) return;
+  const work = calendar.get(day);
+  if (!work) return;
+  // Adding an earlier assignment can push a later governed shift over its limit.
+  // Only the latest applicable date needs checking: counts grow throughout the run.
+  const end = Math.min(work.run.end, a.to);
+  for (let d = end; d >= Math.max(day, a.from, end - 6); d--) {
+    if (!agreementAppliesOn(a, d)) continue;
+    const count = calendar.get(d).consecutive;
+    if (count > a.maxConsecutive)
+      return count + " consecutive shifts by " + dateLabel(d, {weekday:"short", day:"numeric", month:"short"}) +
+        " (maximum " + a.maxConsecutive + ")";
+    return;
+  }
+}
 export function agreementConflicts(d, shift, duties, workingWeek, record) {
   const agreements=(d.ledger.agreements || []).filter(a=>a.person===shift.person);
   if (!agreements.length) return [];
@@ -169,9 +227,9 @@ export function agreementConflicts(d, shift, duties, workingWeek, record) {
     const reasons = [];
     for (const [from, to, startsOn] of checks) {
       const dutyDay = startsOn ?? dayOfMinute(from);
-      if (dutyDay < a.from || dutyDay > a.to) continue;
+      if (!agreementAppliesOn(a, dutyDay)) continue;
       const restrictions = [];
-      if (!a.days.includes(dayOfWeek(dutyDay)))
+      if (!a.selectedDaysOnly && !a.days.includes(dayOfWeek(dutyDay)))
         restrictions.push(dateLabel(dutyDay,{weekday:"long"}) + " is outside the agreed days");
       if (overnight && !a.kinds.includes("Night"))
         restrictions.push("Night shifts are outside the agreement");
@@ -187,11 +245,16 @@ export function agreementConflicts(d, shift, duties, workingWeek, record) {
     // Weekly limits belong to the first working duty's week, once per assignment.
     // A cap applies to the week when it governs a working assignment in that week,
     // even if the proposed addition starts before its effective date.
-    if ([...totals.days].some(startDay=>a.from<=startDay && startDay<=a.to)) {
-      if (a.limit != null && totals.minutes > a.limit)
+    const weekTotal = weeklyAgreementTotal(a, totals, day);
+    if (weekTotal) {
+      if (a.limit != null && weekTotal.minutes > a.limit)
         reasons.push("weekly limit is " + hours(a.limit) + " hours");
-      if (a.maxShifts != null && totals.shifts > a.maxShifts)
+      if (a.maxShifts != null && weekTotal.shifts > a.maxShifts)
         reasons.push("weekly limit is " + a.maxShifts + " shifts");
+    }
+    if (shift.status !== "Requested") {
+      const consecutive = consecutiveConflict(a, totals.calendar, day);
+      if (consecutive) reasons.push(consecutive);
     }
     if (reasons.length)
       result.push({firm:a.firm,text:(a.firm ? "Firm restriction" : "Preference") + " · " + reasons.join(". ")});
@@ -751,6 +814,18 @@ export function workforceDecision(d, x, actor, stamp) {
   } else if (x.type === "contract") {
     l.contractChanges = updatedContractChanges(d, x, actor, stamp);
   } else if (x.type === "agreement") {
+    const old = (l.agreements || []).find(
+      (a) => a.id === x.id && a.person === x.person,
+    );
+    if (x.id && !old) throw Error("Unknown agreement.");
+    const selectedDaysOnly = Object.hasOwn(x, "selectedDaysOnly") ? x.selectedDaysOnly : old?.selectedDaysOnly ?? false;
+    const firm = x.firm === undefined ? old?.firm ?? false : x.firm;
+    if (typeof firm !== "boolean") throw Error("Choose a firm restriction or preference.");
+    const maxConsecutive = Object.hasOwn(x, "maxConsecutive") ? x.maxConsecutive : old?.maxConsecutive ?? null;
+    if (typeof selectedDaysOnly !== "boolean" || (selectedDaysOnly && !x.days?.length))
+      throw Error("Select at least one weekday for this rule.");
+    if (maxConsecutive !== null && (!Number.isSafeInteger(maxConsecutive) || maxConsecutive < 1))
+      throw Error("Enter a positive whole number for maximum consecutive shifts.");
     if (
       !person ||
       !validDay(x.from) ||
@@ -767,10 +842,6 @@ export function workforceDecision(d, x, actor, stamp) {
       x.notes.length > 1000
     )
       throw Error("Check the dates, working times and limits.");
-    const old = (l.agreements || []).find(
-      (a) => a.id === x.id && a.person === x.person,
-    );
-    if (x.id && !old) throw Error("Unknown agreement.");
     requireOpenDates(l,x.from,x.to);
     if (old) requireOpenDates(l,old.from,old.to);
     l.agreements = (l.agreements || [])
@@ -780,13 +851,14 @@ export function workforceDecision(d, x, actor, stamp) {
         person: x.person,
         from: x.from,
         to: x.to,
-        days: x.days,
-        kinds: x.kinds,
+        selectedDaysOnly, maxConsecutive,
+        days: [...new Set(x.days)],
+        kinds: [...new Set(x.kinds)],
         start: x.start,
         end: x.end,
         limit: x.limit,
         maxShifts: x.maxShifts,
-        firm: !!x.firm,
+        firm,
         notes: x.notes,
       });
   } else if (x.type === "booking") setBooking(d, x, actor, stamp);

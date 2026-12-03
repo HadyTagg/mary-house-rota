@@ -2247,11 +2247,15 @@ export function weekAssignments(data,week,firstDay=week*7) {
 }
 export function issueConflicts(d, week, firstDay=week*7, shifts=weekAssignments(d,week,firstDay)) {
   const window=[Math.max(firstDay,week*7)*1440,(week+1)*7*1440];
+  return scheduledAgreementConflicts(d, shifts, window);
+}
+// The agreement editor checks all allocated work; publication checks work reaching the issue.
+export function scheduledAgreementConflicts(d, shifts = d.shifts, window) {
   const actuals=new Map(d.ledger.actuals.map(record=>[record.id,record]));
   const working = agreementWorkloads(d, actuals);
   return shifts.flatMap(shift=>{
     const assignment=working.get(shift.id);
-    if (!assignment || !assignment.duties.some(interval=>overlaps(interval,window))) return [];
+    if (!assignment || (window && !assignment.duties.some(interval=>overlaps(interval,window)))) return [];
     const {duties,total}=assignment;
     const day=dayOfMinute(duties[0][0]);
     const label=d.people.find(p=>p.id===shift.person).name+" · "+
