@@ -47,15 +47,15 @@ test("MHR-094 individual and weekly time off needs reconciliation regardless of 
       if (weekly) assert.equal(rows[1]["Training paid"],60);
     }
 });
-test("MHR-094 standalone annual credit and authorised payment for absence are independent of attendance",()=>{
+test("MHR-094 standalone annual credit is independent of training attendance",()=>{
   const d=demoRota(),s=course(d,1,540,600);
   decide(d,"booking",{category:"Annual leave",person,rows:[{day:1,leave:240}]});attend(d,s,"full");
   const second=course(d,2,540,600);
   decide(d,"booking",{category:"Maternity leave",person,rows:[{day:2,leave:240}]});
-  assert.throws(()=>attend(d,second,"absent",{paid:60}),/reason/);
-  attend(d,second,"absent",{paid:60,reason:"Approved training payment"});
+  assert.throws(()=>attend(d,second,"absent",{paid:60}),/calculated from attendance/);
+  attend(d,second,"absent");
   decide(d,"close",{start:0,weeks:4});const row=d.ledger.closed.report[0].rows[0];
-  assert.deepEqual([row["Training attended"],row["Training paid"],row["Annual leave"],row["Maternity leave"]],[60,120,240,240]);
+  assert.deepEqual([row["Training attended"],row["Training paid"],row["Annual leave"],row["Maternity leave"]],[60,60,240,240]);
 });
 test("MHR-095 a smaller but still present deficit must be reviewed when the displayed result changes",t=>{
   t.mock.method(Date, "now", () => Date.parse("2026-11-30T12:00:00Z"));

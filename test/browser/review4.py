@@ -74,13 +74,13 @@ def run(page,staff,base,manager,api,state,decision,allocation,payroll,report,pub
         period_report(pid,6 if timing[0]==0 else 8,4 if timing[0]==0 else 6,2)
     print("PASS MHR-030 actual Sunday extension blocks signing, Monday times reconcile or earn separate credit, PDF totals",flush=True)
 
-    for pid,paid in [("MH022",60),("MH023",0)]:
-        sid=train(pid,0,"Absent "+pid);attendance(pid,sid,"absent",paid=paid,reason="Approved fictional payment" if paid else "")
+    for pid in ["MH022","MH023"]:
+        sid=train(pid,0,"Absent "+pid);attendance(pid,sid,"absent")
         allocation(pid,0);day(0)
         expect(page.locator(".dayline").filter(has_text=directory[pid]["name"])).to_contain_text("07:30–14:30")
         assert state()["ledger"]["attendance"][sid+"-"+pid]["attended"]==0
-        period_report(pid,7+paid//60,7,paid//60)
-    print("PASS MHR-031 paid absence and unpaid control release the full Early; reloaded open handovers and PDFs",flush=True)
+        period_report(pid,7,7,0)
+    print("PASS MHR-031 ordinary absences release the full Early; reloaded open handovers and PDFs",flush=True)
 
     nurse=next(p for p in directory.values() if p["role"]=="Registered nurse")
     n=allocation(nurse["id"],5,1230,480,"Night");decision("target",day=6,band="Night",counts={"Registered nurse":1})
@@ -129,7 +129,7 @@ def run(page,staff,base,manager,api,state,decision,allocation,payroll,report,pub
     print("PASS MHR-034 lost edit response, unsent edit, exact revisions and audit counts; second manager's stale save blocked",flush=True)
 
     pid="MH026";sid=train(pid,2,"Original workshop",mode="timed",start=540,end=600,context="separate")
-    attendance(pid,sid,"full",paid=90,reason="Fictional allowance");manager();publish()
+    attendance(pid,sid,"full");manager();publish()
     original=state()["ledger"]["publications"][-1]
     def staff_title(title):
         staff.goto(base+"/planner?week=0")
@@ -139,11 +139,11 @@ def run(page,staff,base,manager,api,state,decision,allocation,payroll,report,pub
     manager();expect(page.locator(".personrow").filter(has_text=directory[pid]["name"])).to_contain_text("Corrected workshop")
     staff_title("Original workshop");publish();staff_title("Corrected workshop")
     train(pid,3,"Moved workshop",id=sid,mode="timed",start=540,end=600,context="separate")
-    attendance(pid,sid,"full",keepDate=True,paid=90,reason="Fictional allowance");manager();publish();staff_title("Corrected workshop")
+    attendance(pid,sid,"full",keepDate=True);manager();publish();staff_title("Corrected workshop")
     assert original in state()["ledger"]["publications"]
     r=state()["ledger"]["attendance"][sid+"-"+pid]
-    assert [r["day"],r["event"]["title"],r["event"]["context"],r["paid"],r["attended"],len(r["history"])]==[2,"Corrected workshop","separate",90,60,1]
-    print("PASS MHR-035 title-only edit and original-date move, manager and staff issues, history and approved payment",flush=True)
+    assert [r["day"],r["event"]["title"],r["event"]["context"],r["paid"],r["attended"],len(r["history"])]==[2,"Corrected workshop","separate",60,60,1]
+    print("PASS MHR-035 title-only edit and original-date move, manager and staff issues, history and attendance-based payment",flush=True)
 
     pid="MH027";night=allocation(pid,34,1230,480,"Night")
     decision("close",start=5,weeks=9);signed=state()["ledger"]["closed"];before=state()
@@ -196,7 +196,7 @@ def run(page,staff,base,manager,api,state,decision,allocation,payroll,report,pub
     print("PASS MHR-039 same-name profiles, group, escaped title and older row without IDs in CSV; staff export denied",flush=True)
 
     manager();payroll("MH020");act(page,"closePay");commit(page)
-    for pid,total,care,training,weekend in [("MH020",6,4,2,4),("MH021",8,6,2,6),("MH022",8,7,1,0),
+    for pid,total,care,training,weekend in [("MH020",6,4,2,4),("MH021",8,6,2,6),("MH022",7,7,0,0),
         ("MH023",7,7,0,0),("MH024",4,4,0,4),("MH028",8,7,0,0)]:
         period_report(pid,total,care,training,weekend,True)
     print("PASS MHR-030/031/033/038 signed period reloaded and printed, all six individual totals match the PDF",flush=True)

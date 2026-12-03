@@ -141,11 +141,7 @@ def journey(case):
         expect(save).to_be_disabled()
         view.locator("#attMode").select_option("absent")
         expect(save).to_be_enabled()
-        view.locator("#override").fill("0.5")
-        if case == "lock":
-            save.click()
-            expect(view.locator("#decisionError")).to_contain_text("reason", ignore_case=True)
-        view.locator("#paidReason").fill("Approved fictional training allowance")
+        view.locator("#absenceReason").fill("Fictional absence")
         prior = state()["ledger"]["attendance"][sid+"-"+person]
         if case == "stale":
             sign(4, signer, other)
@@ -163,7 +159,7 @@ def journey(case):
             commit(view)
             page.reload()
             open_session(28, sid)
-            expect(view.locator("#drawer")).to_contain_text("0 minutes attended · 0.5 paid hours")
+            expect(view.locator("#drawer")).to_contain_text("0 minutes attended · 0 paid hours")
             assert state()["ledger"]["closed"] == sunday
             refusal = decision("attendance", 422, session=sid, person=person, attendanceMode="full")
             assert "27/12/2026" in refusal["error"]
@@ -171,13 +167,13 @@ def journey(case):
             staff_cell = cell(28)
             expect(staff_cell).not_to_contain_text("Attended")
             expect(staff_cell).not_to_contain_text("allowance")
-            pdf(4, 0, 0, 0.5)
+            pdf(4, 0, 0, 0)
             sign(4)
-            pdf(4, 0, 0, 0.5, "8/1")
+            pdf(4, 0, 0, 0, "8/1")
             open_session(28, sid)
             expect(button).to_have_count(0)
             refusal = decision("attendance", 422, session=sid, person=person, attendanceMode="absent",
-                               paid=15, reason="Fictional update")
+                               absenceReason="Fictional update")
             assert "24/01/2027" in refusal["error"]
             for outcome in ("completed", "blocked"):
                 audit_events(page, view, navigate, request, "attendance", person, outcome, "rowan.ellis",
@@ -185,7 +181,7 @@ def journey(case):
         assert original in state()["ledger"]["publications"]
         assert sunday in state()["ledger"]["periods"]
         pdf(0, 3, 11.5, 0, "4/1")
-        print(case, "signed Sunday 11.5 care, Monday attendance 0, signed Monday paid",0 if case=="stale" else 0.5)
+        print(case, "signed Sunday 11.5 care, Monday attendance 0, signed Monday paid",0)
     return run
 
 

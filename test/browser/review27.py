@@ -87,13 +87,12 @@ def workflows(page,v,second,other,reader,staff,navigate,request,decision):
         decision("target",day=8,band="Early",counts={"Registered nurse":1})
         for pid in (a,b,c):
             attendance(sid,pid,1)
-            v.locator("#attMode").select_option("absent" if pid!=b else "partial")
+            v.locator("#attMode").select_option("absent" if pid!=b else "missed")
             if pid==b:
                 v.locator("#attStart").fill("09:12")
                 v.locator("#attEnd").fill("09:42")
             if pid==c:
-                v.locator("#override").fill("0.25")
-                v.locator("#paidReason").fill("Authorised payment for course cancellation")
+                v.locator("#absenceReason").fill("Course cancellation")
             commit(v)
         old=issue(0)
         reschedule(sid,1,8)
@@ -101,10 +100,10 @@ def workflows(page,v,second,other,reader,staff,navigate,request,decision):
         for pid in (a,b,c):
             attendance(sid,pid,8)
             v.locator("#attDate").select_option("new")
-            if pid==b and v.locator("#attMode").input_value()=="partial":
+            if pid==b and v.locator("#attMode").input_value()=="missed":
                 expect(v.locator("#attStart")).to_have_value("09:12")
                 expect(v.locator("#attEnd")).to_have_value("09:42")
-            if pid==c:  # Date first, then explicitly confirm the authorised paid absence.
+            if pid==c:  # Date first, then explicitly confirm the recorded absence.
                 v.locator("#attMode").select_option("absent")
             commit(v)
         pub=issue(1)
@@ -114,7 +113,7 @@ def workflows(page,v,second,other,reader,staff,navigate,request,decision):
         print("Recorded and paid minutes after date selection:",result,flush=True)
         if result[0][0]:
             pdf(a,1,{4:6,5:1},"4/1")
-        assert result==[(0,0),(30,30),(0,15)],result
+        assert result==[(0,0),(30,30),(0,0)],result
         assert not any(g["day"]==8 and g["role"]=="Registered nurse" for g in pub["gaps"])
         expect(cell(a,8)).to_contain_text("07:30–14:30")
         expect(cell(a,8)).not_to_contain_text("Attended")
@@ -124,11 +123,11 @@ def workflows(page,v,second,other,reader,staff,navigate,request,decision):
         expect(v.locator(".dayline").filter(has_text=names[a])).to_contain_text("07:30–14:30")
         pdf(a,1,{4:7,5:0},"4/1")
         pdf(b,1,{4:0,5:0.5},"4/1")
-        pdf(c,1,{4:0,5:0.25},"4/1")
+        pdf(c,1,{4:0,5:0},"4/1")
         audit("attendance",a,sid,8)
         sid=book("New timing control",29,[b],720,780)
         attendance(sid,b,29)
-        v.locator("#attMode").select_option("partial")
+        v.locator("#attMode").select_option("missed")
         v.locator("#attStart").fill("12:05")
         v.locator("#attEnd").fill("12:32")
         commit(v)
@@ -136,7 +135,7 @@ def workflows(page,v,second,other,reader,staff,navigate,request,decision):
         attendance(sid,b,30)
         saved=state()
         v.locator("#attDate").select_option("new")
-        expect(v.locator("#attMode")).to_have_value("partial")
+        expect(v.locator("#attMode")).to_have_value("missed")
         expect(v.locator("#attHint")).to_contain_text("within the booked session")
         act(v,"commitDecision")
         expect(v.locator("#decisionError")).to_contain_text("within the booked session")

@@ -422,13 +422,13 @@ function shiftChip(a, gaps, outcome, credits) {
   const headline=briefDutyTime(adjusted && work.length ? work : plan,a.day);
   const flags=[exclusion,unresolved && "Times need review",warnings.length && "Cover gap"].filter(Boolean);
   const summary=absent.length && !unresolved ? (away ? a.kind : category==="Sick leave" ? "Sick" : category)+" · "+elapsedLabel(intervalMinutes(absent))+" · "+cardDates(absent) :
-    unavailable.length ? "Sick · "+cardDates(unavailable) :
+    unavailable.length ? "Unavailable · "+cardDates(unavailable) :
     blocked.length && !exclusion ? "Training · "+cardDates(blocked) :
     credits.length ? "Leave credit · "+short(credits[0].row.day) :
     adjusted ? (work.length ? "Recorded hours" : "No work recorded") : "Shift details";
   const info=detail+credits.map(c=>'<span>'+esc(c.label)+'</span>').join("")+
     (away && bookingFor(data,a.id)?.week!=null ? '<span>Whole week</span>' : "")+
-    (unavailable.length ? '<span>Sick during training '+cardTime(unavailable,a.day)+'</span>' : "")+
+    (unavailable.length ? '<span>Unavailable during training '+cardTime(unavailable,a.day)+'</span>' : "")+
     (!exclusion && blocked.length ? '<span>Training affects cover '+cardTime(blocked,a.day)+'</span>' : "")+
     (!exclusion && (blocked.length || unavailable.length) ? '<span>Available for cover '+(cardTime(available,a.day) || "none")+'</span>' : "")+
     warnings.map(w=>'<span class="flag">'+w+'</span>').join("");
@@ -452,8 +452,8 @@ function sessChip(s) {
     '<button class="chip training" data-session="' +
     s.id +
     '"><span class="shiftline">' +
-    I(s.status==="Unavailable" ? "heart" : "book") +
-    esc(s.title) + '</span><span class="time">' + esc(s.status==="Unavailable" ? "Absent – sick" : s.status ?? "Training") + ' · ' +
+    I(s.unpaid ? "clock" : s.status==="Unavailable" ? "heart" : "book") +
+    esc(s.title) + '</span><span class="time">' + esc(s.status==="Unavailable" ? (s.unpaid ? "Unpaid absence" : "Absent – sick") : s.status ?? "Training") + ' · ' +
     sessionTime(s) + (review ? " · Attendance review required" : "") +
     "</span></button>"
   );
@@ -836,10 +836,12 @@ function trainingSessionRows(scope, filter = {people:data.people, ids:null}) {
       const {day,interval,sickInterval}=attendanceFacts(session,record);
       if (!inScope(day,scope)) continue;
       const present=hasAttended(record);
-      const shownTime=sickInterval ?? interval;
+      const shownTime=interval ?? sickInterval;
       const time=shownTime ? " · "+shownTime.map(clock).join("–") : "";
       const title=attendanceTitle(session,record,person.id);
-      attendance.push({day,title,text:person.name+" · "+(record.sickInterval ? "Absent – sick · " : present ? "Attended " : "Absent ")+short(day)+time+
+      attendance.push({day,title,text:person.name+" · "+(sickInterval && interval ? "Attended " : sickInterval ? "Absent – sick · " : present ? "Attended " : "Absent ")+short(day)+time+
+        (sickInterval && interval ? " · Went home sick "+sickInterval.map(clock).join("–") : "")+
+        (record.unpaidIntervals?.length ? " · Unpaid "+record.unpaidIntervals.map(pair=>pair.map(clock).join("–")).join(" / ") : "")+
         (title!==session.title ? " · "+title : "")+
         (record.review ? " · Review required" : "")});
     }
@@ -1416,6 +1418,7 @@ function sessionPanel(id) {
                 (title !== s.title ? " · " + esc(title) : "") +
                 (a.reason ? " · " + esc(a.reason) : "")
               : "Awaiting attendance") +
+            (a?.absenceReason ? noteDisplay(a.absenceReason,"Absence reason · managers only") : "") +
             (a?.history?.length
               ? "<details><summary>Previous decisions</summary>" +
                 a.history
@@ -1426,7 +1429,7 @@ function sessionPanel(id) {
                       " · " +
                       esc(h.session.title) +
                       " · " +
-                      attendanceSummary({sickInterval:h.sickInterval,minutes:h.attendanceMinutes ?? h.attended, paidMinutes:paidTrainingMinutes(h), recordedOnly:h.attendanceMinutes==null}) + " · " +
+                      attendanceSummary({sickInterval:h.sickInterval,unpaidIntervals:h.unpaidIntervals,minutes:h.attendanceMinutes ?? h.attended, paidMinutes:paidTrainingMinutes(h), recordedOnly:h.attendanceMinutes==null}) + " · " +
                       esc(h.reason) +
                       "</p>",
                   )
@@ -1443,37 +1446,45 @@ function sessionPanel(id) {
         .join(""),
   );
 }
-function attendanceSummary({minutes,paidMinutes,recordedOnly,sickInterval}) {
-  if (sickInterval) return "Absent – sick · "+sickInterval.map(clock).join("–");
+function attendanceSummary({minutes,paidMinutes,recordedOnly,sickInterval,unpaidIntervals}) {
+  if (sickInterval && !minutes) return "Absent – sick · "+sickInterval.map(clock).join("–");
   const attendance = recordedOnly
     ? countLabel(hours(minutes),"hour","hours")+" of recorded attendance credit"
     : countLabel(minutes,"minute","minutes")+" attended";
-  return attendance+" · "+countLabel(hours(paidMinutes),"paid hour","paid hours");
+  return attendance+" · "+countLabel(hours(paidMinutes),"paid hour","paid hours")+
+    (sickInterval ? " · Went home sick "+sickInterval.map(clock).join("–") : "")+
+    (unpaidIntervals?.length ? " · Unpaid "+unpaidIntervals.map(pair=>pair.map(clock).join("–")).join(" / ") : "");
 }
 function attendanceForm(session,person,record) {
   const saved=attendanceFacts(session,record);
   const retained=saved.event;
   const legacy=saved.recordedOnly;
-  const choices = [["full","Full session"],["partial",retained.start==null ? "Enter attended times" : "Partial attendance"],["absent","Did not attend"],["sick","Absent – sick"]];
+  const choices = [["full","Full session"],["missed","Arrived late or left early"],["leftSick","Went home sick"],["sick","Sick for whole session"],["absent","Did not attend"]];
+  const hasShift=data.shifts.some(shift=>shift.person===person && shift.status==="Confirmed" &&
+    coverRanges(shift,data.ledger.actuals.find(entry=>entry.id===shift.id)).some(([lo,hi])=>
+      [retained,session].some(event=>overlaps([lo,hi],[event.day*1440+(event.start ?? 0),event.day*1440+(event.end ?? 1440)]))));
+  if (hasShift || retained.start==null || (record?.attendedInterval && !record.unpaidIntervals))
+    choices.push(["partial",hasShift ? "Attended part, otherwise on shift" : "Record attended times only"]);
   if (legacy) choices.push(["recorded","Keep previously recorded hours"]);
-  const initial = record?.sickInterval ? "sick" : record?.fullAttendance ? "full" : record?.attendedInterval ? "partial" : record?.attended===0 ? "absent" : legacy ? "recorded" : "full";
+  const initial = saved.sickInterval ? (saved.interval ? "leftSick" : "sick") : record?.fullAttendance ? "full" :
+    record?.unpaidIntervals ? "missed" : record?.attendedInterval ? "partial" : record?.attended===0 ? "absent" : legacy ? "recorded" : "full";
+  const savedStart=record && Math.min(...[saved.interval,saved.sickInterval,...(saved.unpaidIntervals ?? [])].filter(Boolean).map(pair=>pair[0]));
   function event() { return $("#attDate")?.value==="new" ? session : retained; }
   function draftAttendance() {
     const mode=$("#attMode").value;
-    return {type:"attendance",session:session.id,person,keepDate:$("#attDate")?.value!=="new",
-      attendanceMode:mode,...(mode==="sick" && event().start==null ? {sickStart:minutes($("#sickTrainingStart").value)} : {}),
-      ...(mode==="absent" || mode==="sick" ? {absenceReason:$("#absenceReason").value} : {}),...(mode==="recorded" ? {attended:record.attended} : {}),
-      paid:mode==="sick" || $("#override").value==="" ? null : enteredMinutes("override"),reason:mode==="sick" ? "" : $("#paidReason").value,
-      attendStart:mode==="partial" ? minutes($("#attStart").value) : null,
-      attendEnd:mode==="partial" ? minutes($("#attEnd").value) : null};
+    const timed=["partial","missed","leftSick"].includes(mode);
+    return {type:"attendance",session:session.id,person,keepDate:$("#attDate")?.value!=="new",attendanceMode:mode,
+      ...(!$("#trainingSickStart").hidden ? {scheduledStart:minutes($("#sickTrainingStart").value)} : {}),
+      ...(!$("#trainingAbsenceReason").hidden ? {absenceReason:$("#absenceReason").value} : {}),
+      ...(mode==="recorded" ? {attended:record.attended} : {}),
+      ...(timed ? {attendStart:minutes($("#attStart").value),attendEnd:minutes($("#attEnd").value)} : {})};
   }
   let lockData=data;
   function update(latest) {
     if (latest?.ledger) lockData=latest;
     const mode=$("#attMode").value;
-    $("#trainingAbsenceReason").hidden=mode!=="absent" && mode!=="sick";
-    $("#trainingPayOverride").hidden=mode==="sick";
-    $("#trainingSickStart").hidden=mode!=="sick" || event().start!=null;
+    $("#trainingAbsenceReason").hidden=!["absent","sick","leftSick"].includes(mode);
+    $("#trainingSickStart").hidden=!["sick","leftSick","missed"].includes(mode) || event().start!=null;
     $("#attTimes").hidden=mode==="sick" || mode==="absent" || mode==="recorded" || (mode==="full" && event().start==null);
     const input=draftAttendance();
     const current=lockData.sessions.find(s=>s.id===session.id);
@@ -1482,12 +1493,18 @@ function attendanceForm(session,person,record) {
       const facts=projectTrainingAttendance(session,record,input);
       if (facts.sickInterval) {
         const impact=trainingSickImpact(lockData,session,person,facts);
-        $("#attendanceSummary").textContent=impact.sick
+        const sickSummary=impact.sick
           ? hours(impact.sick)+" h of sick leave for this session"+(impact.care ? ", including "+hours(impact.care)+" h moved from care." : ".")
           : "0 additional sick hours for this session.";
+        $("#attendanceSummary").textContent=(facts.interval ? hours(facts.paidMinutes)+" h paid training · " : "")+sickSummary+
+          (facts.unpaidIntervals?.length ? " Unpaid "+facts.unpaidIntervals.map(pair=>pair.map(clock).join("–")).join(" / ")+ "." : "");
       } else $("#attendanceSummary").textContent=attendanceSummary(facts);
-      $("#attHint").textContent=mode==="full" && unknownLearning(data,facts.event,person)
-        ? "Choose Enter attended times to reconcile this session with care on the same date." : "";
+      let hint="";
+      if (mode==="full" && unknownLearning(data,facts.event,person))
+        hint="Enter the attended times to reconcile this session with care on the same date.";
+      if (mode==="leftSick" && hasShift)
+        hint="Sickness here ends with the training session. Record any further sickness on the shift.";
+      $("#attHint").textContent=hint;
     } catch (e) {
       $("#attendanceSummary").textContent="";
       $("#attHint").textContent=e.message;
@@ -1500,13 +1517,12 @@ function attendanceForm(session,person,record) {
   decisionForm("Training attendance",esc(getPerson(person).name),
     (record?.review ? select("Post reviewed attendance to","attDate",[
       ["original","Recorded date · "+short(saved.day)],["new","Session date · "+short(session.day)]],"original") : "")+
-    select("Attendance","attMode",choices,initial)+'<div class="pair" id="attTimes">'+
+    select("Attendance","attMode",choices,initial)+
+    '<div id="trainingSickStart">'+field("Scheduled training start","sickTrainingStart",Number.isFinite(savedStart) ? clock(savedStart) : "","time")+'</div><div class="pair" id="attTimes">'+
     field("Attendance start","attStart","","time")+field("Attendance finish","attEnd","","time")+'</div>'+
     '<p class="sub" id="attHint" aria-live="polite"></p>'+
-    '<div id="trainingSickStart">'+field("Scheduled training start","sickTrainingStart",saved.sickInterval ? clock(saved.sickInterval[0]) : "","time")+'</div>'+
-    '<div id="trainingAbsenceReason">'+absenceReasonField(record?.absenceReason)+'</div><div id="trainingPayOverride">'+
-    numHours("Paid hours override (optional)","override",record && saved.paidMinutes!==quarter(saved.minutes) ? hours(saved.paidMinutes) : "")+
-    field("Override reason","paidReason",record?.reason||"")+"</div>"+
+    '<div id="trainingAbsenceReason">'+absenceReasonField(record?.absenceReason)+'</div>'+
+    (record && saved.paidMinutes!==quarter(saved.minutes) ? '<p class="sub">This record includes '+hours(saved.paidMinutes)+' h of training pay. Saving recalculates it from attendance.</p>' : '')+
     '<p id="attendanceSummary" aria-live="polite"></p>',() => {
       const input=draftAttendance();
       return {...input,attended:projectTrainingAttendance(session,record,input).attended};
@@ -1518,9 +1534,8 @@ function attendanceForm(session,person,record) {
     update();
   });
   $("#attMode").onchange=()=>{ if ($("#attMode").value==="full") times([event().start,event().end]); update(); };
-  for (const id of ["attStart","attEnd"]) $("#"+id).oninput=()=>{ $("#attMode").value="partial"; update(); };
+  for (const id of ["attStart","attEnd"]) $("#"+id).oninput=()=>{ if ($("#attMode").value==="full") $("#attMode").value="missed"; update(); };
   $("#sickTrainingStart").oninput=update;
-  $("#override").oninput=update;
   update();
 }
 function dayPanel(d) {
@@ -2338,7 +2353,7 @@ function payrollView({periods,start,end,locked,openVersion,record}) {
               '<div class="dayline">' +
               short(a.day) +
               " · " +
-              (a.trainingSickness ? "Care hours after sickness" : a.trainingDeduction ? "Care hours after training" : a.assumed ? "Worked as rostered" : esc(payLabel(a.category))) +
+              (a.trainingUnpaid ? "Care hours after training absence" : a.trainingSickness ? "Care hours after sickness" : a.trainingDeduction ? "Care hours after training" : a.assumed ? "Worked as rostered" : esc(payLabel(a.category))) +
               " · " +
               hours(a.minutes) +
               " h " +
@@ -2349,6 +2364,7 @@ function payrollView({periods,start,end,locked,openVersion,record}) {
                   hours(a.absence.minutes) +
                   " h"
                 : "") +
+              (a.trainingUnpaid ? " · Unpaid training absence "+hours(a.trainingUnpaid)+" h" : "")+
               (a.trainingSickness ? " · Sick leave during training "+hours(a.trainingSickness)+" h" : "") +
               (a.exceptional ? " · Exceptional paid credit "+hours(a.exceptional)+" h " : "") +
               '<button class="btn" data-actual="' +

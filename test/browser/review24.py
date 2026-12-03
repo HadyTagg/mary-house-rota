@@ -174,8 +174,6 @@ def workflows(page,v,second,other,reader,staff,navigate,request,decision):
         sid=decision("session",day=0,title="Workshop",mode="timed",start=540,end=600,people=[rn,"MH002"])["session"]
         attendance(sid,rn,"absent");commit(v)
         attendance(sid,"MH002","full")
-        v.locator("#override").fill("1.25")
-        v.locator("#paidReason").fill("Authorised fictional payment")
         commit(v)
         before=state()["ledger"]["attendance"]
         first=issue()
@@ -196,7 +194,7 @@ def workflows(page,v,second,other,reader,staff,navigate,request,decision):
         pdf(rn,{0:{1:7,4:7,5:0}})
         sign()
         pdf(rn,{0:{1:7,4:7,5:0}},"4/1")
-        pdf("MH002",{0:{5:1.25}},"4/1")
+        pdf("MH002",{0:{5:1}},"4/1")
         unlock()
         training(sid)
         v.locator("[data-editsession]").click()

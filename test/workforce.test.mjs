@@ -172,8 +172,6 @@ test("Training moves retain earned pay in its recorded week and require review, 
     session: s.id,
     person: id,
     attended: 60,
-    paid: 130,
-    reason: "Fixture override",
   });
   manager(d, {
     type: "session",
@@ -187,10 +185,10 @@ test("Training moves retain earned pay in its recorded week and require review, 
   });
   const entry = d.ledger.attendance[s.id + "-" + id];
   assert(entry.review);
-  assert.equal(entry.history[0].paid, 135);
+  assert.equal(entry.history[0].paid, 60);
   assert.equal(
     payReport(d, 5).find((p) => p.id === id).rows[0]["Training paid"],
-    135,
+    60,
   );
   assert.throws(() => manager(d, { type: "close", weeks: 4 }), /Review|training booking/);
   manager(d, {
@@ -198,13 +196,12 @@ test("Training moves retain earned pay in its recorded week and require review, 
     session: s.id,
     person: id,
     attended: 60,
-    paid: 130,
     reason: "Reviewed",
     keepDate: false,
   });
   assert.equal(
     payReport(d, 5).find((p) => p.id === id).rows[1]["Training paid"],
-    135,
+    60,
   );
 });
 test("A short night sickness honours a break in a split assignment and weekly contract overrides", () => {

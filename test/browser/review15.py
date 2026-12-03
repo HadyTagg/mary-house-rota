@@ -186,13 +186,7 @@ def workflows(page,v,signer,signview,reader,staff,navigate,request,decision):
         before=state();assert "09:00–10:00" in decision("close",422,start=0,weeks=4)["error"] and state()==before
         if not i:
             mark(pid,sid,"absent")
-            training(sid);v.locator(f'[data-attend="{sid},{pid}"]').click()
-            v.locator("#override").fill("1");act(v,"commitDecision")
-            expect(v.locator("#decisionError")).to_contain_text("reason")
-            v.locator("#paidReason").fill("Authorised fictional paid absence");commit(v)
-            handover(pid,{1:5,4:0,5:1,9:4});expect(v.locator('[data-action="closePay"]')).to_be_enabled()
-            training(sid);v.locator(f'[data-attend="{sid},{pid}"]').click()
-            v.locator("#override").fill("");v.locator("#paidReason").fill("");commit(v)
+            handover(pid,{1:4,4:0,5:0,9:4});expect(v.locator('[data-action="closePay"]')).to_be_enabled()
         else:
             actual(s,"08:00","12:00")
             edit(s);v.locator("[data-sickness]").click();v.locator("#sickMode").select_option("part")

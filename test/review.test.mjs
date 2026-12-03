@@ -300,7 +300,7 @@ test("Contract threshold uses 14 qualifying hours including leave, even with a l
   outcome(d, leave, 420, { category: "Annual leave", countForOvertime: false });
   assert.deepEqual(values(), [7, 14, 7]);
 });
-test("Original and amended training dates have separate caps, with paid overrides retaining their original entry", () => {
+test("Original and amended training dates have separate caps, when retaining the original entry", () => {
   const d = seed(),
     s = d.sessions[0],
     person = s.people[0];
@@ -309,7 +309,6 @@ test("Original and amended training dates have separate caps, with paid override
     session: s.id,
     person,
     attended: 210,
-    paid: 230,
     reason: "Rehearsal",
   });
   act(d, {
@@ -327,7 +326,6 @@ test("Original and amended training dates have separate caps, with paid override
     session: s.id,
     person,
     reason: "Review",
-    paid: 230,
   };
   assert.throws(
     () => act(d, { ...log, attended: 600, keepDate: true }),

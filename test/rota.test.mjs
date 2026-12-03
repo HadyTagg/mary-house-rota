@@ -314,7 +314,7 @@ test("PostgreSQL persistence, named audit and competing managers", async () => {
 });
 
 import { applyDecision, payReport } from "../public/core.js";
-test("Attendance, paid override, weekly and period cut-offs, frozen decisions", () => {
+test("Attendance, calculated pay, weekly and period cut-offs, frozen decisions", () => {
   const d = seed(),
     id = d.sessions[0].people[0];
   const apply = (input) =>
@@ -340,15 +340,8 @@ test("Attendance, paid override, weekly and period cut-offs, frozen decisions", 
       attended: 120,
       paid: 120,
     });
-  apply({
-    type: "attendance",
-    session: "TR-A",
-    person: id,
-    attended: 120,
-    paid: 180,
-    reason: "Authorised additional hour",
-  });
-  assert.equal(report().total["Training paid"] - before["Training paid"], 180);
+  assert.throws(()=>apply({type:"attendance",session:"TR-A",person:id,attended:120,paid:180}), /calculated from attendance/);
+  assert.equal(report().total["Training paid"] - before["Training paid"], 120);
   assert.equal(report().total["Total worked"] - before["Total worked"], 120);
   apply({
     type: "session",
@@ -367,11 +360,11 @@ test("Attendance, paid override, weekly and period cut-offs, frozen decisions", 
     attended: 75,
     paid: 75,
   });
-  assert.equal(report().total["Training paid"], 255);
+  assert.equal(report().total["Training paid"], 195);
   apply({ type: "close", weeks: 4 });
   const frozen = d.ledger.closed.report.find((p) => p.id === id);
   assert.equal(frozen.rows.length, 4);
-  assert.equal(frozen.total["Training paid"], 180);
+  assert.equal(frozen.total["Training paid"], 120);
   assert.throws(
     () =>
       apply({

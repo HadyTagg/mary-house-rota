@@ -23,10 +23,10 @@ test("MHR-088 saved factual attendance conflicts on either side of the pay bound
     assert.throws(()=>decide(d,"close",{start,weeks:end}),/sickness 03:20–03:25/);
     assert.deepEqual(d,before);
   }
-  decide(d,"attendance",{session,person,attendanceMode:"absent",paid:60,reason:"Authorised paid training absence"});
+  decide(d,"attendance",{session,person,attendanceMode:"absent"});
   assert.deepEqual(trainingToReconcile(d,1,5),[]);
   decide(d,"close",{start:1,weeks:5});
-  assert.equal(row(d,1)["Training hours"],60);assert.equal(row(d,0)["Sick leave"],690);
+  assert.equal(row(d,1)["Training hours"],0);assert.equal(row(d,0)["Sick leave"],690);
 });
 
 test("MHR-089 confirming attendance advances only the edited assignment revision",()=>{

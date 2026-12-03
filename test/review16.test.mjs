@@ -69,7 +69,7 @@ test("MHR-093 a signed shift reserves its corrected hours for training locks and
   assert.deepEqual(d.ledger.periods[0],original.ledger.closed);
 });
 
-test("MHR-092 paid training absence and annual leave alongside work retain independent credit",()=>{
+test("MHR-092 missed training and annual leave alongside work retain separate outcomes",()=>{
   const d=demoRota(),s=add(d,"A",person,0,480,720),session=course(d,0,540,600);
   change(d,"booking",{person,category:"Annual leave",rows:[{day:0,creditShift:s.id,leave:240}]});
   mark(d,session,"full");
@@ -77,9 +77,9 @@ test("MHR-092 paid training absence and annual leave alongside work retain indep
   const second=add(d,"B",person,1,480,720),two=course(d,1,540,600);
   change(d,"booking",{person,category:"Maternity leave",rows:[{day:1,shift:second.id,start:480,end:720}]});
   const paid={person,session:two.id,attendanceMode:"absent",paid:60};
-  assert.throws(()=>change(d,"attendance",paid),/reason/);
-  change(d,"attendance",{...paid,reason:"Authorised absence payment"});
+  assert.throws(()=>change(d,"attendance",paid),/calculated from attendance/);
+  change(d,"attendance",{...paid,paid:null});
   change(d,"close",{start:0,weeks:4});
   const row=d.ledger.closed.report.find(p=>p.id===person).rows[0];
-  assert.deepEqual([row["Care worked"],row["Training attended"],row["Training paid"],row["Annual leave"],row["Maternity leave"]],[180,60,120,240,240]);
+  assert.deepEqual([row["Care worked"],row["Training attended"],row["Training paid"],row["Annual leave"],row["Maternity leave"]],[180,60,60,240,240]);
 });

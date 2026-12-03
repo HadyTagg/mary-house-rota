@@ -104,7 +104,7 @@ def workflows(page,v,second,other,reader,staff,navigate,request,decision):
         for pid,mode in [("MH003","absent"),("MH004","full")]:
             new(pid,0,"Custom",480,0)
             sid=decision("session",people=[pid],day=0,title="Control "+pid,mode="timed",start=540,end=600,context="on")["session"]
-            decision("attendance",person=pid,session=sid,attendanceMode=mode,paid=60,reason="Authorised training payment")
+            decision("attendance",person=pid,session=sid,attendanceMode=mode)
         issue()
         for pid in ["MH001","MH002"]:
             slot=cell(pid,0)
@@ -113,7 +113,7 @@ def workflows(page,v,second,other,reader,staff,navigate,request,decision):
         sign()
         for pid in ["MH001","MH002"]:
             pdf(pid,{1:24,4:16,5:8},1)
-        pdf("MH003",{4:16,5:1},1)
+        pdf("MH003",{4:16,5:0},1)
         pdf("MH004",{4:15,5:1},1)
     elif case=="weekend":
         s=new("MH001",3,"Custom",1380,60)

@@ -219,14 +219,14 @@ test("exact floor minutes, planner credit and payroll agree with independently c
     decide(d,"actual",{id:shift.id,category:"Care worked",minutes:shift.credit,noWork:false,reason:"Confirmed duty",
       extraPaid:15,extraReason:"Approved allowance"});
     decide(d,"session",{title:"Briefing",day,mode:"timed",start,end:start+3,context:"on",people:[person]});
-    decide(d,"attendance",{session:d.sessions[0].id,person,attendanceMode:"full",paid:15,reason:"Approved training payment"});
+    decide(d,"attendance",{session:d.sessions[0].id,person,attendanceMode:"full"});
     const round=m=>15*Math.floor((m+7)/15);
     const care=round(duration-3);
     const premium=weekday===4 ? round(duration-4) : weekday>=5 ? care : 0;
     const row=handoverRow(payReport(d,1,undefined,week)[0].total);
     assert.deepEqual(dayAssignments(d,day)[0].available,[[day*1440+start+3,day*1440+end]]);
     assert.deepEqual([row["Care hours"],row["Weekend hours"],row["Training hours"],row["Exceptional hours"],
-      row["Total hours"],row["Overtime hours"],row.Variance],[care,premium,15,15,care+30,care,care+15]);
+      row["Total hours"],row["Overtime hours"],row.Variance],[care,premium,0,15,care+15,Math.max(0,care-15),care]);
     const planner=plannerWeekHours(d,week).get(person);
     assert.deepEqual([planner.total,planner.training],[care+15,0]);
     decide(d,"close",{start:week,weeks:week+4});

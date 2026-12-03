@@ -37,7 +37,8 @@ test("MHR-124 membership changes only review the people whose booking changed",(
   decide(d,"target",{band:"Early",day:0,counts:{"Registered nurse":1}});
   const s=course(d,{start:540,end:600,people:workers.slice(0,2)});
   attend(d,s,rn,"absent");
-  attend(d,s,next,"full",{paid:75,reason:"Authorised credit"});
+  attend(d,s,next,"full");
+  d.ledger.attendance[s.id+"-"+next].paid=75; // Previously recorded allowance.
   const existing=structuredClone(d.ledger.attendance);
   course(d,{...s,people:workers});
   assert.deepEqual(d.ledger.attendance,existing);

@@ -30,7 +30,7 @@ test("MHR-118 separate untimed attendance fits only outside confirmed care and r
     const original=structuredClone(d.ledger.closed),row=original.report[0].total;
     assert.deepEqual([row["Care worked"],row["Training paid"]],[960,480]);
     decide(d,"unlock",{weeks:4,version:1,reason:"Fictional review"});
-    decide(d,"attendance",{person,session,attendanceMode:"absent",paid:540,reason:"Approved independent payment"});
+    decide(d,"attendance",{person,session,attendanceMode:"absent"});
     decide(d,"close",{start:0,weeks:4,resignVersion:1});
     assert.deepEqual(d.ledger.periods[0],original);
     assert.equal(d.ledger.closed.report[0].total["Training attended"],0);
@@ -54,11 +54,11 @@ test("MHR-118 separate courses share time left after care, sickness and timed tr
   const conflicts=trainingToReconcile(d,0,4);
   assert.equal(conflicts.length,2);
   assert.ok(conflicts.every(c=>c.reason.includes("315 minutes attended, 300 minutes available")));
-  decide(d,"attendance",{person,session:short,attendanceMode:"absent",paid:75,reason:"Authorised training payment"});
+  decide(d,"attendance",{person,session:short,attendanceMode:"absent"});
   assert.deepEqual(trainingToReconcile(d,0,4),[]);
   decide(d,"close",{start:0,weeks:4});
   const row=d.ledger.closed.report[0].total;
-  assert.deepEqual([row["Training attended"],row["Training paid"]],[300,375]);
+  assert.deepEqual([row["Training attended"],row["Training paid"]],[300,300]);
 });
 
 test("MHR-119 Custom premium follows the confirmed starting date and its effective Late settings",()=>{

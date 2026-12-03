@@ -156,9 +156,9 @@ test("Rounded on-duty training preserves shift total and exact cover; deleting r
   const row=()=>periodReport(d,0,4)[0].rows[0];
   assert.deepEqual([row()["Care worked"],row()["Training paid"],handoverRow(row())["Total hours"]],[360,60,420]);
   assert.deepEqual(dayAssignments(d,0)[0].available,[[450,547],[600,870]]);
-  assert.throws(()=>change(d,{...input,paid:90}),/reason/);
-  change(d,{...input,paid:90,reason:"Approved test credit"});
-  assert.equal(handoverRow(row())["Total hours"],450);
+  assert.throws(()=>change(d,{...input,paid:90}),/calculated from attendance/);
+  assert.throws(()=>change(d,{...input,paid:90,reason:"Approved test credit"}),/calculated from attendance/);
+  assert.equal(handoverRow(row())["Total hours"],420);
   change(d,{...input,attendEnd:553});
   assert.equal(row()["Training paid"],0);
   assert.deepEqual(dayAssignments(d,0)[0].available,[[450,547],[553,870]]);
@@ -639,7 +639,7 @@ test("Booking leave never creates a shift, including when an existing shift is k
   assert.deepEqual([r["Care worked"],r["Annual leave"],r.Overtime],[420,120,120]);
 });
 
-test("Planner uses pending bookings and then attended training, while payroll honours paid overrides", () => {
+test("Planner uses pending bookings and then attended training, and payroll uses the recorded attendance", () => {
   const d=nurseFixture(), person=allocate(d,0,"Early").person;
   change(d,{type:"session",title:"On shift",day:0,mode:"timed",start:540,end:720,people:[person]});
   change(d,{type:"session",title:"Separate learning",day:1,mode:"direct",credit:120,people:[person]});
@@ -653,10 +653,10 @@ test("Planner uses pending bookings and then attended training, while payroll ho
   change(d,{type:"attendance",session:separate.id,person,attendanceMode:"absent"});
   assertPlan(420,180);
   assert.throws(()=>change(d,{type:"close",start:0,weeks:4}),/attendance/);
-  change(d,{type:"attendance",session:onShift.id,person,attendanceMode:"partial",attendStart:555,attendEnd:615,paid:90,reason:"Approved credit"});
+  change(d,{type:"attendance",session:onShift.id,person,attendanceMode:"partial",attendStart:555,attendEnd:615});
   assertPlan(420,60);
   assert.equal(trainingToReconcile(d,0,4).length,0);
-  assert.deepEqual([pay()["Care hours"],pay()["Training hours"],pay()["Total hours"]],[360,90,450]);
+  assert.deepEqual([pay()["Care hours"],pay()["Training hours"],pay()["Total hours"]],[360,60,420]);
   change(d,{type:"close",start:0,weeks:4});
   assertPlan(420,60);
   assert.deepEqual(handoverRow(d.ledger.closed.report[0].rows[0]),pay());
@@ -694,10 +694,10 @@ test("Separate training follows partial, absent and full outcomes once per perso
   const outcome=(fields)=>change(d,{type:"attendance",session:id,person,...fields});
   check(180);
   for (let i=0;i<2;i++) {
-    outcome({attendanceMode:"partial",attendStart:555,attendEnd:623,paid:120,reason:"Agreed pay"});
+    outcome({attendanceMode:"partial",attendStart:555,attendEnd:623});
     check(75);
   }
-  outcome({attendanceMode:"absent",paid:60,reason:"Agreed pay"});
+  outcome({attendanceMode:"absent"});
   check(0);
   outcome({attendanceMode:"full"});check(180);
   change(d,{...session,id,end:780});assert.equal(plannerWeekHours(d,0).get(person).training,240);

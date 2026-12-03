@@ -110,12 +110,12 @@ test("direct-hours sessions ask for a start, retain it on reopen and reject simu
   check(d,60,0,60);
 });
 
-test("small intervals retain the shift's rounded total and independent existing paid absence",()=>{
+test("small intervals retain the shift's rounded total and an ordinary absence earns zero training pay",()=>{
   const d=demoRota(), shift=duty(d,0,[[450,880]]), s=course(d,0,600,605);
   attend(d,s,"sick");
   check(d,420,15,shift.credit);
-  attend(d,s,"absent",{paid:30,reason:"Approved training payment"});
-  assert.equal(week(d)["Training hours"],30);
+  attend(d,s,"absent");
+  assert.equal(week(d)["Training hours"],0);
   assert.equal(week(d)["Sick leave"],0);
 });
 
@@ -128,4 +128,120 @@ test("weekly agreement limits and publication use the care left after training s
   assert.ok(issue(d).published);
   attend(d,s,"absent");
   assert.throws(()=>issue(d),/weekly limit/i);
+});
+
+test("late arrival followed by sickness divides a standalone session into unpaid, training and sick time",()=>{
+  const d=demoRota(), s=course(d,0,540,1020);
+  const mixed={attendStart:600,attendEnd:780,absenceReason:"Private detail"};
+  attend(d,s,"leftSick",mixed);
+  const record=d.ledger.attendance[s.id+"-"+person];
+  assert.deepEqual([record.unpaidIntervals,record.attendedInterval,record.sickInterval],[[[540,600]],[600,780],[780,1020]]);
+  assert.equal(record.absenceReason,mixed.absenceReason);
+  const row=week(d);
+  assert.deepEqual([row["Training hours"],row["Sick leave"],row["Total hours"]],[180,240,420]);
+  assert.equal(plannerWeekHours(d,0).get(person).total,420);
+  const published=issue(d);
+  assert.deepEqual(personDays(d,published)[0].map(e=>[e.kind,e.time]).sort(),[
+    ["Training","10:00–13:00"],["Unavailable","09:00–10:00"],["Unavailable","13:00–17:00"]]);
+  assert.doesNotMatch(JSON.stringify(published),/private detail|unpaid|sick/i);
+  attend(d,s,"missed",mixed);
+  assert.equal(week(d)["Sick leave"],0);
+  assert.equal(week(d)["Total hours"],180);
+  assert.equal(d.ledger.attendance[s.id+"-"+person].absenceReason,undefined);
+  assert.deepEqual(publishedWeek(d,0),published);
+});
+
+test("overlapping care, sick leave, ordinary lateness and returning to the floor reconcile independently",()=>{
+  const d=demoRota(), shift=duty(d,0,[[480,1080]]), s=course(d,0,540,1020);
+  const times={attendStart:600,attendEnd:780};
+  function totals(care,training,sick,total) {
+    const w=week(d);
+    assert.deepEqual([w["Care hours"],w["Training hours"],w["Sick leave"],w["Total hours"]],[care,training,sick,total]);
+    assert.equal(plannerWeekHours(d,0).get(person).total,total);
+  }
+  attend(d,s,"leftSick",times);
+  totals(120,180,240,540);
+  assert.deepEqual(dayAssignments(d,0)[0].available,[[480,540],[1020,1080]]);
+  const preview=projectTrainingAttendance(s,null,{attendanceMode:"leftSick",...times});
+  assert.deepEqual(trainingSickImpact(d,s,person,preview),{sick:240,care:240});
+  change(d,"booking",{person,category:"Sick leave",rows:[{day:0,shift:shift.id,start:900,end:1080}]});
+  totals(60,180,300,540);
+  change(d,"booking",{id:d.ledger.bookings[0].id,rows:[]});
+  attend(d,s,"missed",times);
+  totals(120,180,0,300);
+  attend(d,s,"partial",times);
+  totals(420,180,0,600);
+  attend(d,s,"sick");
+  totals(120,0,480,600);
+});
+
+test("direct sessions, midnight, sub-quarter durations and previously agreed pay",()=>{
+  const d=demoRota(),s=course(d,0,null,null,16);
+  const fields={scheduledStart:1424,attendStart:1424,attendEnd:1432};
+  for(const bad of [{scheduledStart:undefined},{attendStart:1423},{attendEnd:0},{attendEnd:1423},{paid:120}])
+    assert.throws(()=>attend(d,s,"leftSick",{...fields,...bad}));
+  attend(d,s,"leftSick",fields);
+  const w=week(d);
+  assert.deepEqual([w["Training hours"],w["Sick leave"],w["Total hours"]],[15,0,15]);
+  assert.deepEqual(d.ledger.attendance[s.id+"-"+person].sickInterval,[1432,1440]);
+  attend(d,s,"missed",{...fields,attendEnd:0,attendStart:1430});
+  assert.equal(week(d)["Total hours"],15);
+  const entry=d.ledger.attendance[s.id+"-"+person];
+  entry.paid=45; // Existing allowance from before attendance-based pay.
+  assert.equal(week(d)["Training hours"],45);
+  attend(d,s,"full");
+  assert.equal(week(d)["Training hours"],15);
+});
+
+test("old and new attendance, unpaid and sick intervals protect an adjacent signed duty",()=>{
+  const d=demoRota(); duty(d,27,[[1200,480]]);
+  const s=course(d,28,420,600);
+  attend(d,s,"partial",{attendStart:480,attendEnd:510});
+  change(d,"close",{start:0,weeks:4});
+  const frozen=structuredClone(d.ledger.closed);
+  for (const mode of ["missed","leftSick"]) {
+    const input={attendanceMode:mode,attendStart:480,attendEnd:510};
+    assert.equal(trainingLockedPeriods(d,s,person,input)[0].start,0);
+    assert.throws(()=>attend(d,s,mode,input),/locked/i);
+  }
+  assert.deepEqual(d.ledger.closed,frozen);
+});
+
+test("changing a booking keeps mixed attendance on the original date until the manager moves it",()=>{
+  const d=demoRota(), s=course(d,0,540,720);
+  const fields={attendStart:555,attendEnd:645};
+  attend(d,s,"leftSick",fields);
+  const first=issue(d);
+  change(d,"session",{id:s.id,title:s.title,people:[person],day:7,mode:"timed",start:540,end:720});
+  for(const [index,training,sick] of [[0,90,75],[1,0,0]]) {
+    const w=week(d,index);
+    assert.deepEqual([w["Training hours"],w["Sick leave"]],[training,sick]);
+  }
+  attend(d,s,"leftSick",{...fields,keepDate:false});
+  assert.equal(week(d)["Total hours"],0);
+  assert.equal(week(d,1)["Total hours"],165);
+  assert.deepEqual(publishedWeek(d,0),first);
+});
+
+test("a mixed outcome checks collisions in every segment and a rejected edit retains the last saved record",()=>{
+  const d=demoRota(), s=course(d,0,null,null,180);
+  attend(d,s,"absent");
+  const prior=structuredClone(d.ledger.attendance);
+  for(const start of [545,580,640]) {
+    const other=course(d,0,start,start+5);
+    assert.throws(()=>attend(d,s,"leftSick",{scheduledStart:540,attendStart:570,attendEnd:630}),/overlaps/);
+    assert.deepEqual(d.ledger.attendance,prior);
+    change(d,"deleteTraining",{id:other.id});
+  }
+});
+
+test("whole training sickness cannot take the last available time from a course tied to signed care",()=>{
+  const d=demoRota(); duty(d,27,[[1200,480]]);
+  change(d,"session",{day:28,title:"Direct hours",people:[person],mode:"direct",context:"separate",credit:960});
+  attend(d,d.sessions.at(-1),"full");
+  const s=course(d,28,600,660);
+  attend(d,s,"absent");
+  change(d,"close",{start:0,weeks:4});
+  assert.throws(()=>attend(d,s,"sick"),/locked/i);
+  assert.equal(d.ledger.attendance[s.id+"-"+person].sickInterval,undefined);
 });

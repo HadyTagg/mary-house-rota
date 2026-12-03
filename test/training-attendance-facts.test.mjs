@@ -43,15 +43,14 @@ test("history-only and current attendance at a moved course deduct the same orig
   }
 });
 
-test("a five-minute on-duty attendance deducts exact overlap while absence and a paid override preserve cover",()=>{
+test("a five-minute on-duty attendance deducts exact overlap while absence restores cover",()=>{
   const d=demoRota(), person=people[0];
   duty(d,person,450,880);
   decide(d,"session",{title:"Short drill",day:0,mode:"timed",start:600,end:605,people:[person]});
   const session=d.sessions.at(-1).id;
   for (const [input,expected,pay] of [
     [{attendanceMode:"full"},[[450,600],[605,880]],[420,0]],
-    [{attendanceMode:"absent"},[[450,880]],[435,0]],
-    [{attendanceMode:"absent",paid:30,reason:"Authorised payment"},[[450,880]],[435,30]]
+    [{attendanceMode:"absent"},[[450,880]],[435,0]]
   ]) {
     decide(d,"attendance",{session,person,...input});
     assert.deepEqual(core.dayAssignments(d,0)[0].available,expected);
@@ -66,7 +65,7 @@ test("preview and saved attendance keep exact duration distinct from payment for
   for (const [input,factual,paid] of [
     [{attendanceMode:"full"},22,15],
     [{attendanceMode:"partial",attendStart:604,attendEnd:609},5,0],
-    [{attendanceMode:"absent",paid:30,reason:"Authorised absence"},0,30]
+    [{attendanceMode:"absent"},0,0]
   ]) {
     const prior=d.ledger.attendance[session.id+"-"+person];
     const preview=core.projectTrainingAttendance(session,prior,input);
@@ -124,12 +123,11 @@ test("retained learning and a pending booking contribute on their respective dat
   decide(d,"session",course);
   const id=d.sessions.at(-1).id;
   for (const person of people)
-    decide(d,"attendance",{session:id,person,attendanceMode:"partial",attendStart:545,attendEnd:575,
-      paid:60,reason:"Authorised allowance"});
+    decide(d,"attendance",{session:id,person,attendanceMode:"partial",attendStart:545,attendEnd:575});
   decide(d,"session",{...course,id,day:7,people:[retained]});
   const original=core.plannerWeekHours(d,0), moved=core.plannerWeekHours(d,1);
   assert.deepEqual([original.get(retained).total,original.get(retained).training],[240,30]);
   assert.deepEqual([original.get(removed).total,original.get(removed).training],[30,30]);
   assert.deepEqual([moved.get(retained).training,moved.get(removed).training],[60,0]);
-  assert.deepEqual(totals(core.payReport(d,4),retained),[210,60]);
+  assert.deepEqual(totals(core.payReport(d,4),retained),[210,30]);
 });

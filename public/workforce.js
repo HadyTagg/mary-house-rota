@@ -100,8 +100,8 @@ export function addWorkingAssignment(total,duties, daily) {
   total.shifts++;
   total.days.add(dayOfMinute(duties[0][0]));
 }
-function agreementSicknessBlocks(data) {
-  if (!Object.values(data.ledger.attendance ?? {}).some(entry=>entry.sickInterval)) return [];
+function agreementAbsenceBlocks(data) {
+  if (!Object.values(data.ledger.attendance ?? {}).some(entry=>entry.sickInterval || entry.unpaidIntervals?.length)) return [];
   return learningActivities(data).filter(activity=>activity.status==="Unavailable");
 }
 // Keep each duty with its confirmed starting week for both allocation and publication.
@@ -126,11 +126,11 @@ export function agreementWorkloads(data, records, proposal) {
     weeks.set(key, total);
     assignments.set(shift.id, {duties, total});
   }
-  const sick=agreementSicknessBlocks(data);
+  const absences=agreementAbsenceBlocks(data);
   for (const shift of data.shifts) {
     if (shift.status !== "Confirmed") continue;
     if (proposal && (shift.person !== proposal.shift.person || shift.id === proposal.shift.id)) continue;
-    include(shift, trainingRelease(coverRanges(shift,records.get(shift.id)),sick,shift.person));
+    include(shift, trainingRelease(coverRanges(shift,records.get(shift.id)),absences,shift.person));
   }
   if (proposal) include(proposal.shift, proposal.duties);
   // An uninterrupted run can cross any number of payroll or calendar weeks.
@@ -235,7 +235,7 @@ export function agreementConflicts(d, shift, duties, workingWeek, record, includ
     const sameDuty=saved && saved.person===shift.person && saved.day===shift.day &&
       saved.status===shift.status && saved.kind===shift.kind && JSON.stringify(saved.parts)===JSON.stringify(shift.parts);
     if (sameDuty) record=d.ledger.actuals.find(a=>a.id===shift.id);
-    duties=trainingRelease(coverRanges(shift,record),agreementSicknessBlocks(d),shift.person);
+    duties=trainingRelease(coverRanges(shift,record),agreementAbsenceBlocks(d),shift.person);
   }
   if (!duties.length) return [];
   const day = dayOfMinute(duties[0][0]);

@@ -21,8 +21,8 @@ test("MHR-098 direct attendance stored before weekly leave is reconciled on its 
   assert.match(issue.reason, /Maternity leave/);
   assert.deepEqual(trainingToReconcile(data, 4, 8), []);
   assert.throws(() => decide("close", {start:0, weeks:4}), /Maternity leave/);
-  decide("attendance", {person, session, attendanceMode:"absent", paid:60, reason:"Authorised payment"});
+  decide("attendance", {person, session, attendanceMode:"absent"});
   decide("close", {start:0, weeks:4});
   const row = data.ledger.closed.report.find(p => p.id === person).rows[0];
-  assert.deepEqual([row["Training attended"],row["Training paid"],row["Maternity leave"]], [0,60,2100]);
+  assert.deepEqual([row["Training attended"],row["Training paid"],row["Maternity leave"]], [0,0,2100]);
 });

@@ -40,15 +40,12 @@ def workflows(page, v, signer, other, reader, staff, navigate, request, decision
         tab(v, "training")
         v.locator(f'[data-session="{sid}"]').click()
 
-    def attend(sid, pid, day, mode, date_choice=None, paid=False):
+    def attend(sid, pid, day, mode, date_choice=None):
         select_session(sid, day)
         v.locator(f'[data-attend="{sid},{pid}"]').click()
         if date_choice:
             v.locator("#attDate").select_option(date_choice)
         v.locator("#attMode").select_option(mode)
-        if paid:
-            v.locator("#override").fill("1")
-            v.locator("#paidReason").fill("Fictional authorised payment")
         commit(v)
 
     def allocate(pid, day, start, end, kind="Custom"):
@@ -165,10 +162,10 @@ def workflows(page, v, signer, other, reader, staff, navigate, request, decision
                     attend(sid,pid,2,"absent")
                     amount=35 if weekly else 4
                     checks.append((pid,{1:amount,4:0,5:0,7+i:amount}))
-        for day,pid,paid in [(8,"MH031",False),(2,"MH032",True)]:
+        for day,pid,on_leave in [(8,"MH031",False),(2,"MH032",True)]:
             sid=decision("session",day=day,title="Control "+pid,mode="direct",credit=60,people=[pid])["session"]
-            if paid:decision("booking",person=pid,category="Compassionate leave",rows=[dict(day=day,leave=240)])
-            attend(sid,pid,day,"absent" if paid else "full",paid=paid)
+            if on_leave:decision("booking",person=pid,category="Compassionate leave",rows=[dict(day=day,leave=240)])
+            attend(sid,pid,day,"absent" if on_leave else "full")
         publish(0)
         for pid,values in checks:
             slot=cell(pid,2)
@@ -178,9 +175,9 @@ def workflows(page, v, signer, other, reader, staff, navigate, request, decision
         payroll();act(v,"closePay");commit(v)
         for pid,values in checks:report(pid,"4/1",0,values)
         report("MH031","4/1",1,{1:1,5:1})
-        report("MH032","4/1",0,{1:5,5:1,7:4})
+        report("MH032","4/1",0,{1:4,5:0,7:4})
         audit_events(page,v,navigate,request,"attendance","MH020","completed","rowan.ellis")
-        print("PASS MHR-098 eight conflicts and reconciliations, free date, paid-absence control, signed PDFs, staff issues and audit CSV",flush=True)
+        print("PASS MHR-098 eight conflicts and reconciliations, free date, missed-training control, signed PDFs, staff issues and audit CSV",flush=True)
         return
 
     one,two="MH030","MH031"

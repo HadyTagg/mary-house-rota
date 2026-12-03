@@ -89,7 +89,7 @@ def run(page,v,second,other,reader,staff,navigate,request,decision):
     # enforce the same reservation as allocating the care shift would enforce.
     attend(b)
     v.locator("#attMode").select_option("full")
-    v.locator("#override").fill("")
+    if "--before" in sys.argv: v.locator("#override").fill("")
     act(v,"commitDecision")
     if "--before" in sys.argv:
         expect(v.locator("#drawer")).to_be_hidden()

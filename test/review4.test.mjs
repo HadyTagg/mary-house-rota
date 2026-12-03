@@ -44,10 +44,11 @@ test("MHR-030 actual overnight extensions require direct training times; separat
   }
 });
 
-test("MHR-031 absent direct training releases care independently of its approved payment",()=>{
+test("MHR-031 absent direct training releases care even with a historical payment",()=>{
   for (const paid of [0,60]) {
     const d=fixture(),id=session(d,0,{credit:60});
-    attend(d,id,"absent",{paid,reason:paid?"Approved payment":""});
+    attend(d,id,"absent");
+    if (paid) d.ledger.attendance[id+"-"+pid].paid=paid; // Previously issued allowance.
     shift(d,0,"Early",[[450,870]]);
     assert.deepEqual(dayAssignments(d,0)[0].available,[[450,870]]);
     assert.deepEqual(figures(d),[420,paid,420+paid,0]);
@@ -99,16 +100,16 @@ test("MHR-034 an edit receipt binds the assignment, revision, actor and payload"
 
 test("MHR-035 issued training titles freeze and spelling corrections follow the attended occurrence",()=>{
   const d=fixture(),opts={mode:"timed",start:540,end:600,context:"separate"};
-  const id=session(d,0,opts);attend(d,id,"full",{paid:90,reason:"Fictional allowance"});
+  const id=session(d,0,opts);attend(d,id,"full");
   const issue=()=>decide(d,"publish",{week:0,reason:"Fictional issue"});
   issue();const first=structuredClone(d.ledger.publications[0]);
   session(d,0,{...opts,id,title:"Corrected workshop"});issue();
   assert.equal(publishedWeek(d,0).groups[0].staff[0].days[0][0].title,"Corrected workshop");
   session(d,2,{...opts,id,title:"Moved workshop"});
-  attend(d,id,"full",{keepDate:true,paid:90,reason:"Fictional allowance"});
+  attend(d,id,"full",{keepDate:true});
   const a=learningActivities(d)[0],record=d.ledger.attendance[id+"-"+pid];
   assert.deepEqual([a.title,a.day,a.context,a.start,a.end],["Corrected workshop",0,"separate",540,600]);
-  assert.deepEqual([record.event.title,record.day,record.paid,record.history.length],["Corrected workshop",0,90,1]);
+  assert.deepEqual([record.event.title,record.day,record.paid,record.history.length],["Corrected workshop",0,60,1]);
   issue();assert.deepEqual(d.ledger.publications[0],first);assert.equal(first.sessions[0].title,"Example workshop");
 });
 

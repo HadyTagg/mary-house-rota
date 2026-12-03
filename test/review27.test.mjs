@@ -38,10 +38,10 @@ function agree(d,from,to) {
 const publish=(d,week)=>decide(d,"publish",{week,reason:"Fictional handover"});
 const sign=(d,start=0)=>decide(d,"close",{start,weeks:start+4});
 
-test("MHR-141 the reviewed course uses the chosen date, factual attendance and independent payment",()=>{
-  for (const [mode,paid,expected] of [["absent",null,0],["absent",15,0],["partial",null,30]]) {
+test("MHR-141 the reviewed course uses the chosen date, factual attendance and calculated payment",()=>{
+  for (const [mode,expected] of [["absent",0],["partial",30]]) {
     const d=demoRota(),sid=course(d,2,[a]);
-    const fields={attendanceMode:mode,paid,reason:paid==null ? "" : "Approved attendance allowance",
+    const fields={attendanceMode:mode,
       ...(mode==="partial" ? {attendStart:552,attendEnd:582} : {})};
     attendance(d,sid,a,fields);
     course(d,9,[a],{id:sid});
@@ -49,9 +49,9 @@ test("MHR-141 the reviewed course uses the chosen date, factual attendance and i
     const entry=d.ledger.attendance[sid+"-"+a];
     assert.equal(entry.day,9);
     assert.equal(entry.attended,expected);
-    assert.equal(entry.paid,paid ?? expected);
+    assert.equal(entry.paid,expected);
     sign(d);
-    assert.deepEqual(d.ledger.closed.report[0].rows.slice(0,2).map(r=>r["Training paid"]),[0,paid ?? expected]);
+    assert.deepEqual(d.ledger.closed.report[0].rows.slice(0,2).map(r=>r["Training paid"]),[0,expected]);
   }
 });
 

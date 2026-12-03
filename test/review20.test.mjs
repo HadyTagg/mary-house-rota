@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {applyDecision,trainingToReconcile} from "../public/core.js";
 import {demoRota} from "../seed.mjs";
 
-test("MHR-108 direct sessions share exact free minutes and paid overrides do not consume them",()=>{
+test("MHR-108 direct sessions share exact free minutes and missed courses release them",()=>{
   const d=demoRota(),person="MH001";
   const decide=(type,input)=>applyDecision(d,{type,...input,rev:d.ledger.rev},"fixture.manager","2026-11-21T12:00:00Z");
   function attend(title,credit) {
@@ -22,10 +22,10 @@ test("MHR-108 direct sessions share exact free minutes and paid overrides do not
   const conflicts=trainingToReconcile(d,0,4);
   assert.equal(conflicts.length,2);
   assert.ok(conflicts.every(r=>r.reason.includes("65 minutes attended, 60 minutes available")));
-  decide("attendance",{person,session:extra,attendanceMode:"absent",paid:15,reason:"Authorised payment"});
+  decide("attendance",{person,session:extra,attendanceMode:"absent"});
   assert.deepEqual(trainingToReconcile(d,0,4),[]);
   decide("close",{start:0,weeks:4});
   const row=d.ledger.closed.report.find(p=>p.id===person).rows[0];
   assert.equal(row["Training attended"],60);
-  assert.equal(row["Training paid"],75);
+  assert.equal(row["Training paid"],60);
 });

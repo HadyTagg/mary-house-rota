@@ -65,11 +65,11 @@ test("MHR-159 original timed courses reserve attendance consistently with alloca
     const record=(mode,fields={})=>decide(data,"attendance",{session:id,person:learner,attendanceMode:mode,...fields});
     const pay=()=>periodReport(data,0,4).find(row=>row.id===learner).total;
     if (context!=="auto") assert.throws(()=>validate(data,shift),/group training/);
-    record("absent",{paid:30,reason:"Authorised absence payment"});
+    record("absent");
     validate(data,shift);
     data.shifts.push(shift);
     assert.equal(pay()["Care worked"],420);
-    assert.equal(pay()["Training paid"],30);
+    assert.equal(pay()["Training paid"],0);
     if (context==="auto") {
       record("full");
       decide(data,"close",{start:0,weeks:4});
@@ -79,7 +79,7 @@ test("MHR-159 original timed courses reserve attendance consistently with alloca
     }
 
     assert.throws(()=>record("full"),/overlaps/);
-    assert.equal(pay()["Training paid"],30);
+    assert.equal(pay()["Training paid"],0);
     // Retain a factual record accepted by earlier releases and test the sign-off guard.
     data.ledger.attendance[id+"-"+learner]={event:{...course},day:2,attended:60,paid:60,fullAttendance:true};
     assert.throws(()=>decide(data,"close",{start:0,weeks:4}),/overlapping attendance/);

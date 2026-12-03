@@ -18,7 +18,7 @@ function workshop(data,day,start,end) {
   return data.sessions.at(-1);
 }
 
-test("a protected overnight duty permits a reasoned payment for an absent attendee in an open period",()=>{
+test("a protected overnight duty permits recording a training absence in an open period",()=>{
   const data=demoRota();
   shift(data,27,[[1230,480]],"Night");
   const session=workshop(data,28,360,420);
@@ -31,10 +31,10 @@ test("a protected overnight duty permits a reasoned payment for an absent attend
   const full={...absent,attendanceMode:"full"};
   assert.equal(trainingLockedPeriods(data,session,person,full)[0].start,0);
   assert.throws(()=>change(data,"attendance",full),/locked/);
-  assert.throws(()=>change(data,"attendance",{...absent,paid:30}),/reason/i);
-  change(data,"attendance",{...absent,paid:30,reason:"Approved payment"});
+  assert.throws(()=>change(data,"attendance",{...absent,paid:30}),/calculated from attendance/i);
+  change(data,"attendance",{...absent,absenceReason:"Personal"});
   const entry=data.ledger.attendance[session.id+"-"+person];
-  assert.deepEqual([entry.attended,entry.paid],[0,30]);
+  assert.deepEqual([entry.attended,entry.paid],[0,0]);
   assert.deepEqual(data.ledger.closed,signed);
   change(data,"close",{start:4,weeks:8});
   assert.equal(canRecordAttendance(data,session,person),false);

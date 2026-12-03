@@ -169,11 +169,11 @@ def journey(database, case, before):
             if mode == "partial":
                 v.locator("#attStart").fill("10:01")
                 v.locator("#attEnd").fill("10:04")
-            if override:
+            if before and override:
                 v.locator("#override").fill("0.5")
                 v.locator("#paidReason").fill("Fictional authorised training payment")
             factual = {"full":5, "absent":0, "partial":3}[mode]
-            paid = 0.5 if override else 0
+            paid = 0.5 if before and override else 0
             summary = f"{factual} minutes attended · {paid} paid hours"
             if before:
                 expect(v.locator("#attended")).to_have_value("0")
@@ -221,7 +221,7 @@ def journey(database, case, before):
         results.append((direct_person,0,0))
         for person, care, paid in results:
             pdf(person, care, paid, "4/1")
-        print("Verified full, absent, absent with paid override, and partial training", flush=True)
+        print("Verified full, absent and partial training", flush=True)
     return run
 
 
