@@ -5,7 +5,7 @@ import {
   ranges, departureRanges, absenceDuties,
   overlaps, clipIntervals, learningActivities, checkRestoredWork, checkWeeklyTimeOff, confirmedDuties, coverRanges, timingUnresolved,
   clock, dateLabel, dutyTime,
-  hours, quarter, intervalMinutes, clockMinutes,
+  hours, quarter, intervalMinutes, clockMinutes, absenceReasonFields,
   weekendCredit, checkReservedCapacity,
   leaveTypes, roleOn, validDay, validWeek, requireOpenDates, requireOpenPeriod, requireOpenEffective, attendanceLock,
 } from "./core.js";
@@ -691,11 +691,14 @@ function setBooking(d, input, actor, stamp) {
       original,
     });
   }
+  const priorOutcome = !old && category === "Sick leave" && rows.length ?
+    l.actuals.find(a => a.id === rows[0].shift && (a.absence?.category ?? a.category) === category) : null;
   const nextBookings = rows.length
     ? others.concat({
         id,
         person,
         category,
+        ...absenceReasonFields(input,old ?? priorOutcome),
         ...(weekly ? {week:input.week, weekMinutes:input.weekMinutes, keepShifts:input.keepShifts === true} : {}),
         rows,
         actor,

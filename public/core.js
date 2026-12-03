@@ -1601,10 +1601,12 @@ function withdrawShift(data,shift,reason,actor,stamp) {
     plan: structuredClone(shift),
     booking: booking ? structuredClone(booking) : undefined,
     actual: effective,
+    ...(l.shiftNotes?.[shift.id] ? {shiftNote:l.shiftNotes[shift.id]} : {}),
     actor,
     stamp,
     reason,
   };
+  if (l.shiftNotes) delete l.shiftNotes[shift.id];
   l.actuals = l.actuals.filter((a) => a.id !== shift.id);
   data.shifts = data.shifts.filter((a) => a.id !== shift.id);
 }
@@ -1736,6 +1738,15 @@ export function applyDecision(data, input, actor, stamp) {
       next.shifts.push(shift);
     }
     Object.assign(l,next.ledger);data.shifts=next.shifts;l.rev++;return;
+  }
+  if (input.type === "shiftNote") {
+    const shift = data.shifts.find(s => s.id === input.id);
+    if (!shift) throw Error("This shift is no longer on the rota.");
+    requireOpenPeriod(shiftLockedPeriod(data,shift));
+    setShiftNote(l,shift.id,input.shiftNote);
+    shift.rev++;
+    l.rev++;
+    return;
   }
   if (input.type === "withdrawAgreementOverride") {
     const {approval,shift,removal} = overrideWithdrawalImpact(data,input.id);
@@ -1977,6 +1988,7 @@ export function applyDecision(data, input, actor, stamp) {
       history: previous?.history || [],
       attended:quarter(attended),
       paid:paidMinutes,
+      ...(!fullAttendance && !attendedInterval && attended === 0 ? absenceReasonFields(input,previous) : {}),
       reason,
       actor,
       stamp,
@@ -2008,6 +2020,7 @@ export function applyDecision(data, input, actor, stamp) {
       day: shift.day,
       minutes: pay.worked,
       beforeDeparture:original,
+      ...absenceReasonFields(input,old),
       ...(pay.intervals ? {intervals:pay.intervals,reconciledLeave:true,actualDay:original?.actualDay} : {}),
       ...(old?.extraPaid != null ? {extraPaid:old.extraPaid,extraReason:old.extraReason} : {}),
       roundedWorkInterval: pay.intervals?.length>0 && !pay.worked,
@@ -2039,6 +2052,9 @@ export function applyDecision(data, input, actor, stamp) {
     const day=previous?.day ?? source.day;
     requireOpenPeriod(attendanceLock(data,day,source,{current:previous}));
     const next=projectActualAttendance(data,source,previous,input);
+    delete next.absenceReason;
+    if (next.wholeShiftAbsent || (input.category === "Care worked" && next.minutes === 0 && !next.intervals?.length))
+      Object.assign(next,absenceReasonFields(input,previous));
     requireOpenPeriod(attendanceLock(data,day,source,{current:previous,proposed:next}));
     if (!integer(input.extraPaid ?? 0,1440) || (input.extraPaid && !String(input.extraReason || "").trim()))
       throw Error("Give a separate reason for exceptional paid credit.");
@@ -2160,12 +2176,12 @@ export function applyDecision(data, input, actor, stamp) {
         ),
       ),
       warnings,
-      absences: structuredClone(
+      absences: publicationRecords(
         l.actuals.filter(
           (a) => shiftIds.has(a.id) || weekOfDay(a.day)===input.week,
         ),
       ),
-      bookings: structuredClone(
+      bookings: publicationRecords(
         (l.bookings || []).filter((b) =>
           b.rows.some((r) => weekOfDay(r.day) === input.week),
         ),
@@ -2173,6 +2189,7 @@ export function applyDecision(data, input, actor, stamp) {
       roleLabels: structuredClone(roleList(data)),
       ...(l.plannerRoleOrder ? {plannerRoleOrder: [...l.plannerRoleOrder]} : {}),
       staff: weeklyDirectory(data,input.week,activities),
+      shiftNotes: Object.fromEntries(shifts.filter(s=>l.shiftNotes?.[s.id]).map(s=>[s.id,l.shiftNotes[s.id]])),
       shiftRoles: Object.fromEntries(shifts.map(s=>[s.id,assignedRole(data,s)])),
       minima: structuredClone(data.minima),
       targets: structuredClone(l.targets),
@@ -2390,7 +2407,27 @@ function planTimingChanged(a,prior) {
   return prior && (prior.kind!==a.kind || prior.credit!==a.credit ||
     JSON.stringify(prior.parts)!==JSON.stringify(a.parts));
 }
+function optionalPlannerText(value, label) {
+  if (typeof value !== "string" || value.length > 1000)
+    throw Error(label + " must be text of up to 1,000 characters.");
+  return value.trim();
+}
+export function absenceReasonFields(input, previous) {
+  const value = input.absenceReason === undefined ? previous?.absenceReason :
+    optionalPlannerText(input.absenceReason, "Absence reason");
+  return value ? {absenceReason:value} : {};
+}
+function setShiftNote(ledger, id, value) {
+  const note = optionalPlannerText(value, "Shift note");
+  if (note) (ledger.shiftNotes ??= {})[id] = note;
+  else if (ledger.shiftNotes) delete ledger.shiftNotes[id];
+}
+// Retained attendance can contain earlier records nested under a booking or departure.
+function publicationRecords(records) {
+  return JSON.parse(JSON.stringify(records, (key, value) => key === "absenceReason" ? undefined : value));
+}
 export function saveMetadata(d, a, prior, input, actor) {
+  if (input.shiftNote !== undefined) setShiftNote(d.ledger, a.id, input.shiftNote);
   if (prior && d.ledger.agreementOverrides && (prior.person !== a.person || prior.day !== a.day || planTimingChanged(a, prior))) {
     d.ledger.agreementOverrides = d.ledger.agreementOverrides.map(o =>
       o.shift === a.id && o.status === "Approved" ? {...o,status:"Superseded"} : o);
@@ -2578,6 +2615,7 @@ function operationSignature(x) {
     ...(x.secondDayOffset != null ? [{secondDayOffset:x.secondDayOffset}] : []),
     ...(x.id ? [x.id,x.rev,!!x.pickup] : []),
     ...(x.agreementOverride ? ["agreementOverride",x.agreementOverride.rev,x.agreementOverride.reason] : []),
+    ...(x.shiftNote !== undefined ? [{shiftNote:x.shiftNote}] : []),
   ]);
 }
 export function existingOperation(ledger, input, actor) {

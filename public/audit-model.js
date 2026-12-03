@@ -342,7 +342,7 @@ export function auditSnapshot(d) {
       first,last,spans:type==="shift" ? shiftAuditSpan(first,value.parts) :
         type==="leave" ? mergeAuditSpans(bookingDays(value.rows,partsFor)) :
         mergeAuditSpans([[first,last ?? first],...civilSpan(value.absence?.span),...(absenceDuties(null,value) || []).flatMap(civilSpan),...(value.intervals||[]).flatMap(civilSpan)]),
-      value:pickAudit(value),privateNotes:value.notes,privateReason:value.reason,privateExtraReason:type==="outcome" ? value.extraReason || undefined : undefined});
+      value:pickAudit(value),privateNotes:value.notes, shiftNote:type==="shift" ? l.shiftNotes?.[id] : undefined, absenceReason:value.absenceReason,privateReason:value.reason,privateExtraReason:type==="outcome" ? value.extraReason || undefined : undefined});
   };
   for(const s of d.shifts)add("shift",s.id,s,s.person,s.day);
   for(const p of d.people)add("profile",p.id,{...p,...l.profiles?.[p.id],contract:l.contracts[p.id],archived:!!l.archivedStaff?.[p.id]},p.id);
@@ -388,6 +388,8 @@ export function auditChanges(before,after,action,operation,unlockReason) {
       if(JSON.stringify(old)!==JSON.stringify(next))changes[field]={before:old,after:next};
     }
     if(a?.privateNotes!==b?.privateNotes)changes.notes={changed:true};
+    if(a?.shiftNote!==b?.shiftNote)changes.shiftNote={changed:true};
+    if(a?.absenceReason!==b?.absenceReason)changes.absenceReason={changed:true};
     if(a?.privateReason!==b?.privateReason)changes.reason=r.type==="payroll unlock"?{after:unlockReason}:{changed:true};
     if(a?.privateExtraReason!==b?.privateExtraReason)changes.extraReason={changed:true};
     if(!Object.keys(changes).length)continue;

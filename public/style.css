@@ -708,7 +708,8 @@ summary {
 }
 .field select,
 .field input,
-.field textarea {
+.field textarea,
+.planner-note-input {
   width: 100%;
   font-size: var(--text-body);
   font-weight: var(--weight-regular);
@@ -1550,6 +1551,8 @@ body:has(> #connectionVeil) > :not(#connectionVeil) {
   outline-offset: -1px;
 }
 .card-breakdown { padding: 0 0 5px; font-size: var(--text-caption); line-height: var(--leading-body); }
+.planner-note { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
+.planner-note-input { display: block; font-family: inherit; resize: vertical; }
 .card-breakdown > span { display: block; margin-top: 4px; }
 .published-card { padding: 0; }
 .published-card > summary {

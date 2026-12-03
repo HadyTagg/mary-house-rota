@@ -309,8 +309,8 @@ export async function database(initialRota = demoRota, beforeClose) {
           if (["actual","departure","withdraw","copyWeek"].includes(input.type)) error.shiftAuditScope=rejectedShiftScope(d,"decision",input);
           throw error;
         }
-        if (input.type==="actual") {
-          const shift=d.shifts.find(s=>s.id===input.id && s.status==="Confirmed");
+        if (input.type==="actual" || input.type==="shiftNote") {
+          const shift=d.shifts.find(s=>s.id===input.id && (input.type==="shiftNote" || s.status==="Confirmed"));
           if (shift) await c.query("UPDATE mh_shift SET rev=$2 WHERE id=$1",[shift.id,shift.rev]);
         }
         if(input.type==="copyWeek")for(const s of d.shifts.slice(priorShiftCount)){

@@ -44,6 +44,7 @@ export function publishedWeek(data, week, legacyDirectory=originalDirectory, vie
     const addDuty=(day,entry)=>{
       const cell=person.days[day-week*7];
       if (!cell) return;
+      if (p.shiftNotes?.[shift.id]) entry.shiftNote=p.shiftNotes[shift.id];
       cell.push(entry);
       dutyRoles.set(entry,p.shiftRoles?.[shift.id] ?? person.role);
     };
@@ -150,7 +151,7 @@ export function publishedWeek(data, week, legacyDirectory=originalDirectory, vie
     person.days = person.days.map(cell => {
       const available = cell.filter(entry => entry.kind !== "Unavailable");
       if (available.length) return p.intervalsVersion>=18 ? cell : available;
-      const duties=cell.filter(entry=>entry.time);
+      const duties=cell.filter(entry=>entry.time || entry.shiftNote);
       return p.intervalsVersion>=10 && duties.length ? duties : [{kind:"Unavailable", time:""}];
     });
   }

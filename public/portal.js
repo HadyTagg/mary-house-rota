@@ -90,14 +90,16 @@ function login(reset = false) {
   };
 }
 function publishedCard(entry) {
-  const {kind,title,status,time,headline,note}=entry;
+  const {kind,title,status,time,headline,note,shiftNote}=entry;
   const heading=kind==="Training" && title ? "Training · "+title+(status ? " · "+status : "") : kind;
   const face='<span class="shiftline">'+safe(heading)+'</span><span class="time">'+safe(headline ?? time)+'</span>';
   const classes="chip "+(shiftStyle[kind] || "custom");
-  if (headline==null || (!note && headline===time)) return '<div class="'+classes+'">'+face+'</div>';
+  const breakdown=headline!=null && (note || headline!==time);
+  if (!shiftNote && !breakdown) return '<div class="'+classes+'">'+face+'</div>';
   return '<details class="'+classes+' published-card"><summary>'+face+
-    (note ? '<span class="card-note">'+safe(note)+'</span>' : "")+'</summary>'+
-    '<div class="card-breakdown">'+time.split(" · ").map(line=>'<span>'+safe(line)+'</span>').join("")+'</div></details>';
+    (note || shiftNote ? '<span class="card-note">'+safe([note,shiftNote && "Shift note"].filter(Boolean).join(" · "))+'</span>' : "")+'</summary>'+
+    '<div class="card-breakdown">'+(breakdown ? time.split(" · ").map(line=>'<span>'+safe(line)+'</span>').join("") : "")+
+    (shiftNote ? '<span class="planner-note"><strong>Shift note</strong> '+safe(shiftNote)+'</span>' : "")+'</div></details>';
 }
 function grid() {
   if (!listing?.published)

@@ -406,11 +406,12 @@ function shiftChip(a, gaps, outcome, credits) {
   const title=away ? category : a.kind;
   const headline=briefDutyTime(adjusted && work.length ? work : plan,a.day);
   const flags=[exclusion,unresolved && "Times need review",warnings.length && "Cover gap"].filter(Boolean);
+  const shiftNote=data.ledger.shiftNotes?.[a.id];
   const summary=absent.length && !unresolved ? (away ? a.kind : category==="Sick leave" ? "Sick" : category)+" · "+elapsedLabel(intervalMinutes(absent))+" · "+cardDates(absent) :
     blocked.length && !exclusion ? "Training · "+cardDates(blocked) :
     credits.length ? "Leave credit · "+short(credits[0].row.day) :
-    adjusted ? (work.length ? "Recorded hours" : "No work recorded") : "Shift details";
-  const info=detail+credits.map(c=>'<span>'+esc(c.label)+'</span>').join("")+
+    adjusted ? (work.length ? "Recorded hours" : "No work recorded") : shiftNote ? "Shift note" : "Shift details";
+  const info=noteDisplay(shiftNote)+detail+credits.map(c=>'<span>'+esc(c.label)+'</span>').join("")+
     (away && bookingFor(data,a.id)?.week!=null ? '<span>Whole week</span>' : "")+
     (!exclusion && blocked.length ? '<span>Training affects cover '+cardTime(blocked,a.day)+'</span><span>Available for cover '+(cardTime(available,a.day) || "none")+'</span>' : "")+
     warnings.map(w=>'<span class="flag">'+w+'</span>').join("");
@@ -424,7 +425,7 @@ function shiftChip(a, gaps, outcome, credits) {
   const selected=draft?.id===a.id ? " sel" : "";
   if (!info) return edit+' class="chip '+classes+selected+'">'+face+'</button>';
   return '<div class="chip shift-card '+classes+'">'+edit+' class="card-edit'+selected+'">'+face+'</button>'+
-    '<details class="card-details"><summary>'+esc(summary)+'</summary><div class="card-breakdown">'+
+    '<details class="card-details"><summary>'+esc(summary + (shiftNote && summary !== "Shift note" ? " · Shift note" : ""))+'</summary><div class="card-breakdown">'+
     '<span>Planned '+cardTime(plan,a.day)+'</span>'+info+'</div></details></div>';
 }
 function sessChip(s) {
@@ -930,7 +931,8 @@ function editor(a,civilDay,candidates) {
   if (period) {
     panel("Shift details",short(a.day),lockBanner(period)+"<p><strong>"+esc(getPerson(a.person).name)+" · "+
       esc(a.kind)+"</strong><br>"+a.parts.map(r=>r.map(clock).join("–")).join(" / ")+"</p>"+
-      outcomeLines(a,workedEntries(data).get(a.id)) + agreementOverrideHistory(a.id,true));
+      outcomeLines(a,workedEntries(data).get(a.id)) + noteDisplay(data.ledger.shiftNotes?.[a.id]) +
+      noteDisplay(bookingFor(data,a.id)?.absenceReason ?? data.ledger.actuals.find(r=>r.id===a.id)?.absenceReason,"Absence reason · managers only") + agreementOverrideHistory(a.id,true));
     return;
   }
   if (tab !== "rota") {
@@ -944,6 +946,25 @@ function editor(a,civilDay,candidates) {
   document
     .querySelector('[data-edit="' + CSS.escape(a.id || "none") + '"]')
     ?.classList.add("sel");
+}
+function noteDisplay(value, label = "Shift note") {
+  return value ? '<span class="planner-note"><strong>'+esc(label)+'</strong> '+esc(value)+'</span>' : "";
+}
+function noteField(id,label,hint,value) {
+  return '<label class="field" for="'+id+'">'+label+'</label><textarea class="planner-note-input" id="'+id+
+    '" rows="2" maxlength="1000" aria-describedby="'+id+'Help">'+esc(value ?? "")+'</textarea>'+
+    '<p class="sub" id="'+id+'Help">'+hint+'</p>';
+}
+function shiftNoteField(value) {
+  return noteField("shiftNote","Shift note (optional)","Everyone with access to the staff planner can read this note once the week is published.",value);
+}
+function absenceReasonField(value) {
+  return noteField("absenceReason","Absence reason (optional)","Visible only in the manager workspace.",value);
+}
+function shiftNoteForm(id) {
+  const shift=data.shifts.find(s=>s.id===id);
+  decisionForm("Shift note",esc(getPerson(shift.person).name)+" · "+short(shift.day),shiftNoteField(data.ledger.shiftNotes?.[id]),
+    () => ({type:"shiftNote",id,shiftNote:$("#shiftNote").value}));
 }
 function field(label, id, value, type = "text", attr = "") {
   return (
@@ -1030,6 +1051,8 @@ function editorForm(focus = true) {
       '<div id="agreementException" hidden><label class="attendee"><input type="checkbox" id="overrideFirm">Override the listed firm restrictions for this shift</label>' +
       '<label class="field" id="exceptionReasonField" hidden>Manager reason<input id="exceptionReason" maxlength="500"></label></div>' +
       agreementOverrideHistory(a.id) +
+      (a.id ? noteDisplay(data.ledger.shiftNotes?.[a.id]) +
+        command(data.ledger.shiftNotes?.[a.id] ? "Edit shift note" : "Add shift note","shiftnote",a.id) : "") +
       (a.id && a.status === "Confirmed"
         ? '<section class="outcome"><strong>Planned ' +
           esc(roleText(assignedRole(data, a))) +
@@ -1067,6 +1090,7 @@ function editorForm(focus = true) {
       ) +
       times + (a.kind==="Split" ? splitDateChoice("secondDayOffset",a.secondDayOffset) : "") +
       '<p class="badge-line" id="creditHint" aria-live="polite"></p>' +
+      (a.id ? "" : shiftNoteField(a.shiftNote)) +
       '<div id="error" role="alert" class="err"></div>',
     (a.id ? command("Delete shift", "withdraw", a.id) : "") +
       button("Cancel", "close") +
@@ -1088,6 +1112,7 @@ function sync() {
       ),
     ),
   });
+  if ($("#shiftNote")) draft.shiftNote=$("#shiftNote").value;
   if (draft.kind==="Split" && $("#secondDayOffset")?.value) draft.secondDayOffset=Number($("#secondDayOffset").value);
   else delete draft.secondDayOffset;
   try {
@@ -1416,7 +1441,7 @@ function attendanceForm(session,person,record) {
   function draftAttendance() {
     const mode=$("#attMode").value;
     return {type:"attendance",session:session.id,person,keepDate:$("#attDate")?.value!=="new",
-      attendanceMode:mode,...(mode==="recorded" ? {attended:record.attended} : {}),
+      attendanceMode:mode,...(mode==="absent" ? {absenceReason:$("#absenceReason").value} : {}),...(mode==="recorded" ? {attended:record.attended} : {}),
       paid:$("#override").value==="" ? null : enteredMinutes("override"),reason:$("#paidReason").value,
       attendStart:mode==="partial" ? minutes($("#attStart").value) : null,
       attendEnd:mode==="partial" ? minutes($("#attEnd").value) : null};
@@ -1425,6 +1450,7 @@ function attendanceForm(session,person,record) {
   function update(latest) {
     if (latest?.ledger) lockData=latest;
     const mode=$("#attMode").value;
+    $("#trainingAbsenceReason").hidden=mode!=="absent";
     $("#attTimes").hidden=mode==="absent" || mode==="recorded" || (mode==="full" && event().start==null);
     const input=draftAttendance();
     const current=lockData.sessions.find(s=>s.id===session.id);
@@ -1449,6 +1475,7 @@ function attendanceForm(session,person,record) {
     select("Attendance","attMode",choices,initial)+'<div class="pair" id="attTimes">'+
     field("Attendance start","attStart","","time")+field("Attendance finish","attEnd","","time")+'</div>'+
     '<p class="sub" id="attHint" aria-live="polite"></p>'+
+    '<div id="trainingAbsenceReason">'+absenceReasonField(record?.absenceReason)+'</div>'+
     numHours("Paid hours override (optional)","override",record && saved.paidMinutes!==quarter(saved.minutes) ? hours(saved.paidMinutes) : "")+
     field("Override reason","paidReason",record?.reason||"")+
     '<p id="attendanceSummary" aria-live="polite"></p>',() => {
@@ -1767,7 +1794,7 @@ document.addEventListener("input", (ev) => {
     ev.target.id !== "kind"
   ) {
     sync();
-    impact();
+    if (ev.target.id !== "shiftNote") impact();
   }
 });
 document.addEventListener("change", (ev) => {
@@ -2627,7 +2654,8 @@ document.addEventListener("click", async (ev) => {
             hours(a.absence.minutes) +
             " h " +
             esc(a.absence.category) +
-            ". Confirming this single-category adjustment replaces the early departure.</p>"
+            ". Confirming this single-category adjustment replaces the early departure.</p>" +
+            noteDisplay(previous?.absenceReason,"Recorded absence reason · managers only")
           : "") +
         alphabeticalSelect(
           "Category",
@@ -2657,11 +2685,13 @@ document.addEventListener("click", async (ev) => {
             "</p>"
           : "") +
         (source ? '<p class="sub" id="actualDates"></p><p class="badge-line" id="actualPremium"></p>' : "") +
-        field("Reason", "adjustReason", ""),
+        '<div id="actualAbsenceReason">'+absenceReasonField(previous?.absenceReason)+'</div>'+
+        field("Reason for attendance change", "adjustReason", ""),
       () => {
         const draft=readDraft();
         const next=projectActualAttendance(data,source,previous,draft);
         return {...draft,type:"actual",id:a.id,minutes:next.minutes,extraPaid:enteredMinutes("extraPaid"),
+          ...($("#actualAbsenceReason").hidden ? {} : {absenceReason:$("#absenceReason").value}),
           extraReason:$("#extraReason").value,reason:$("#adjustReason").value};
       },
     );
@@ -2684,6 +2714,13 @@ document.addEventListener("click", async (ev) => {
         ...(split ? {parts:parts.length ? parts : null,secondDayOffset:parts.length===2 && offset ? Number(offset) : null}
           : {start:parts[0]?.[0] ?? null,end:parts[0]?.[1] ?? null})};
     }
+    function showAbsenceReason() {
+      $("#actualAbsenceReason").hidden = $("#category").value === "Care worked" &&
+        !(source ? $("#noWork").checked : $("#actualHours").valueAsNumber === 0);
+    }
+    for (const id of ["category","noWork","actualHours"]) $("#"+id)?.addEventListener("input",showAbsenceReason);
+    showAbsenceReason();
+
     let proposedAttendance;
     if (source) {
       const updateHours = () => {
@@ -2842,6 +2879,7 @@ function openDeparture(id) {
       worked: enteredMinutes("workedCredit"),
       leave: enteredMinutes("leaveCredit"),
       reason: $("#departureReason").value,
+      absenceReason: $("#absenceReason").value,
     };
   }
   decisionForm(
@@ -2860,6 +2898,7 @@ function openDeparture(id) {
         leaveTypes.map((c) => [c, c]),
         before?.category || "Sick leave",
       ) +
+      absenceReasonField(actual?.absenceReason) +
       field("Shift hours worked", "workedCredit", 0, "number", "readonly") +
       field("Leave hours", "leaveCredit", 0, "number", "readonly") +
       field(
@@ -3151,7 +3190,7 @@ function contractForm(id) {
 function agreementDetails(a) {
   const days = a.days.length === 7 ? "All days" : a.days.map(day => dayNames[day]).join(", ") || "No days";
   const rules = [
-    a.selectedDaysOnly ? "Applies on " + days : a.days.length === 7 ? "Any day" : "Working days · " + days,
+    a.selectedDaysOnly ? "Applies on " + days : a.days.length === 7 ? "Any day" : (a.firm === false ? "Preferred days · " : "Working days · ") + days,
     a.kinds.length !== Object.keys(templates).length && (a.kinds.join(", ") || "No shift types"),
     a.start != null && "From " + clock(a.start), a.end != null && "Finish by " + clock(a.end),
     a.limit != null && hours(a.limit) + " h per week maximum",
@@ -3213,7 +3252,7 @@ function agreementForm(id, key) {
   const allDays = dayNames.map((_, i) => i);
   const kinds = Object.keys(templates);
   const scope = a?.selectedDaysOnly ? "selected" : a && a.days.length !== 7 ? "working" : "all";
-  const scopeOptions = [["all","Any day"], ["working","Only works on these days"], ["selected","Apply this rule only on these days"]];
+  const scopeOptions = [["all","Any day"], ["working",'<span id="agreementWorkingLabel"></span>'], ["selected","Apply this rule only on these days"]];
   const hasShiftRule = a && (a.kinds.length !== kinds.length || a.start != null || a.end != null);
   const hasLimits = a && (a.limit != null || a.maxShifts != null || a.maxConsecutive != null);
   decisionForm(
@@ -3307,14 +3346,17 @@ function agreementForm(id, key) {
   }
   function describeScope() {
     const scope = chosenScope();
+    const firm = $("#firm").value === "firm";
+    $("#agreementWorkingLabel").textContent = firm ? "Limit shifts to the selected days" : "Prefer shifts on the selected days";
     $("#agreementDaySelection").hidden = scope === "all";
     $("#agreeScopeHelp").textContent = scope === "selected" ? "Other weekdays can have their own rules." :
-      "The planner flags shifts on other weekdays.";
+      firm ? "Shifts on other weekdays require a manager override." : "Shifts on other weekdays show a preference warning.";
     $("#weeklyLimitScope").textContent = scope === "selected" ?
       "Weekly limits count shifts starting on the selected weekdays within the agreement dates." :
       "Weekly limits count shifts across the whole Monday–Sunday week.";
   }
   $("#agreementDays").onchange = describeScope;
+  $("#firm").onchange = describeScope;
   describeScope();
 }
 function outcomeLines(a, record) {
@@ -3448,6 +3490,7 @@ function sicknessForm(a, b, initialMode = "left") {
         existing?.end != null ? clock(existing.end) : clock(last),
         "time",
       ) +
+      absenceReasonField(b ? b.absenceReason : legacy ? original.absenceReason : "") +
       '<div id="sickPreview" class="impact" aria-live="polite"></div>' +
       (b
         ? command(
@@ -3467,6 +3510,7 @@ function sicknessForm(a, b, initialMode = "left") {
       person: a.person,
       category: "Sick leave",
       rows: [record()],
+      absenceReason:$("#absenceReason").value,
     }),
   );
   const update = () => {
@@ -3564,7 +3608,8 @@ function leaveWindow() {
           esc(e.category) +
           '</small></div><div class="actions">' +
           (e.locked
-            ? "Signed off · "+periodLabel(e.locked.start ?? 0,e.locked.weeks)
+            ? "Signed off · "+periodLabel(e.locked.start ?? 0,e.locked.weeks) +
+              (e.booking ? command("View booking","booking",e.booking) : "")
             : e.booking
               ? command("Amend booking", "booking", e.booking) +
                 command("Cancel booking", "cancelbooking", e.booking)
@@ -3661,12 +3706,11 @@ function leaveForm(id, booking, shift) {
       field("Leave hours for the week","weekHours","","number",'min="0" max="168" step="0.25"') +
       '<p class="sub" id="contractHint"></p><div id="weekShiftOptions" hidden>'+
       '<p id="weekShiftSummary"></p><label class="attendee" id="keepShiftsField"><input type="checkbox" id="keepWeekShifts"> Keep existing shifts on the rota</label></div></div>' +
-      '<div id="leaveRows"></div>' +
+      '<div id="leaveRows"></div>' + absenceReasonField(booking?.absenceReason) +
       (booking ? command("Cancel booking","cancelbooking",booking.id) : ""),
-    () => weekly()
-      ? {type:"booking",id:booking?.id,person:id,category:category(),week:weekOfDay(readDay("leaveWeekStart")),
-         weekMinutes:enteredMinutes("weekHours"),keepShifts:category()==="Annual leave" && $("#keepWeekShifts").checked}
-      : {type:"booking",id:booking?.id,person:id,category:category(),rows:collect()},
+    () => ({type:"booking",id:booking?.id,person:id,category:category(),absenceReason:$("#absenceReason").value,
+      ...(weekly() ? {week:weekOfDay(readDay("leaveWeekStart")),weekMinutes:enteredMinutes("weekHours"),
+        keepShifts:category()==="Annual leave" && $("#keepWeekShifts").checked} : {rows:collect()})}),
   );
   const collect = () => {
     const rows = displayed.flatMap((r, i) => {
@@ -3883,7 +3927,7 @@ function leaveForm(id, booking, shift) {
 function openBooking(b) {
   const period = bookingLockedPeriod(data,b.person,b.rows);
   if (period) {
-    panel(esc(b.category),esc(getPerson(b.person).name),lockBanner(period));
+    panel(esc(b.category),esc(getPerson(b.person).name),lockBanner(period)+noteDisplay(b.absenceReason,"Absence reason · managers only"));
     return;
   }
   if (b.category === "Sick leave")
@@ -3936,6 +3980,7 @@ document.addEventListener("click", (ev) => {
     },
     profile: () => profileForm(k.profile),
     contract: () => contractForm(k.contract),
+    shiftnote: () => shiftNoteForm(k.shiftnote),
     withdrawapproval: () => openOverrideWithdrawal(k.withdrawapproval),
     agreements: () => agreementList(k.agreements),
     deleteagreement: () => confirmAgreementDeletion(k.deleteagreement),
