@@ -1258,12 +1258,11 @@ function quickShift(person, day = week * 7) {
           '" data-quick="' +
           kind +
           '" ' +
-          (reviewRestriction ? 'data-review-kind="' + esc(kind) + '" aria-label="Review ' + esc(kind.toLowerCase()) + ' restriction"' :
+          (reviewRestriction ? 'data-review-kind="' + esc(kind) + '"' :
             !a.person || conflict ? "disabled" : "") +
           "><strong>" +
           I(styleOf(kind)[1]) +
-          (reviewRestriction ? "Review " : "Add ") +
-          kind.toLowerCase() +
+          (reviewRestriction ? kind : "Add " + kind.toLowerCase()) +
           "</strong><span>" +
           clock(s) +
           "–" +
@@ -2954,7 +2953,6 @@ function staffRows() {
           esc(roleText(roleOn(data, p, week * 7))) +
           (isArchived(data,p.id) ? ' · Archived' : '') + '</div></div><div class="actions">' +
           command("Edit profile", "profile", p.id) +
-          command("Agreements", "staffagreements", p.id) +
           command(isArchived(data,p.id) ? "Restore" : "Archive", "archiveperson", p.id) +
           "</div></div>",
       )
@@ -3200,17 +3198,15 @@ function agreementForm(id, key) {
     ) +
       dateField("From date", "agreeFrom", a?.from ?? week * 7) +
       dateField("Through date", "agreeTo", a?.to ?? week*7+6) +
-      select("Weekday rule", "agreeScope", [
-        ["availability", "Only work on these days"],
-        ["selected", "Set rules for these days"]
-      ], a?.selectedDaysOnly ? "selected" : "availability") +
-      '<p class="sub" id="agreeScopeHelp"></p><fieldset><legend>Weekdays</legend>' +
+      '<fieldset><legend>Weekdays</legend><div class="actions">' +
       ticks(
         "ad",
         dayNames.map((n, i) => [i, n]),
         a?.days ?? dayNames.map((_, i) => i),
       ) +
-      "</fieldset>" +
+      '</div><label class="attendee"><input id="flagOtherWeekdays" type="checkbox" aria-describedby="agreeScopeHelp"' +
+      (a?.selectedDaysOnly ? "" : " checked") + '> Flag shifts on unticked weekdays</label>' +
+      '<p class="sub" id="agreeScopeHelp"></p></fieldset>' +
       "<fieldset><legend>Agreed shift types</legend>" +
       ticks(
         "ak",
@@ -3233,7 +3229,7 @@ function agreementForm(id, key) {
       ) +
       '</div>' + field("Maximum consecutive shifts", "agreeConsecutive", a?.maxConsecutive ?? "",
         "number", 'min="1" step="1"') +
-      '<p class="sub">Count each confirmed assignment once on its first working date. Two shifts starting on the same day count twice. A day with no shift starting breaks the run, even across weeks.</p></fieldset>' +
+      '<p class="sub">A run includes earlier shifts on any weekday, even across weeks. Two shifts starting on the same day count twice. A day with no shift starting breaks the run.</p></fieldset>' +
       field("Private agreement notes", "agreeNotes", a?.notes || "", "text", 'maxlength="1000"') +
       '<button type="button" class="btn" id="reviewAgreement">Check existing shifts</button>' +
       '<div id="agreementReview" role="status"></div>',
@@ -3244,7 +3240,7 @@ function agreementForm(id, key) {
       firm: $("#firm").value === "firm",
       from: readDay("agreeFrom"),
       to: readDay("agreeTo"),
-      selectedDaysOnly: $("#agreeScope").value === "selected",
+      selectedDaysOnly: !$("#flagOtherWeekdays").checked,
       maxConsecutive: optionalLimit("agreeConsecutive"),
       days: tickValues("ad").map(Number),
       kinds: tickValues("ak"),
@@ -3278,11 +3274,11 @@ function agreementForm(id, key) {
   };
   drawer.querySelector(".drawer-main").addEventListener("input", () => review.replaceChildren());
   function describeScope() {
-    $("#agreeScopeHelp").textContent = $("#agreeScope").value === "selected" ?
-      "Other weekdays can have their own agreement. Weekly limits count shifts starting on the selected dates. Consecutive limits include preceding shifts on any weekday." :
-      "Shifts on unchecked weekdays are outside this agreement. Weekly limits count the whole week.";
+    $("#agreeScopeHelp").textContent = $("#flagOtherWeekdays").checked ?
+      "Weekly limits count shifts across the whole week." :
+      "This agreement applies only on the ticked dates. Weekly limits count shifts starting on those dates.";
   }
-  $("#agreeScope").onchange = describeScope;
+  $("#flagOtherWeekdays").onchange = describeScope;
   describeScope();
 }
 function outcomeLines(a, record) {
@@ -3912,7 +3908,6 @@ document.addEventListener("click", (ev) => {
         () => ({type:"withdrawAgreementOverride",id:approval.id}));
       drawer.querySelector('[data-action="commitDecision"]').textContent = "Withdraw override";
     },
-    staffagreements: () => agreementList(k.staffagreements),
     agreements: () => agreementList(k.agreements),
     deleteagreement: () => confirmAgreementDeletion(k.deleteagreement),
     agreement: () => agreementForm(...k.agreement.split(",")),
