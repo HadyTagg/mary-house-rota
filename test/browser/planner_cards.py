@@ -15,7 +15,8 @@ def check_status_strip(card, expected):
         const end=note ? note.getBoundingClientRect().left : card.getBoundingClientRect().right;
         const items=Array.from(strip.children).filter(el=>el.matches('.card-status'));
         const visible=items.filter(el=>!el.hasAttribute('data-overflowed'));
-        const boxes=[...visible,...(more.hidden ? [] : [more])].map(el=>el.getBoundingClientRect());
+        const glyph=strip.querySelector('.card-kind-symbol:not([data-overflowed])');
+        const boxes=[...(glyph ? [glyph] : []),...visible,...(more.hidden ? [] : [more])].map(el=>el.getBoundingClientRect());
         const widths=items.map(el=>el.getBoundingClientRect().width);
         const gap=parseFloat(getComputedStyle(strip).columnGap);
         const available=strip.getBoundingClientRect().width-parseFloat(getComputedStyle(strip).paddingRight);
@@ -84,7 +85,7 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     shift_card = edit.locator("..")
     statuses=["Compassionate leave · 2h","Annual leave alongside work · 1h15m","Sick leave · 1h",
               "Unpaid absence · 15m","Training affects cover · 45m","Cover gap"]
-    expect(shift_card.locator('.shiftline [data-card-icon="clock"]')).to_be_visible()
+    expect(manager.locator('.shiftline [data-card-icon]')).to_have_count(0)
     assert check_status_strip(shift_card,statuses)>0
     # Resize the same card in place, including while the overflow button has focus.
     shift_card.locator("..").evaluate("c=>c.style.width='88px'")
@@ -97,6 +98,7 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     expect(shift_card.locator(".card-breakdown")).to_be_visible()
     shift_card.locator("summary").press("Enter")
     assert check_status_strip(shift_card,statuses)==0 and narrow>=3
+    expect(shift_card.locator('.card-indicators [data-card-icon="clock"]')).to_be_visible()
     shift_card.locator("..").evaluate("c=>c.style.removeProperty('width')")
     expect(manager.locator(".planner-card.leave-chip")).to_have_count(1)
     expect(manager.locator(".gaprow .planner-card").first).to_be_visible()

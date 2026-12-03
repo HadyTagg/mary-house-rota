@@ -228,6 +228,7 @@ export function coverRanges(shift, record) {
   return record?.intervals ?? ranges(shift);
 }
 function reservedLeaveRanges(shift,record) {
+  if (record?.pairedLeave) return absentRanges(shift,record.pairedLeave.sick);
   const category=record?.absence?.category ?? record?.category;
   if (!leaveTypes.includes(category) || category==="Annual leave") return [];
   return absentRanges(shift,record);
@@ -329,6 +330,7 @@ function priorAttendance(data,shift,record) {
 }
 // A return from absence belongs to the same duty as its pre-absence attendance.
 export function confirmedDuties(data,shift,record) {
+  if (record?.pairedLeave) return confirmedDuties(data,shift,record.pairedLeave.sick);
   const original=priorAttendance(data,shift,record);
   if (original?.intervals?.length && !original.absence && !timingUnresolved(shift,original)) return original.intervals;
   if ((record?.wholeShiftAbsent || record?.absence) && !coverRanges(shift,record).length) {
@@ -352,6 +354,7 @@ export function floorCoverExclusion(data,shift,record,person=data.people.find(p=
 export function actualGridDay(shift,record,placeRemainingWork=true) {
   if (record?.reconciledLeave && record.intervals?.length)
     return dayOfMinute(record.intervals[0][0]);
+  if (record?.pairedLeave) return dayOfMinute(absentRanges(shift,record)[0][0]);
   if (record?.reconciledLeave && record.absence?.span && !record.intervals?.length) return dayOfMinute(record.absence.span[0]);
   if (placeRemainingWork && record?.absence?.span) {
     const first=coverRanges(shift,record)[0];
@@ -402,6 +405,8 @@ export function gridAbsenceRanges(shift,record,dated=true,includeLeave=true,duty
 }
 // Recorded absence intervals are distinct from the payroll credit and the selected form span.
 export function absentRanges(shift,record) {
+  if (record?.pairedLeave) return Object.values(record.pairedLeave)
+    .flatMap(part=>absentRanges(shift,part)).sort((a,b)=>a[0]-b[0]);
   if (!leaveTypes.includes(record?.absence?.category ?? record?.category)) return [];
   const saved=absenceDuties(shift,record);
   if (saved) return saved;
@@ -437,6 +442,7 @@ export function workInCell(work,splitDays,day) {
   return splitDays && day!=null ? work.filter(([start])=>dayOfMinute(start)===day) : work;
 }
 export function occupiedRanges(shift,record) {
+  if (record?.pairedLeave) return addedWork(occupiedRanges(shift,record.pairedLeave.sick),absentRanges(shift,record.pairedLeave.annual));
   if ((record?.absence?.category ?? record?.category) === "Annual leave")
     return coverRanges(shift,record);
   return ranges(shift).concat(coverRanges(shift,record),absentRanges(shift,record));
@@ -557,7 +563,7 @@ export function alignLeaveAttendance(ledger,shifts) {
   for (const booking of ledger.bookings||[]) for (const row of booking.rows) {
     if (!row.original || !row.shift) continue;
     const shift=shifts.find(s=>s.id===row.shift), record=ledger.actuals.find(a=>a.id===row.key);
-    if (!shift || shiftLockedPeriod({ledger},shift) || record?.booking!==booking.id ||
+    if (!shift || record?.pairedLeave || shiftLockedPeriod({ledger},shift) || record?.booking!==booking.id ||
         !record.absence?.span || shiftLockedPeriod({ledger},shift,row.original)) continue;
     const source=row.original;
     if (booking.week!=null && source.intervals && !record.absence.duties) {
@@ -616,7 +622,7 @@ export function alignLeaveAttendance(ledger,shifts) {
     changed++;
   }
   for (const record of ledger.actuals) {
-    if (!record.beforeDeparture || record.booking || !record.absence?.span || record.absence.cutoff==null ||
+    if (record.pairedLeave || !record.beforeDeparture || record.booking || !record.absence?.span || record.absence.cutoff==null ||
         !record.intervals?.some(([,end])=>end>record.absence.cutoff)) continue;
     const shift=shifts.find(s=>s.id===record.id);
     if (!shift || shiftLockedPeriod({ledger},shift) || shiftLockedPeriod({ledger},shift,record.beforeDeparture)) continue;
@@ -846,7 +852,7 @@ function leaveOnAllocation(data,a,prior) {
   const intervals = ranges(a);
   const weekly = (data.ledger.bookings || []).filter(b => b.week === weekOfDay(a.day) && b.person === a.person)
     .map(b => ({id:b.id, day:b.week*7, category:b.category, minutes:b.weekMinutes}));
-  return weekly.concat(data.ledger.actuals.filter(record => {
+  return weekly.concat(data.ledger.actuals.flatMap(record=>record.pairedLeave ? Object.values(record.pairedLeave) : [record]).filter(record => {
     if (record.person !== a.person || record.id === a.id) return false;
     const category = record.absence?.category ?? record.category;
     if (!leaveTypes.includes(category)) return false;
@@ -1168,7 +1174,7 @@ export function workedEntries(data) {
       const worked = quarter(recorded.minutes);
       const outcome = {...recorded, minutes:worked, ...weekendCredit(data,shift,recorded)};
       if (recorded.minutes > 0 && !worked && (recorded.intervals || recorded.absence)) outcome.roundedWorkInterval = true;
-      if (recorded.absence && recorded.minutes+recorded.absence.minutes===shift.credit)
+      if (!recorded.pairedLeave && recorded.absence && recorded.minutes+recorded.absence.minutes===shift.credit)
         outcome.absence = {...recorded.absence, minutes:quarter(shift.credit)-worked};
       entries.set(shift.id,outcome);
       continue;
@@ -1356,8 +1362,10 @@ function hoursReport(data,weeks,entries,start,planner,detailPerson) {
       w["Weekend worked"]+=weekend;
       w["Exceptional paid credit"]+=exceptional;
       if (entry.absence) w[entry.absence.category]+=leave;
+      if (entry.pairedLeave) w["Annual leave"]+=entry.annualMinutes;
       if (details) details.push({id:entry.id,day:entry.day,category:entry.category,minutes,weekend,exceptional,
         absence:entry.absence && {category:entry.absence.category,minutes:leave},
+        ...(entry.pairedLeave ? {annualMinutes:entry.annualMinutes} : {}),
         assumed:entry.assumed,...(sickTransfer ? {trainingSickness:sickTransfer} : {}),
         ...(unpaid ? {trainingUnpaid:unpaid} : {}),trainingDeduction:quarter(entry.minutes)-minutes-sickTransfer-unpaid});
     }
@@ -1683,15 +1691,17 @@ function withdrawShift(data,shift,reason,actor,stamp) {
   const l = data.ledger;
   const effective = workedEntries(data).get(shift.id);
   const booking = bookingFor(data, shift.id);
+  const linkedBookings=l.bookings?.filter(b=>b.rows.some(r=>r.shift===shift.id)) ?? [];
   if (booking)
     l.bookings = l.bookings.flatMap((b) => {
-      if (b.id !== booking.id) return [b];
+      if (!b.rows.some(r=>r.shift===shift.id)) return [b];
       const rows = b.rows.filter((r) => r.shift !== shift.id);
       return rows.length ? [{ ...b, rows }] : [];
     });
   (l.withdrawn ??= {})[shift.id] = {
     plan: structuredClone(shift),
     booking: booking ? structuredClone(booking) : undefined,
+    ...(linkedBookings.length>1 ? {bookings:structuredClone(linkedBookings)} : {}),
     actual: effective,
     ...(l.shiftNotes?.[shift.id] ? {shiftNote:l.shiftNotes[shift.id]} : {}),
     actor,
@@ -1725,10 +1735,10 @@ export function withdrawalImpact(data,shift) {
     for (const key of Object.keys(original)) pay[key]=(pay[key] ?? 0)+original[key]-revised[key];
   }
   const gaps=deficits.map(g=>[g.day,gapShiftDay(g),g.band,g.role,g.check,g.roles,g.start,g.end,g.have,g.need]);
-  const booking=bookingFor(data,shift.id);
-  const linked=booking?.rows.find(row=>row.shift===shift.id);
+  const linked=(data.ledger.bookings ?? []).flatMap(b=>b.rows.filter(r=>r.shift===shift.id)
+    .map(r=>[b.id,b.category,r.day,r.start,r.end]));
   const review=JSON.stringify([shift.rev,assignedRole(data,shift),pay,gaps,
-    linked && [booking.id,booking.category,linked.day,linked.start,linked.end]]);
+    linked.length>1 ? linked : linked[0]]);
   return {deficits,pay,review};
 }
 // The form and commit project the same attendance before on-duty training deductions.

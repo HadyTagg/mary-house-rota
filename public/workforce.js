@@ -2,7 +2,7 @@ import {latestEffective, londonDay, dayOfMinute, lastDutyDay, dutyDates, weekOfD
 import {
   roles,
   templates,
-  ranges, departureRanges, absenceDuties,
+  ranges, departureRanges, absenceDuties, absentRanges, addedWork,
   overlaps, clipIntervals, learningActivities, trainingRelease, checkRestoredWork, checkWeeklyTimeOff, confirmedDuties, coverRanges, timingUnresolved,
   clock, dateLabel, dutyTime,
   hours, quarter, intervalMinutes, clockMinutes, absenceReasonFields,
@@ -326,7 +326,7 @@ export function spanFor(shift, start, end, duty) {
 function leaveBasis(shift,original) {
   if (original?.intervals?.length && !original.absence && !timingUnresolved(shift,original)) return original.intervals;
   if (original?.absence || original?.wholeShiftAbsent) {
-    const occupied=[...(original.intervals ?? []),...(absenceDuties(shift,original) ?? [])];
+    const occupied=[...(original.intervals ?? coverRanges(shift,original)),...absentRanges(shift,original)];
     if (occupied.length) return occupied.sort((a,b)=>a[0]-b[0]);
   }
   return ranges(shift);
@@ -443,19 +443,48 @@ export function datedLeaveRows(booking,records) {
   return booking.rows.map(row=>{
     if (!row.shift) return row;
     const record=records.get(row.key ?? row.shift);
-    const absence=record?.booking===booking.id ? record.absence : null;
+    const annual=record?.pairedLeave?.annual;
+    const absence=annual?.booking===booking.id ? {...annual.absence,minutes:record.annualMinutes} :
+      record?.booking===booking.id ? record.absence : null;
     const start=absence?.duties?.[0]?.[0] ?? row.span?.[0] ?? absence?.span?.[0];
     return {...row, day:start==null ? row.day : dayOfMinute(start),
       leave:absence?.minutes ?? row.leave};
   });
 }
-export function bookingFor(d, shiftId) {
+export function bookingFor(d, shiftId, category) {
   if (!shiftId) return;
   const bookings=d.ledger.bookings || [];
-  const linked=bookings.find(b=>b.rows.some(r=>r.shift===shiftId || r.key===shiftId));
+  const linked=bookings.find(b=>(!category || b.category===category) && b.rows.some(r=>r.shift===shiftId || r.key===shiftId));
   if (linked) return linked;
   const owner=d.ledger.actuals.find(a=>a.id===shiftId)?.booking;
-  return owner ? bookings.find(b=>b.id===owner) : undefined;
+  return owner ? bookings.find(b=>b.id===owner && (!category || b.category===category)) : undefined;
+}
+
+// Each booking retains the outcome it would have on its own, so either can be
+// amended or cancelled first, including sickness recorded directly in Payroll.
+export function leaveBookingContext(shift,record,category,bookings,editing) {
+  const otherType=category==="Annual leave" ? "Sick leave" : category==="Sick leave" ? "Annual leave" : null;
+  const other=record?.pairedLeave ? (category==="Annual leave" ? record.pairedLeave.sick : record.pairedLeave.annual) : record;
+  const row=editing?.rows.find(r=>r.shift===shift.id);
+  const owner=other?.booking && bookings.find(b=>b.id===other.booking);
+  if (otherType && other?.absence?.category===otherType && owner?.week==null) {
+    const original=owner?.rows.find(r=>r.shift===shift.id)?.original ?? other.beforeDeparture ?? null;
+    return {original,other};
+  }
+  return {original:row ? row.original : record};
+}
+
+export function annualTimeOffWithSickness(shift,sick,annualDuties) {
+  if (timingUnresolved(shift,sick)) throw Error("Confirm the sickness times before booking annual leave.");
+  const sickness=absentRanges(shift,sick);
+  if (annualDuties.some(a=>sickness.some(s=>overlaps(a,s))))
+    throw Error("Annual leave overlaps sick leave ("+sickness.map(dutyTime).join(" / ")+"). Choose different times.");
+  const work=coverRanges(shift,sick);
+  if (!annualDuties.length || addedWork(annualDuties,work).length)
+    throw Error("Choose annual leave within the remaining duty hours.");
+  const intervals=addedWork(work,annualDuties);
+  const worked=quarter(intervalMinutes(intervals));
+  return {intervals,worked,leave:quarter(intervalMinutes(work))-worked,duties:annualDuties};
 }
 // Select the entire assignment by its first duty, including when midnight falls in a Split break.
 export function weekLeaveDuties(data,person,week,booking) {
@@ -564,8 +593,10 @@ function setBooking(d, input, actor, stamp) {
   let actuals = l.actuals.slice();
   for (const r of old?.rows || []) {
     if (r.weekMarker) continue;
+    const current=actuals.find(a=>a.id===r.key);
+    const restored=current?.pairedLeave ? (old.category==="Annual leave" ? current.pairedLeave.sick : current.pairedLeave.annual) : r.original;
     actuals = actuals.filter((a) => a.id !== r.key);
-    if (r.original) actuals.push(r.original);
+    if (restored) actuals.push(current?.pairedLeave ? {...restored} : restored);
   }
   const rows = [];
   const assignments = new Set();
@@ -602,11 +633,14 @@ function setBooking(d, input, actor, stamp) {
         b.rows.some(r=>(r.shift===assignment || r.creditShift===assignment || (r.day===day && !r.shift && !r.creditShift)))))
       throw Error("Annual leave already exists for this shift or date. Amend the original booking.");
     const key = shift?.id ?? "leave-" + person + "-" + day + (row.creditShift ? "-"+row.creditShift : "");
+    const prior = actuals.find((a) => a.id === key) || null;
+    const context=shift && !weekly ? leaveBookingContext(shift,prior,category,others) : {original:prior};
+    const partner=context.other;
     if (
       keys.has(key) ||
       others.some(
         (b) =>
-          b.person === person &&
+          b.person === person && b.id!==partner?.booking &&
           b.rows.some(
             (r) =>
               (shift ? r.shift === shift.id : r.day === day && !r.shift && (!r.creditShift || !row.creditShift || r.creditShift === row.creditShift)),
@@ -617,9 +651,9 @@ function setBooking(d, input, actor, stamp) {
         "An absence already covers this date or shift. Amend its booking.",
       );
     keys.add(key);
-    const prior = actuals.find((a) => a.id === key) || null;
-    const original=category==="Sick leave" && (prior?.absence?.category ?? prior?.category)===category && Object.hasOwn(prior,"beforeDeparture")
-      ? attendanceBeforeSickness(shift,prior) : prior;
+    const base=context.original;
+    const original=category==="Sick leave" && (base?.absence?.category ?? base?.category)===category && Object.hasOwn(base,"beforeDeparture")
+      ? attendanceBeforeSickness(shift,base) : base;
     if (
       original &&
       (original.absence || original.category !== "Care worked") &&
@@ -646,7 +680,9 @@ function setBooking(d, input, actor, stamp) {
     const defaults = shift
       ? absenceOutcome(shift,span,original,departure,weekly || (category==="Sick leave" && row.start===null && row.end===null),timing?.basis ?? weeklyDuties)
       : { worked: 0, leave: 0 };
-    const leave = weekly ? 0 : quarter(row.leave ?? defaults.leave),
+    let paired=partner && category==="Annual leave" ? annualTimeOffWithSickness(shift,partner,defaults.duties) : null;
+    const expectedLeave=paired?.leave ?? defaults.leave;
+    const leave = weekly ? 0 : quarter(row.leave ?? expectedLeave),
       worked = quarter(row.worked ?? defaults.worked);
     if (
       !inRange(leave, 1440) ||
@@ -654,13 +690,13 @@ function setBooking(d, input, actor, stamp) {
       (!shift && (!leave || worked))
     )
       throw Error("Enter valid paid hours on every included date.");
-    if (shift && (worked !== defaults.worked || (!weekly && leave !== defaults.leave)))
+    if (shift && (worked !== defaults.worked || (!weekly && leave !== expectedLeave)))
       throw Error("Worked and leave hours must match the selected times.");
     const intervals=defaults.intervals;
     const earned=worked;
     const absence = {
       category,
-      minutes: leave,
+      minutes: paired ? defaults.leave : leave,
       span,
       ...(shift ? {duties:defaults.duties} : {}),
     };
@@ -681,7 +717,16 @@ function setBooking(d, input, actor, stamp) {
       actor,
       stamp,
     };
-    actuals = actuals.filter((a) => a.id !== key).concat(record);
+    let effective=record;
+    if (partner) {
+      const sick=category==="Sick leave" ? record : partner;
+      const annual=category==="Annual leave" ? record : partner;
+      paired ??= annualTimeOffWithSickness(shift,sick,annual.absence.duties ?? absentRanges(shift,annual));
+      effective={...sick,pairedLeave:{sick,annual},annualMinutes:paired.leave,minutes:paired.worked,
+        intervals:paired.intervals,reconciledLeave:true,roundedWorkInterval:!!paired.intervals.length && !paired.worked};
+      Object.assign(effective,weekendCredit(d,shift,effective));
+    }
+    actuals = actuals.filter((a) => a.id !== key).concat(effective);
     rows.push({
       day,
       shift: shift?.id ?? null,
@@ -693,7 +738,7 @@ function setBooking(d, input, actor, stamp) {
       ...(timing && row.absenceDay!=null ? {absenceDay:row.absenceDay} : {}),
       ...(row.start!=null && category==="Sick leave" ? {departure} : {}),
       worked:earned,
-      leave,
+      leave:paired && category==="Annual leave" ? defaults.leave : leave,
       original,
     });
   }
@@ -717,7 +762,7 @@ function setBooking(d, input, actor, stamp) {
     const shift=d.shifts.find(s=>s.id===shiftId);
     if (!shift) continue;
     const record=actuals.find(a=>a.id===shiftId);
-    if (record?.booking===id) {
+    if (record && (record.booking===id || l.actuals.find(a=>a.id===shiftId)?.pairedLeave)) {
       Object.assign(record, weekendCredit(proposed,shift,record));
     }
     checkRestoredWork(proposed,shift,record,l.actuals.find(a=>a.id===shiftId));
@@ -756,7 +801,8 @@ export function workforceDecision(d, x, actor, stamp) {
       );
     const shift=d.shifts.find(s=>s.id===a.id);
     requireOpenPeriod(attendanceLock(d,a.day,shift,{current:a}));
-    const restored=attendanceBeforeSickness(shift,a);
+    const restored=a.pairedLeave ? {...a.pairedLeave.annual,...weekendCredit(d,shift,a.pairedLeave.annual)} :
+      attendanceBeforeSickness(shift,a);
     if (shift) checkRestoredWork(d,shift,restored,a);
     l.actuals = l.actuals.filter((r) => r !== a);
     if (restored) l.actuals.push(restored);

@@ -82,7 +82,7 @@ test("Leave and sickness cannot overwrite one another, alter a signed week or do
   assert.equal(d.ledger.actuals.find((x) => x.id === s.id).minutes, 240);
   assert.throws(
     () => manager(d, { ...x, category: "Sick leave" }),
-    /absence already/,
+    /overlaps sick leave/,
   );
   assert.throws(
     () =>
