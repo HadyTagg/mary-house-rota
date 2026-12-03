@@ -1,3 +1,19 @@
+const plannerNameOrder = new Intl.Collator("en-GB", {sensitivity:"base", numeric:true});
+
+function plannerNameParts(name) {
+  const comma = name.indexOf(",");
+  if (comma > 0) return [name.slice(0, comma).trim(), name.slice(comma + 1).trim()];
+  const words = name.trim().split(/\s+/u);
+  const surname = words.pop();
+  return [surname, words.join(" ")];
+}
+
+export function comparePlannerStaff(a, b) {
+  const [surnameA, givenA] = plannerNameParts(a.name);
+  const [surnameB, givenB] = plannerNameParts(b.name);
+  return plannerNameOrder.compare(surnameA, surnameB) || plannerNameOrder.compare(givenA, givenB);
+}
+
 // Use the options from the open form so eligibility, archived profiles and signed names stay in scope.
 export function installStaffPickers() {
   const selector = "select[data-staff-picker]:enabled";

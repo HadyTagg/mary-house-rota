@@ -1,6 +1,6 @@
 import {weekFromQuery, dayFromDateInput, isoDay, dayOfMinute, weekOfDay, minuteOfDay, wholeMinutesFromHours} from "./rota-time.js";
 import {installRoleReordering} from "./role-reorder.js";
-import {installStaffPickers} from "./staff-picker.js";
+import {comparePlannerStaff, installStaffPickers} from "./staff-picker.js";
 import {
   roleList, orderedPlannerRoles, roleTitle, isArchived,
   roleName,
@@ -520,7 +520,7 @@ function content() {
   }
   let matched = 0;
   const weeklyHours = plannerWeekHours(data,week);
-  const directory=weeklyDirectory(data,week,sess);
+  const directory=weeklyDirectory(data,week,sess).sort(comparePlannerStaff);
   const alongside=alongsideCredits();
   const linkedRows=new Set(alongside.map(c=>c.row));
   const shiftsById=new Map(data.shifts.map(s=>[s.id,s]));

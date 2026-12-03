@@ -1,6 +1,6 @@
 import {dateLabel, dayFromDateInput, isoDay, validWeek, weekFromQuery, weekOfDay, clock} from "./rota-time.js";
 import {auditCsv} from "./audit-csv.js";
-import {installStaffPickers} from "./staff-picker.js";
+import {comparePlannerStaff, installStaffPickers} from "./staff-picker.js";
 installStaffPickers();
 const A = window.MaryAccess,
   main = document.querySelector("#main"),
@@ -109,7 +109,7 @@ function grid() {
         (p) =>
           (!filter || g.role === filter) &&
           p.name.toLowerCase().includes(search.toLowerCase()),
-      ),
+      ).sort(comparePlannerStaff),
     }))
     .filter((g) => g.staff.length);
   const cols = Array.from({ length: 7 }, (_, i) => week * 7 + i);

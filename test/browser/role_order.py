@@ -5,6 +5,20 @@ from findings import disposable_server, launch_browser
 from review13 import with_accounts
 
 
+def assert_surname_order(view):
+    groups = view.locator(".role-row").evaluate_all("""rows => rows.map(row => {
+        const names = [];
+        for (let r = row.nextElementSibling; r && !r.matches('.role-row'); r = r.nextElementSibling) {
+            const person = r.querySelector('.person');
+            if (person) names.push(person.lastChild.textContent.replace(/ · You$/, ''));
+        }
+        return names;
+    })""")
+    assert any(len(names) > 1 for names in groups)
+    for names in groups:
+        assert names == sorted(names, key=lambda name: (name.split()[-1].casefold(), name.casefold()))
+
+
 def run(page, view, signer, other, reader, staff, navigate, request, decision):
     decision("publish", week=0, reason="Original role order")
     navigate(page, "/manager?week=0")
@@ -12,6 +26,7 @@ def run(page, view, signer, other, reader, staff, navigate, request, decision):
     toggles = rows.locator(".gline")
     expect(toggles.first).to_be_visible()
     original = toggles.all_text_contents()
+    assert_surname_order(view)
     names = view.locator(".person").all_text_contents()
     expect(rows.locator(".role-grip")).to_have_count(0)
     toggles.first.click()
@@ -59,6 +74,7 @@ def run(page, view, signer, other, reader, staff, navigate, request, decision):
     published = staff.locator(".role-row .gline")
     expect(published.first).to_be_visible()
     before = published.all_text_contents()
+    assert_surname_order(staff)
     decision("publish", week=0, reason="Updated role order")
     navigate(reader, "/planner?week=0")
     expect(published.first).to_have_text(before[1])
