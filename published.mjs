@@ -69,21 +69,23 @@ export function publishedWeek(data, week, legacyDirectory=originalDirectory, vie
         [...ranges(shift),...work,...absent].some(([lo,hi])=>
         dayOfMinute(lo)!==shift.day || lastDutyDay(hi)!==shift.day);
       if (crossDate) {
-        const {available,blocked}=shiftTrainingCover(work,p.trainingBlocks ?? [],shift.person);
+        const {available,blocked,unavailable}=shiftTrainingCover(work,p.trainingBlocks ?? [],shift.person);
         const kind=available.length ? (p.reliefTeams?.[shift.id] ?? shift.kind) :
           timingUnresolved(shift,record) ? "Times unconfirmed" : "Unavailable";
         const lines=[];
         if (available.length) lines.push(cardTime(available,shift.day));
         if (absent.length) lines.push((available.length ? "Unavailable " : "")+cardTime(absent,shift.day,true));
+        if (unavailable.length) lines.push("Unavailable "+cardTime(unavailable,shift.day,true));
         if (blocked.length) lines.push("Training affects cover "+cardTime(blocked,shift.day));
         if (shift.status==="Requested") lines.push("Requested");
         if (extra) lines.push(extra);
         const entry={kind,time:lines.join(" · ")};
         if (compact) {
-          const shown=available.length ? available : absent.length ? absent : blocked;
+          const shown=available.length ? available : absent.length ? absent : unavailable.length ? unavailable : blocked;
           entry.headline=shown.length>2 ? briefDutyTime(shown.slice(0,1),shift.day)+" +"+(shown.length-1)+" intervals" : briefDutyTime(shown,shift.day);
           if (shift.status==="Requested") entry.headline+=" · Requested";
           if (absent.length) entry.note=(available.length ? "Unavailable · " : "")+elapsedLabel(intervalMinutes(absent))+" · "+cardDates(absent);
+          else if (unavailable.length) entry.note="Unavailable · "+cardDates(unavailable);
           else if (blocked.length) entry.note="Training · "+cardDates(blocked);
           else if (extra) entry.note=extra;
           else if (shown.length>1) entry.note="Duty intervals";
@@ -135,7 +137,7 @@ export function publishedWeek(data, week, legacyDirectory=originalDirectory, vie
         .get(id)
         ?.days[
           s.day - week * 7
-        ]?.push({ kind: "Training", ...(p.intervalsVersion>=4 ? {status:s.status} : {}), ...(p.intervalsVersion>=3 ? {title:s.title} : {}), time:publishedTrainingTime(s,p.intervalsVersion) });
+        ]?.push(s.status==="Unavailable" ? {kind:"Unavailable",time:clock(s.start)+"–"+clock(s.end)} : { kind: "Training", ...(p.intervalsVersion>=4 ? {status:s.status} : {}), ...(p.intervalsVersion>=3 ? {title:s.title} : {}), time:publishedTrainingTime(s,p.intervalsVersion) });
     }
   const issuedDuties={shifts:p.shifts,ledger:{actuals:p.absences ?? []}};
   for (const b of p.bookings ?? [])
