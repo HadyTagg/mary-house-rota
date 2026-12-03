@@ -252,7 +252,7 @@ test("mixed attendance is one compact card, including previously issued weeks",(
   attend(d,s,"leftSick",{attendStart:600,attendEnd:780,absenceReason:"Private detail"});
   issue(d);
   const compact=()=>personDays(d,publishedWeek(d,0,undefined,undefined,true))[0];
-  const expected=[{kind:"Training",title:s.title,status:"Attended",time:"10:00–13:00",segments:[
+  const expected=[{kind:"Training",title:s.title,status:"Attended",time:"10:00–13:00",duration:"3 h",segments:[
     {label:"Unavailable",time:"09:00–10:00"},
     {label:"Attended",time:"10:00–13:00"},
     {label:"Unavailable",time:"13:00–17:00"},

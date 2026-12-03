@@ -7,7 +7,7 @@ from review13 import next_future_week, with_accounts
 def card_geometry(chip):
     return chip.evaluate("""chip => {
         const box=chip.getBoundingClientRect();
-        const lines=[...chip.querySelectorAll('.shiftline,.time,.card-alert,summary,.card-note')]
+        const lines=[...chip.querySelectorAll('.shiftline,.time,.card-indicators,summary')]
             .map(line=>{
                 const r=line.getBoundingClientRect();
                 return [line.innerText,r.x-box.x,r.y-box.y,r.width,r.height];
@@ -129,7 +129,7 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
         view.locator('[data-planner-screen="enter"]').click()
         expect(view.locator("html")).to_have_class("planner-fullscreen")
     fullscreen(page,manager,"manager")
-    plain_manager=card_geometry(manager_edit)
+    plain_manager=card_geometry(manager_edit.locator(".."))
     fullscreen(reader,staff,"planner")
     plain_staff=card_geometry(staff_chip)
     manager_edit.click()

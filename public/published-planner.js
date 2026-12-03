@@ -107,14 +107,22 @@ function publicationGroups(p,legacyDirectory,viewerPerson,compact,includeStaffId
           .join(" · ")
       : "";
     const release=work=>trainingRelease(work,p.trainingBlocks ?? p.sessions ?? [],shift.person);
+    let coverDetails;
     if (p.intervalsVersion>=18) {
       if (shift.day<week*7 || shift.day>=week*7+7) continue;
       const work=coverRanges(shift,record), absent=absentRanges(shift,record);
       const crossDate=(record?.actualDay!=null && record.actualDay!==shift.day) ||
         [...ranges(shift),...work,...absent].some(([lo,hi])=>
         dayOfMinute(lo)!==shift.day || lastDutyDay(hi)!==shift.day);
+      const cover=crossDate || compact ? shiftTrainingCover(work,p.trainingBlocks ?? [],shift.person) : null;
+      if (compact && (cover.blocked.length || cover.unavailable.length || absent.length)) {
+        coverDetails={};
+        if (cover.blocked.length) coverDetails.training=cardTime(cover.blocked,shift.day);
+        const unavailable=[...cover.unavailable,...absent].sort((a,b)=>a[0]-b[0]);
+        if (unavailable.length) coverDetails.unavailable=cardTime(unavailable,shift.day,true);
+      }
       if (crossDate) {
-        const {available,blocked,unavailable}=shiftTrainingCover(work,p.trainingBlocks ?? [],shift.person);
+        const {available,blocked,unavailable}=cover;
         const kind=available.length ? (p.reliefTeams?.[shift.id] ?? shift.kind) :
           timingUnresolved(shift,record) ? "Times unconfirmed" : "Unavailable";
         const lines=[];
@@ -126,6 +134,7 @@ function publicationGroups(p,legacyDirectory,viewerPerson,compact,includeStaffId
         if (extra) lines.push(extra);
         const entry={kind,time:lines.join(" · ")};
         if (compact) {
+          if (coverDetails) entry.coverDetails=coverDetails;
           const shown=available.length ? available : absent.length ? absent : unavailable.length ? unavailable : blocked;
           entry.headline=shown.length>2 ? briefDutyTime(shown.slice(0,1),shift.day)+" +"+(shown.length-1)+" intervals" : briefDutyTime(shown,shift.day);
           if (shift.status==="Requested") entry.headline+=" · Requested";
@@ -158,8 +167,7 @@ function publicationGroups(p,legacyDirectory,viewerPerson,compact,includeStaffId
       continue;
     }
     const intervals=p.intervalsVersion ? release(duties) : duties;
-    addDuty(day,
-      intervals.length
+    const entry=intervals.length
         ? {
             kind: p.reliefTeams?.[shift.id] ?? shift.kind,
             time:
@@ -173,14 +181,16 @@ function publicationGroups(p,legacyDirectory,viewerPerson,compact,includeStaffId
                 ? "Times unconfirmed"
                 : "Unavailable",
             time: "",
-          },
-    );
+          };
+    if (coverDetails) entry.coverDetails=coverDetails;
+    addDuty(day,entry);
   }
   const sessions=compact && p.sessions && p.intervalsVersion>=18 ? compactPublishedSessions(p) : p.sessions ?? [];
   for (const session of sessions) {
     const entry=session.status==="Unavailable" ? {kind:"Unavailable",time:clock(session.start)+"–"+clock(session.end)} : {
       kind:"Training", ...(p.intervalsVersion>=4 ? {status:session.status} : {}),
       ...(p.intervalsVersion>=3 ? {title:session.title} : {}), time:publishedTrainingTime(session,p.intervalsVersion),
+      ...(compact && p.intervalsVersion>=17 && Number.isFinite(session.credit) ? {duration:elapsedLabel(session.credit)} : {}),
       ...(session.segments ? {segments:session.segments} : {}),
     };
     for (const id of session.people) people.get(id)?.days[session.day-week*7]?.push(entry);

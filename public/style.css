@@ -811,9 +811,7 @@ summary {
   padding: 9px 0;
   font-size: var(--text-compact);
 }
-.dayline .chip {
-  width: 135px;
-}
+.dayline > :is(.planner-card,.noted-card) { flex: 0 0 min(45%, 10rem); }
 #toast {
   position: fixed;
   bottom: 20px;
@@ -1446,7 +1444,7 @@ body:has(> #connectionVeil) > :not(#connectionVeil) {
   border-radius: 7px;
 }
 .chip.leave-chip.problem { border-color: #ad704c; }
-.chip.leave-chip .shiftline { font-weight: var(--weight-bold); white-space:normal; }
+.chip.leave-chip .shiftline { font-weight: var(--weight-bold); }
 .chip.leave-chip svg { flex-shrink:0; }
 .segment.leave-segment {
   color:var(--fg); background:var(--bg); border-inline-start:2px solid var(--accent); padding:2px 4px;
@@ -1502,70 +1500,86 @@ body:has(> #connectionVeil) > :not(#connectionVeil) {
   .individual-pay .period-note { display: none !important; }
 }
 
-/* Keep the shift action separate from its keyboard-operable disclosure. */
-.shift-card { padding: 0; }
-.card-edit {
-  display: block;
+/* A fixed face leaves only the native disclosure in the flow below it. */
+:root { --card-face-height: 3.125rem; --card-rail: 24px; }
+.chip.planner-card { min-height: 0; padding: 0; }
+.card-face {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+  gap: 2px;
+  height: var(--card-face-height);
   width: 100%;
-  min-height: 42px;
-  padding: 6px 7px;
-  border-radius: 5px;
-  background: transparent;
-  color: inherit;
+  min-width: 0;
+  padding: 0 var(--card-rail) 0 6px;
   text-align: left;
+  border-radius: 5px;
+  color: inherit;
+  background: transparent;
 }
-.card-alert {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-top: 3px;
-  font-size: var(--text-caption);
-  font-weight: var(--weight-semibold);
+.planner-card .shiftline { display: flex; align-items: center; gap: 3px; min-width: 0; }
+.card-face:has(.card-indicators) { gap: 0; }
+.card-indicators { min-width: 0; display: flex; align-items: center; gap: 4px; height: .9rem; }
+.training .card-indicators { margin-right: calc(5px - var(--card-rail)); }
+.card-indicators svg { width: 12px; height: 12px; }
+.card-caption { font-size: var(--text-caption); line-height: 1.15; }
+.card-title, .planner-card .time, .card-caption {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.card-alert svg { flex-shrink: 0; }
-.card-details { margin-top: 4px; border-top: 1px solid var(--edge); }
-.shift-card .card-details { margin: 0 7px; }
-.card-details summary {
-  display: flex;
-  align-items: baseline;
-  gap: 4px;
-  min-height: 24px;
-  padding: 4px 0;
-  font-size: var(--text-caption);
-  line-height: var(--leading-compact);
-  font-weight: var(--weight-semibold);
+.planner-card .time { margin: 0; }
+.card-symbol, .planner-card .shiftline > svg { flex: none; }
+.card-symbol { display: inline-flex; align-items: center; }
+.card-details > summary {
+  position: absolute;
+  inset: 0 0 auto auto;
+  display: grid;
+  place-items: center;
+  width: var(--card-rail);
+  height: calc(var(--card-face-height) / 2);
+  border-radius: 5px;
   cursor: pointer;
   list-style: none;
 }
-.card-details summary::-webkit-details-marker { display: none; }
-.card-details summary::before {
+.card-details > summary::-webkit-details-marker { display: none; }
+.card-details > summary::after {
   content: "";
-  flex: 0 0 5px;
-  height: 5px;
+  width: 6px;
+  height: 6px;
   border: solid currentColor;
   border-width: 0 1.5px 1.5px 0;
-  transform: translateY(-1px) rotate(-45deg);
+  transform: rotate(45deg) translate(-1px,-1px);
 }
-.card-details[open] summary::before { transform: translateY(-2px) rotate(45deg); }
-.card-details summary:focus-visible, .card-edit:focus-visible {
+.card-details[open] > summary::after { transform: rotate(225deg); }
+.card-details > summary:hover { background: #1025420d; }
+.card-details > summary:focus-visible, .card-edit:focus-visible {
   outline: 2px solid currentColor;
-  outline-offset: -1px;
+  outline-offset: -2px;
 }
-.card-breakdown { padding: 0 0 5px; font-size: var(--text-caption); line-height: var(--leading-body); }
+.card-breakdown {
+  margin: 0 6px;
+  padding: 5px 0 6px;
+  border-top: 1px solid var(--edge, currentColor);
+  font-size: var(--text-caption);
+  line-height: var(--leading-body);
+  overflow-wrap: anywhere;
+}
+.legend .key svg { width: 14px; height: 14px; }
 /* The marker and its popover sit outside the card's layout. */
 .noted-card { position: relative; }
 .note-indicator {
   position: absolute;
-  inset: auto -2px 0 auto;
-  width: 24px;
-  height: 24px;
-  padding: 0 0 2px;
+  inset: calc(1px + var(--card-face-height) / 2) 1px auto auto;
+  width: var(--card-rail);
+  height: calc(var(--card-face-height) / 2);
+  padding: 0;
   display: grid;
-  place-items: end;
+  place-items: center;
   color: var(--muted);
   border-radius: 5px;
 }
-.published-card + .note-indicator { max-height: 50%; }
 .note-indicator svg { width: 11px; height: 12px; fill: var(--canvas); stroke-width: 1.35; }
 .note-indicator:hover, .note-indicator:focus-visible { color: var(--action); }
 .note-popover {
@@ -1591,6 +1605,16 @@ body:has(> #connectionVeil) > :not(#connectionVeil) {
     justify-self: end;
   }
 }
+@media (max-width: 40rem) {
+  .note-popover {
+    position-area: none;
+    position: fixed;
+    inset: 0;
+    height: fit-content;
+    margin: auto;
+    justify-self: center;
+  }
+}
 .note-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .note-heading button { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; }
 .note-heading svg { width: 14px; height: 14px; }
@@ -1598,38 +1622,6 @@ body:has(> #connectionVeil) > :not(#connectionVeil) {
 .planner-note { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
 .planner-note-input { display: block; font-family: inherit; resize: vertical; }
 .card-breakdown > span { display: block; margin-top: 4px; }
-.published-card { padding: 0; }
-.published-card > summary {
-  position: relative;
-  display: block;
-  padding: 6px 7px;
-  list-style: none;
-  cursor: pointer;
-}
-.published-card > summary::-webkit-details-marker { display: none; }
-.published-card > summary::after {
-  content: "";
-  position: absolute;
-  top: 10px;
-  right: 7px;
-  width: 5px;
-  height: 5px;
-  border: solid currentColor;
-  border-width: 0 1.5px 1.5px 0;
-  transform: rotate(-45deg);
-}
-.published-card[open] > summary::after { transform: rotate(45deg); }
-.published-card .shiftline { padding-right: 10px; }
-.card-note { display: block; margin-top: 4px; font-size: var(--text-caption); font-weight: var(--weight-semibold); }
-.published-card .card-breakdown { margin: 0 7px; border-top: 1px solid var(--edge); }
-.attendance-card .shiftline { align-items: baseline; }
-.attendance-card .shiftline svg { flex: none; align-self: flex-start; margin-top: .15em; }
-.attendance-card .attendance-breakdown {
-  border-top: 1px solid var(--edge);
-  margin: 0 7px;
-  padding: 4px 0;
-  font-size: var(--text-caption);
-}
 .attendance-segment {
   display: flex;
   flex-wrap: wrap;
@@ -1640,17 +1632,7 @@ body:has(> #connectionVeil) > :not(#connectionVeil) {
 }
 .attendance-segment.attended { font-weight: var(--weight-semibold); }
 .segment-time { white-space: nowrap; font-variant-numeric: tabular-nums; }
-.session-link {
-  display: block;
-  min-height: 24px;
-  padding: 2px 0;
-  color: inherit;
-  font: inherit;
-  text-decoration: underline;
-}
-@media (pointer: coarse) {
-  .card-details summary { min-height: 32px; align-items: center; }
-}
+
 
 .role-heading { display: flex; align-items: center; }
 .role-grip {
@@ -1953,13 +1935,8 @@ button.metric-alert:hover { border-color: #bb935d; background: #fbefd9; }
   .planner-fullscreen .person { gap: 6px; padding: 0 6px; }
   .planner-fullscreen .initials { width: 22px; height: 22px; }
   .planner-fullscreen .weekly-hours { padding: 0 6px; line-height: var(--leading-compact); }
-  .planner-fullscreen .scroller .chip { min-height: 0; }
-  .planner-fullscreen .scroller :is(.chip:not(.shift-card, .published-card), .card-edit, .published-card > summary) {
-    padding: 2px 5px;
-    min-height: 1.5rem;
-  }
-  .planner-fullscreen .note-indicator svg { width: 9px; }
-  .planner-fullscreen .scroller .time { margin-top: 0; }
+  .planner-fullscreen { --card-face-height: 2.875rem; }
+  .planner-fullscreen .card-face { gap: 0; padding-left: 4px; }
   .planner-fullscreen .empty { height: 1.75rem; }
 }
 @media screen and (max-width: 600px) {

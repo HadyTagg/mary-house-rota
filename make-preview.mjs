@@ -29,7 +29,7 @@ const page = (name, app) =>
       inline(bridge + "(()=>{" + routes + "\n" + time + "\n" + plain(local("access.js")) + "})();"),
     )
     .replace(/<script type="module" src="[^"]+"><\/script>/, () =>
-      inline("(()=>{" + plain(local("staff-picker.js")) + "\n" + app + "})();"),
+      inline("(()=>{" + plain(local("planner-card.js")) + "\n" + plain(local("staff-picker.js")) + "\n" + app + "})();"),
     )
     .replaceAll("/martha-trust-logo.png", logoData);
 const pages = {

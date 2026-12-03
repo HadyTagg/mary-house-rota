@@ -1,3 +1,4 @@
+import {plannerCard, trainingCard, cardLine, cardIcon, styleOf} from "./planner-card.js";
 import {dateLabel, dayFromDateInput, isoDay, validWeek, weekFromQuery, weekOfDay, clock} from "./rota-time.js";
 import {auditCsv} from "./audit-csv.js";
 import {comparePlannerStaff, installStaffPickers} from "./staff-picker.js";
@@ -14,16 +15,6 @@ const safe = (s) =>
       ],
   );
 const dollar = (s) => document.querySelector(s);
-const shiftStyle = {
-  Early: "early",
-  Late: "late",
-  Night: "night",
-  "Long day": "long",
-  Training: "training",
-  Split: "split",
-  Custom: "custom",
-  Unavailable: "custom",
-};
 let me,
   listing,
   filter = "",
@@ -89,17 +80,19 @@ function login(reset = false) {
     }
   };
 }
-function publishedCard(entry) {
-  if (entry.segments) return A.trainingAttendanceCard(entry,safe);
-  const {kind,title,status,time,headline,note,shiftNote}=entry;
-  const heading=kind==="Training" && title ? "Training · "+title+(status ? " · "+status : "") : kind;
-  const face='<span class="shiftline">'+safe(heading)+'</span><span class="time">'+safe(headline ?? time)+'</span>';
-  const classes="chip "+(shiftStyle[kind] || "custom");
-  const breakdown=headline!=null && (note || headline!==time);
-  const card = breakdown ? '<details class="'+classes+' published-card"><summary>'+face+
-    (note ? '<span class="card-note">'+safe(note)+'</span>' : "")+'</summary>'+
-    '<div class="card-breakdown">'+time.split(" · ").map(line=>'<span>'+safe(line)+'</span>').join("")+'</div></details>' :
-    '<div class="'+classes+'">'+face+'</div>';
+function publishedCard(entry,day) {
+  const {kind,time,headline,note,shiftNote,coverDetails}=entry;
+  if (kind==="Training") return A.withPlannerNote(trainingCard(entry),safe(shiftNote));
+  const [style,icon]=styleOf(kind);
+  const markers=[];
+  if (coverDetails?.training) markers.push(["book","Training affects cover"]);
+  if (coverDetails?.unavailable && kind!=="Unavailable") markers.push(["unavailable","Unavailable"]);
+  const date=dateLabel(day,{weekday:"short",day:"numeric",month:"short"});
+  const details=cardLine(date)+(note ? cardLine(note) : "")+time.split(" · ").filter(Boolean).map(cardLine).join("")+
+    (headline==null && coverDetails?.training ? cardLine("Training affects cover "+coverDetails.training) : "")+
+    (headline==null && coverDetails?.unavailable ? cardLine("Unavailable "+coverDetails.unavailable) : "");
+  const card=plannerCard({style:"published-card "+style,title:kind,icon,markers,
+    time:headline || time || date,summary:note,details});
   return A.withPlannerNote(card,safe(shiftNote));
 }
 function grid() {
@@ -168,7 +161,7 @@ function grid() {
                           (i > 4 ? "weekend" : "") +
                           '">' +
                           (cell
-                            .map(publishedCard)
+                            .map(entry=>publishedCard(entry,cols[i]))
                             .join("") || '<span class="empty">–</span>') +
                           "</td>",
                       )
@@ -181,16 +174,17 @@ function grid() {
     "</tbody></table>" +
     (!groups.length ? '<p class="no-match">No matching staff</p>' : "") +
     '</div><div class="legend">' +
-    ["Early", "Late", "Long day", "Night", "Training"]
+    ["Early", "Late", "Long day", "Night"]
       .map(
         (k) =>
           '<span class="key ' +
-          shiftStyle[k] +
+          styleOf(k)[0] +
           '"><i class="swatch"></i>' +
           k +
           "</span>",
       )
       .join("") +
+    '<span class="key">'+cardIcon("book")+'Training</span><span class="key">'+cardIcon("unavailable")+'Unavailable</span>' +
     "</div>"
   );
 }
