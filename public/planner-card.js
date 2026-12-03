@@ -139,7 +139,7 @@ export function installCardStatuses() {
 }
 
 // Text and action values are escaped here. Only details is pre-rendered markup.
-export function plannerCard({style, title, time, icon, iconLabel, iconMinutes, markers=[], caption, action, actionLabel,
+export function plannerCard({style, title, time, periodCount, icon, iconLabel, iconMinutes, markers=[], caption, action, actionLabel,
                              summary, details, dutyDay, selected=false}) {
   const shiftSymbol=["early","late","sun","moon","clock"].includes(icon);
   if (!shiftSymbol)
@@ -153,8 +153,10 @@ export function plannerCard({style, title, time, icon, iconLabel, iconMinutes, m
   const extra=canOverflow ? '<section class="detail-section extra-statuses" hidden><h4>Additional statuses</h4><ul>'+
     markers.map(([key,label,minutes])=>'<li>'+cardIcon(key)+'<span>'+escapeCard(label)+
       (Number.isFinite(minutes) ? ' · '+compactDuration(minutes) : '')+'</span></li>').join("")+'</ul></section>' : '';
+  const timeText=periodCount>1 ? '<span class="period-times">'+escapeCard(time)+'</span><span class="period-count">'+
+    escapeCard(periodCount)+' periods</span>' : escapeCard(time);
   const face='<span class="shiftline">'+(shiftSymbol ? cardIcon(icon) : '')+'<span class="card-title" title="'+escapeCard(title)+'">'+escapeCard(title)+'</span></span>'+
-    '<span class="time" title="'+escapeCard(time)+'">'+escapeCard(time)+'</span>'+strip;
+    '<span class="time" title="'+escapeCard(time)+'">'+timeText+'</span>'+strip;
   const totals=markers.filter(([,label,minutes])=>label!==title || Number.isFinite(minutes))
     .map(([,label,minutes])=>[label,compactDuration(minutes)].filter(Boolean).join(" "));
   const label=escapeCard(actionLabel || [title,time].filter(Boolean).join(", "));

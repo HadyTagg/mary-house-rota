@@ -51,6 +51,25 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     expect(public).not_to_contain_text("Private reason")
     expect(public.locator('.shiftline > [data-card-icon="sun"]:first-child')).to_be_visible()
 
+    for host,view,duty,expected in [(page,manager,card,"07:30–21:00"),(reader,staff,public,"3 periods")]:
+        duty.locator("summary").press("Enter")
+        view.locator('[data-planner-screen="enter"]').click()
+        for width in (1920,390):
+            host.set_viewport_size({"width":width,"height":900})
+            expect(duty.locator(".time")).to_have_text(expected,use_inner_text=True)
+            assert duty.locator(".time").evaluate("""time=>{
+                const title=time.previousElementSibling.getBoundingClientRect();
+                const badges=time.nextElementSibling.getBoundingClientRect();
+                const row=time.getBoundingClientRect();
+                return time.scrollHeight<=time.clientHeight && time.scrollWidth<=time.clientWidth &&
+                    title.bottom<=row.top && row.bottom<=badges.top;
+            }"""), (width,expected)
+        if duty is public:
+            duty.locator("summary").press("Enter")
+            on_duty=duty.locator(".timeline-label",has_text="On duty").locator("..").locator(".timeline-clock")
+            expect(on_duty).to_have_text(["07:30–08:00","08:30–09:00","12:00–14:15"])
+        view.locator('[data-planner-screen="exit"]').click()
+
     # Change the same booking to hours only and verify the morning supplies cover again.
     navigate(page,"/manager?week=0")
     edit.click()

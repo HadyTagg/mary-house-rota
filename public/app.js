@@ -395,7 +395,8 @@ function shiftChip(a, gaps, outcome, credits, dutyDay) {
     g.band+" · "+cardTime([[g.day*1440+g.start,g.day*1440+g.end]],a.day)));
   const role=assignedRole(data,a);
   const title=(away ? category : a.kind)+(dutyDay!=null && dutyDay!==a.day ? " from "+short(a.day) : "");
-  const headline=briefDutyTime(adjusted && work.length ? work : plan,a.day);
+  const headlinePeriods=adjusted && work.length ? work : plan;
+  const headline=briefDutyTime(headlinePeriods,a.day);
   const flags=[exclusion,unresolved && "Times need review",warnings.length && "Cover gap"].filter(Boolean);
   const summary=absent.length && !unresolved ? (away ? a.kind : category==="Sick leave" ? "Sick" : category)+" · "+elapsedLabel(intervalMinutes(absent))+" · "+cardDates(absent) :
     unavailable.length ? "Unavailable · "+cardDates(unavailable) :
@@ -452,7 +453,7 @@ function shiftChip(a, gaps, outcome, credits, dutyDay) {
     (outcome?.extraPaid ? detailSection("Additional paid credit",cardLine(hours(outcome.extraPaid)+" h")) : "")+
     detailSection("Needs attention",attention.map(cardLine).join(""));
   const classes=(away ? "leave-chip "+leaveStyles[category][0] : style)+(warnings.length ? " problem" : "");
-  const card=plannerCard({style:"shift-card "+classes,title,time:headline,icon:away ? leaveStyles[category][1] : icon,
+  const card=plannerCard({style:"shift-card "+classes,title,time:headline,periodCount:headlinePeriods.length,icon:away ? leaveStyles[category][1] : icon,
     iconMinutes:away ? intervalMinutes(absent) : undefined,markers,caption:adjusted ? summary : "",dutyDay,action:["edit",a.id],actionLabel:["Shift details",getPerson(a.person).name,short(a.day),title,headline].join(", "),
     selected:draft?.id===a.id,summary,details:info});
   return window.MaryAccess.withPlannerNote(card,esc(data.ledger.shiftNotes?.[a.id]));

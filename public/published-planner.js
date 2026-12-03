@@ -160,6 +160,7 @@ function publicationGroups(p,legacyDirectory,viewerPerson,compact,includeStaffId
           if (coverDetails) entry.coverDetails=coverDetails;
           const shown=available.length ? available : absent.length ? absent : unavailable.length ? unavailable : blocked;
           entry.headline=shown.length>2 ? briefDutyTime(shown.slice(0,1),shift.day)+" +"+(shown.length-1)+" intervals" : briefDutyTime(shown,shift.day);
+          if (shown.length>1 && shift.status!=="Requested") entry.periodCount=shown.length;
           if (shift.status==="Requested") entry.headline+=" · Requested";
           if (absent.length) entry.note=(available.length ? "Unavailable · " : "")+elapsedLabel(intervalMinutes(absent))+" · "+cardDates(absent);
           else if (unavailable.length) entry.note="Unavailable · "+cardDates(unavailable);
@@ -206,7 +207,10 @@ function publicationGroups(p,legacyDirectory,viewerPerson,compact,includeStaffId
             time: "",
           };
     if (coverDetails) entry.coverDetails=coverDetails;
-    if (dutyDetail) entry.dutyDetail=dutyDetail;
+    if (dutyDetail) {
+      entry.dutyDetail=dutyDetail;
+      if (intervals.length>1 && shift.status!=="Requested") entry.periodCount=intervals.length;
+    }
     addDuty(day,entry);
   }
   const sessions=compact && p.sessions && p.intervalsVersion>=18 ? compactPublishedSessions(p) : p.sessions ?? [];
