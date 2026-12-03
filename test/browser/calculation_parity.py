@@ -67,7 +67,9 @@ def check(page, view, signer, signer_view, reader, staff, navigate, request, dec
     expect(night).to_contain_text("20:30–08:00 Mon")
     expect(night_card.locator("summary")).to_have_text("Training · Mon 7 Dec")
     night_card.locator("summary").click()
-    expect(night_card.locator(".card-breakdown")).to_contain_text("Training affects cover Mon 7 Dec 07:00–08:00")
+    training=night_card.locator(".card-timeline li").filter(has_text="Training")
+    expect(training).to_contain_text("07:00–08:00")
+    expect(night_card.locator(".timeline-date").last).to_have_text("Mon 7 Dec")
     tab(view,"payroll")
     view.locator("#payPerson").select_option(person)
     detail=view.locator(".pay .dayline").filter(has=view.locator('[data-actual="'+shift["id"]+'"]'))
@@ -105,7 +107,9 @@ def check(page, view, signer, signer_view, reader, staff, navigate, request, dec
     expect(sunday.locator(".card-breakdown")).to_be_hidden()
     sunday.locator("summary").press("Enter")
     expect(sunday.locator(".card-breakdown")).to_be_visible()
-    expect(sunday).to_contain_text("Training affects cover Mon 7 Dec 07:00–08:00")
+    training=sunday.locator(".card-timeline li").filter(has_text="Training")
+    expect(training).to_contain_text("07:00–08:00")
+    expect(sunday.locator(".timeline-date").last).to_have_text("Mon 7 Dec")
     rows = next(p for p in ledger["closed"]["report"] if p["id"] == person)["rows"]
     assert [(r["Care worked"],r["Weekend worked"],r["Training paid"]) for r in rows] == [
         (1050,630,15),(0,0,60),(1110,690,0),(0,0,0)]

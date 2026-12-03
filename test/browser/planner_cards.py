@@ -32,7 +32,7 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
 
     for host, view in [(page, manager), (reader, staff)]:
         cards = view.locator(".scroller .chip")
-        mixed = cards.filter(has_text=course)
+        mixed = cards.filter(has=view.locator(".card-title",has_text=course))
         expect(mixed).to_have_count(1)
         expect(mixed.locator(".card-symbol[aria-label*='Training']")).to_be_visible()
         if view is staff:
@@ -58,7 +58,10 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
                 toggle.press("Enter")
                 expect(fold).to_be_visible()
                 expect(fold).to_contain_text(course)
-                expect(fold).to_contain_text("45 min attended")
+                if mixed.locator(".attendance-breakdown").count():
+                    expect(fold.locator(".attendance-segment").filter(has_text="Attended")).to_contain_text("45m")
+                else:
+                    expect(fold).to_contain_text("45 min")
                 assert mixed.bounding_box()["height"]>heights[0]
                 assert cards.evaluate_all("cs=>new Set(cs.filter(c=>!c.querySelector('details[open]')).map(c=>c.offsetHeight)).size===1")
                 toggle.press("Space")

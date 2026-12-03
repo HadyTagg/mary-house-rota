@@ -44,6 +44,21 @@ function compactDuration(minutes) {
   return (hours ? hours+"h" : "")+(remaining || !hours ? remaining+"m" : "");
 }
 
+export function detailSection(heading,content) {
+  return content ? '<section class="detail-section"><h4>'+escapeCard(heading)+'</h4>'+content+'</section>' : "";
+}
+
+export function detailTimeline(heading,rows) {
+  if (!rows.length) return "";
+  const items=rows.map(({date,label,time,minutes,description})=>
+    '<li>'+(date ? '<span class="timeline-date">'+escapeCard(date)+'</span>' : '')+
+    '<span class="timeline-label">'+escapeCard(label)+'</span> '+
+    '<span class="timeline-clock">'+escapeCard(time)+'</span>'+
+    (Number.isFinite(minutes) ? ' <span class="timeline-duration">'+compactDuration(minutes)+'</span>' : '')+
+    (description ? '<span class="timeline-description">'+escapeCard(description)+'</span>' : '')+'</li>').join("");
+  return detailSection(heading,'<ol class="card-timeline">'+items+'</ol>');
+}
+
 export function cardIcon(key, label, minutes) {
   const svg='<svg data-card-icon="'+escapeCard(key)+'" aria-hidden="true" viewBox="0 0 24 24"><path d="'+plannerIcons[key]+'"/></svg>';
   const amount=compactDuration(minutes);
@@ -77,10 +92,10 @@ export function plannerCard({style, title, time, icon, iconLabel, iconMinutes, m
       '"'+(dutyDay==null ? "" : ' data-dutyday="'+escapeCard(dutyDay)+'"')+' aria-label="'+label+(totals.length ? ', '+escapeCard(totals.join(', ')) : '')+'">'+face+'</button>' : '<div class="card-face">'+face+'</div>')+
     '<details class="card-details"><summary aria-label="Details for '+escapeCard([title,summary || time].filter(Boolean).join(", "))+'" title="Card details">'+
     '<span class="visually-hidden">'+escapeCard(summary || title)+'</span></summary>'+
-    '<div class="card-breakdown"><strong>'+escapeCard(title)+'</strong>'+(totals.length ? cardLine(totals.join(' · ')) : '')+details+'</div></details></div>';
+    '<div class="card-breakdown"><strong>'+escapeCard(title)+'</strong>'+details+'</div></details></div>';
 }
 
-export function trainingCard({title, time, status="Training", duration, minutes, segments, sessionId, review, unpaid}) {
+export function trainingCard({title, date, time, status="Training", duration, minutes, segments, sessionId, review, unpaid, recordedOnly}) {
   const absent=status==="Unavailable";
   const statusText=absent ? (unpaid ? "Unpaid absence" : "Sick leave") : status;
   const markers=[];
@@ -90,16 +105,28 @@ export function trainingCard({title, time, status="Training", duration, minutes,
   }
   if (review) markers.push(["alert","Attendance review required"]);
   const durationLabel=duration && [duration,status==="Booked" ? "booked" : status==="Attended" ? "attended" : "training"].join(" ");
-  const details=(segments ? "" : cardLine([statusText,time].filter(Boolean).join(" · ")))+
-    (durationLabel ? cardLine(durationLabel) : "")+
-    (segments ? '<div class="attendance-breakdown">'+segments.map(s=>
-      '<div class="attendance-segment'+(s.label==="Attended" ? ' attended' : '')+'">'+cardLine(s.label)+
-      '<span class="segment-time">'+escapeCard(s.time)+'</span></div>').join("")+'</div>' : "")+
-    (review ? cardLine("Attendance review required") : "");
+  let details;
+  if (segments) {
+    const attended=segments.findIndex(part=>part.label==="Attended");
+    const lines=segments.map((part,i)=>{
+      let label=part.label;
+      if (attended>=0 && label==="Unpaid") label=i<attended ? "Late arrival · unpaid" : "Left early · unpaid";
+      if (attended>=0 && i>attended && label==="Sick leave") label="Left sick";
+      return '<li class="attendance-segment">'+cardLine(label)+' <span class="segment-time">'+escapeCard(part.time)+'</span>'+
+        (Number.isFinite(part.minutes) ? ' <span class="timeline-duration">'+compactDuration(part.minutes)+'</span>' : '')+'</li>';
+    });
+    details=detailSection("Session attendance",'<ol class="attendance-breakdown">'+lines.join("")+'</ol>');
+  } else if (recordedOnly) {
+    details=detailSection("Scheduled session",cardLine(time))+detailSection("Attendance",cardLine(durationLabel)+cardLine("Arrival and finish times unconfirmed"));
+  } else {
+    const hasClock=time?.includes("–");
+    details=detailSection(statusText,cardLine(time)+(hasClock && minutes!=null ? cardLine(duration || compactDuration(minutes)) : ""));
+  }
+  const attendanceNote=review ? detailSection("Needs attention",cardLine("Check the recorded attendance times.")) : "";
   return plannerCard({title:title || "Training",time,caption:segments ? "" : statusText,iconMinutes:minutes,style:"training"+(segments ? " attendance-card" : ""),
     icon:absent ? (unpaid ? "unpaid" : "heart") : "book",
     iconLabel:absent ? statusText : [statusText==="Training" ? "" : "Training",statusText].filter(Boolean).join(" · "),
-    markers,summary:[statusText,time].join(" "),details,
+    markers,summary:[statusText,time].join(" "),details:(date ? cardLine(date) : "")+details+attendanceNote,
     action:sessionId ? ["session",sessionId] : null,
     actionLabel:[sessionId && "View session", title,statusText,time].filter(Boolean).join(", ")});
 }

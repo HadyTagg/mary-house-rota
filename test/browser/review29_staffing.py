@@ -70,13 +70,18 @@ def run(page, view, other, other_view, reader, staff, navigate, request, decisio
                     expect(card.locator(".card-breakdown")).to_be_hidden()
                     card.locator("summary").click()
                     expect(card.locator(".card-breakdown")).to_be_visible()
+            if week==3:
+                for surface in [view,staff]:
+                    after_midnight=slot(surface).locator(".card-timeline li").filter(has_text="00:00–02:00")
+                    expect(after_midnight.locator(".timeline-date")).to_have_text("Mon 28 Dec")
+                    expect(after_midnight.locator(".timeline-duration")).to_have_text("2h")
             private[pid,week]=slot(view).inner_text()
             public[pid,week]=slot(staff).inner_text()
     print("staff:",public,"manager:",private,flush=True)
     for pid in people:
-        assert "Unavailable" in public[pid,3] and "Mon 28 Dec 00:00–02:00 (2 h)" in public[pid,3]
-        assert "Compassionate" not in public[pid,3] and "Mon 28 Dec 02:00–08:00" in public[pid,3]
-        assert "Compassionate leave" in private[pid,3] and "Mon 28 Dec 02:00–08:00" in private[pid,3]
+        assert "Unavailable" in public[pid,3] and "00:00–02:00" in public[pid,3]
+        assert "Compassionate" not in public[pid,3] and "02:00–08:00" in public[pid,3]
+        assert "Compassionate leave" in private[pid,3] and "02:00–08:00" in private[pid,3]
         assert public[pid,4].strip()==private[pid,4].strip()=="–"
     assert all(prev in request(page,"rota")["ledger"]["publications"] for prev in previous)
     gaps=[g for g in issue[4]["gaps"] if g["day"]==28 and g.get("shiftDay")==27]

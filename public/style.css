@@ -1581,8 +1581,11 @@ body:has(> #connectionVeil) > :not(#connectionVeil) {
   outline-offset: -2px;
 }
 .card-breakdown {
-  margin: 0 6px;
-  padding: 5px 0 6px;
+  margin: 0;
+  padding: 6px;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--bg, white) 25%, white);
+  border-radius: 0 0 5px 5px;
   border-top: 1px solid var(--edge, currentColor);
   font-size: var(--text-caption);
   line-height: var(--leading-body);
@@ -1643,15 +1646,22 @@ body:has(> #connectionVeil) > :not(#connectionVeil) {
 .planner-note { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
 .planner-note-input { display: block; font-family: inherit; resize: vertical; }
 .card-breakdown > span { display: block; margin-top: 4px; }
-.attendance-segment {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0 .4em;
-  padding: 2px 0;
+.detail-section { margin-top: .45rem; }
+.detail-section > h4, .detail-section > span { display: block; }
+.detail-section > h4 { font-size: var(--text-caption); margin: 0 0 2px; }
+.card-timeline, .attendance-breakdown { list-style: none; margin: 0; padding: 0; }
+.card-timeline li, .attendance-segment {
+  border-inline-start: 2px solid var(--edge, currentColor);
+  padding-inline-start: 5px;
+  margin-top: 4px;
 }
-.attendance-segment.attended { font-weight: var(--weight-semibold); }
+.timeline-date, .timeline-label, .timeline-description, .attendance-segment > span:first-child { display: block; }
+.timeline-label, .attendance-segment > span:first-child { font-weight: var(--weight-semibold); }
+.timeline-clock, .segment-time { color: var(--muted); }
+.timeline-date { font-weight: var(--weight-bold); margin: 5px 0 2px; }
+.timeline-clock, .timeline-duration { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.timeline-duration { display: inline-block; margin-inline-start: 2px; font-weight: var(--weight-semibold); }
+.timeline-description { color: var(--muted); }
 .segment-time { white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 

@@ -301,7 +301,7 @@ function checkProtectedCapacity(data,shift,record,added) {
     ledger:{...l,actuals:l.actuals.filter(a=>a.id!==shift.id).concat(record ? [record] : [])}};
   checkReservedCapacity(data,projected,shift.person,shift.id,days);
 }
-function addedWork(work,prior) {
+export function addedWork(work,prior) {
   for (const [s,e] of prior) work=subtractInterval(work,s,e);
   return work;
 }
@@ -2432,6 +2432,63 @@ export function shiftTrainingCover(work,sessions,person) {
   const training=trainingRelease(blocked,sick,person);
   return {available,blocked:training,unavailable:addedWork(blocked,training)};
 }
+// Use the resolved roster intervals for display, keeping each civil date explicit.
+export function plannerTimeRows(rosterDay, groups) {
+  const rows=[];
+  for (const {label,spans,description} of groups) {
+    for (const [start,end] of spans) {
+      for (let lo=start;lo<end;) {
+        const day=dayOfMinute(lo), hi=Math.min(end,(day+1)*1440);
+        rows.push({lo,hi,day,label,description});
+        lo=hi;
+      }
+    }
+  }
+  rows.sort((a,b)=>a.lo-b.lo);
+  const merged=[];
+  for (const row of rows) {
+    const prev=merged.at(-1);
+    if (prev && row.day===prev.day && row.lo<=prev.hi && row.label===prev.label && row.description===prev.description) {
+      prev.hi=Math.max(prev.hi,row.hi);
+    } else merged.push(row);
+  }
+  const dated=merged.some(r=>r.day!==rosterDay);
+  return merged.map(({lo,hi,day,label,description},i)=>({
+    label,time:clock(lo)+"–"+clock(hi),minutes:hi-lo,...(description ? {description} : {}),
+    ...(dated && (!i || merged[i-1].day!==day) ? {date:dateLabel(day,{weekday:"short",day:"numeric",month:"short"})} : {}),
+  }));
+}
+
+// A block can reserve cover even when no training start or finish was recorded.
+export function plannerTrainingGroups(blocked,activities,person,manager=false) {
+  if (!blocked.length) return [];
+  const slots=activities.filter(s=>s.start!=null && s.status!=="Unavailable" && s.people.includes(person))
+    .map(s=>({session:s,span:[s.day*1440+s.start,s.day*1440+s.end]}));
+  const groups=[];
+  for (const block of blocked) {
+    const matches=slots.filter(slot=>overlaps(slot.span,block));
+    const cuts=new Set(block);
+    for (const {span} of matches) {
+      cuts.add(Math.max(span[0],block[0]));
+      cuts.add(Math.min(span[1],block[1]));
+    }
+    const boundaries=[...cuts].sort((a,b)=>a-b);
+    for (let i=1;i<boundaries.length;i++) {
+      const span=boundaries.slice(i-1,i+1);
+      const sessions=matches.filter(slot=>overlaps(slot.span,span)).map(slot=>slot.session);
+      let label="Cover held for untimed training";
+      if (sessions.length) {
+        label="Training";
+        if (manager && sessions.every(s=>s.status==="Booked")) label="Training booked";
+        if (manager && sessions.every(s=>s.status==="Attended" && s.credit===s.end-s.start)) label="Training attended";
+      }
+      const description=manager ? [...new Set(sessions.map(s=>s.title).filter(Boolean))].join(", ") : "";
+      groups.push({label,description,spans:[span]});
+    }
+  }
+  return groups;
+}
+
 export function dayAssignments(d, day) {
   const lo = day * 1440,
     hi = lo + 1440,

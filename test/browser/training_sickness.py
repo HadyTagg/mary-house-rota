@@ -82,7 +82,7 @@ def run(page, view, second, other, reader, staff, navigate, request, decision):
     tab(view, "rota")
     decision("publish",week=week,reason="Publish mixed attendance")
     navigate(reader,f"/planner?week={week}")
-    for workspace, labels in [(view,["Unpaid","Attended","Sick leave"]),
+    for workspace, labels in [(view,["Late arrival · unpaid","Attended","Left sick"]),
                               (staff,["Unavailable","Attended","Unavailable"])]:
         card=workspace.locator(".attendance-card").filter(has_text="Independent learning")
         expect(card).to_have_count(1)

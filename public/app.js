@@ -1,4 +1,4 @@
-import {plannerCard, trainingCard, cardLine, cardKey, plannerIcons, leaveStyles, styleOf} from "./planner-card.js";
+import {plannerCard, trainingCard, cardLine, detailSection, detailTimeline, cardKey, plannerIcons, leaveStyles, styleOf} from "./planner-card.js";
 import {weekFromQuery, dayFromDateInput, isoDay, dayOfMinute, weekOfDay, minuteOfDay, wholeMinutesFromHours} from "./rota-time.js";
 import {groupTrainingAttendance, hasUnpublishedChanges} from "./published-planner.js";
 import {installRoleReordering} from "./role-reorder.js";
@@ -26,7 +26,7 @@ import {
   payrollIssues,
   periodReport, plannerWeekHours, trainingToReconcile, trainingRemovalCredit,
   clipIntervals, coverRanges, briefDutyTime, cardDates, elapsedLabel, cardTime, dutyTime, absentRanges,
-  shiftTrainingCover,
+  shiftTrainingCover, plannerTimeRows, plannerTrainingGroups, addedWork,
   overlaps,
   projectActualAttendance, attendanceLock,
   workedEntries,
@@ -379,7 +379,7 @@ function alongsideCredits() {
   }
   return credits;
 }
-function shiftChip(a, gaps, outcome, credits, dutyDay, dayDetails="") {
+function shiftChip(a, gaps, outcome, credits, dutyDay) {
   const [style, icon]=styleOf(a.kind);
   const category=outcome?.absence?.category ?? outcome?.category;
   const work=coverRanges(a,outcome);
@@ -390,7 +390,7 @@ function shiftChip(a, gaps, outcome, credits, dutyDay, dayDetails="") {
   const detail=outcomeLines(a,outcome);
   const unresolved=timingUnresolved(a,outcome);
   const adjusted=outcome && !unresolved && !away && !absent.length && detail;
-  const warnings=gaps.map(g=>gapLabel(g)+" · "+(g.band==="Daily" ? short(g.day)+" · Daily cover" :
+  const warnings=gaps.map(g=>gapName(g)+" gap"+" · "+(g.band==="Daily" ? short(g.day)+" · Daily cover" :
     g.band+" · "+cardTime([[g.day*1440+g.start,g.day*1440+g.end]],a.day)));
   const role=assignedRole(data,a);
   const title=(away ? category : a.kind)+(dutyDay!=null && dutyDay!==a.day ? " from "+short(a.day) : "");
@@ -414,7 +414,7 @@ function shiftChip(a, gaps, outcome, credits, dutyDay, dayDetails="") {
       const existing=markers.find(([k])=>k===key);
       if (existing && Number.isFinite(existing[2])) existing[2]+=intervalMinutes(spans);
       else if (!existing) markers.push([key,label,intervalMinutes(spans)]);
-      trainingAbsence.push(label+" during training "+cardTime(spans,a.day,true));
+      trainingAbsence.push({label:label+" during training",spans});
     }
   }
   if (blocked.length) {
@@ -422,15 +422,33 @@ function shiftChip(a, gaps, outcome, credits, dutyDay, dayDetails="") {
     markers.push(["book","Training affects cover",known.length ? intervalMinutes(known) : undefined]);
   }
   if (flags.length) markers.push(["alert",flags.join(" · ")]);
-  const info=dayDetails+cardLine(short(a.day)+" · "+roleText(role))+cardLine("Planned "+cardTime(plan,a.day))+
-    (summary!=="Shift details" ? cardLine(summary) : "")+
-    detail+credits.map(c=>cardLine(c.label)).join("")+
-    (away && bookingFor(data,a.id)?.week!=null ? cardLine("Whole week") : "")+
-    trainingAbsence.map(cardLine).join("")+
-    (blocked.length ? cardLine("Training affects cover "+cardTime(blocked,a.day,true)) : "")+
-    (!exclusion && (blocked.length || unavailable.length) ? cardLine("Available for cover "+(cardTime(available,a.day) || "none")) : "")+
-    flags.filter(f=>f!=="Cover gap").map(cardLine).join("")+
-    warnings.map(w=>'<span class="flag">'+w+'</span>').join("");
+  const recorded=outcome && !outcome.assumed && !outcome.pending && !unresolved;
+  const timedRecord=recorded && outcome.intervals!=null;
+  const groups=[{label:exclusion ? (timedRecord ? "Worked" : "On duty") :
+    blocked.length || unavailable.length ? "Available for cover" : timedRecord ? "Worked" : "On duty",spans:available},
+    {label:category,spans:absent},...trainingAbsence,...plannerTrainingGroups(blocked,weekActivities,a.person,true)];
+  if (timedRecord && work.length) {
+    const first=work[0][0], last=work.at(-1)[1];
+    for (const [lo,hi] of addedWork(plan,[...work,...absent])) {
+      const label=hi===first && plan.some(([start,end])=>start<first && first<end) ? "Late start" :
+        lo===last && plan.some(([start,end])=>start<last && last<end) ? "Early finish" : "Outside recorded hours";
+      groups.push({label,spans:[[lo,hi]]});
+    }
+  }
+  const attention=[exclusion,unresolved && "Attendance times need checking before cover can be confirmed.",...warnings].filter(Boolean);
+  const hasTimeline=absent.length || blocked.length || unavailable.length || timedRecord;
+  const attendance=unresolved ? "" : hasTimeline && groups.some(group=>group.spans.length) ?
+    detailTimeline("Shift timeline",plannerTimeRows(a.day,groups)) :
+    recorded && !work.length ? detailSection("Attendance",cardLine("No hours worked")) :
+    outcome?.assumed ? detailSection("Attendance",cardLine("Assumed worked as rostered")) :
+    recorded && outcome.category==="Care worked" ? detailSection("Recorded care hours",cardLine(hours(outcome.minutes)+" h")) : "";
+  const booking=away && bookingFor(data,a.id);
+  const info=cardLine(short(a.day)+" · "+roleText(role))+
+    detailSection("Rostered "+(away ? a.kind.toLowerCase()+" shift" : "shift"),plan.map(span=>cardLine(cardTime([span],a.day))).join(""))+
+    attendance+
+    detailSection("Leave credit",credits.map(c=>cardLine(c.label)).join("")+(booking?.week!=null ? cardLine("Whole-week booking") : ""))+
+    (outcome?.extraPaid ? detailSection("Additional paid credit",cardLine(hours(outcome.extraPaid)+" h")) : "")+
+    detailSection("Needs attention",attention.map(cardLine).join(""));
   const classes=(away ? "leave-chip "+leaveStyles[category][0] : style)+(warnings.length ? " problem" : "");
   const card=plannerCard({style:"shift-card "+classes,title,time:headline,icon:away ? leaveStyles[category][1] : icon,
     iconMinutes:away ? intervalMinutes(absent) : undefined,markers,caption:adjusted ? summary : "",dutyDay,action:["edit",a.id],actionLabel:["Shift details",getPerson(a.person).name,short(a.day),title,headline,
@@ -438,17 +456,19 @@ function shiftChip(a, gaps, outcome, credits, dutyDay, dayDetails="") {
   return window.MaryAccess.withPlannerNote(card,esc(data.ledger.shiftNotes?.[a.id]));
 }
 function sessChip(s) {
-  return trainingCard({...s,time:sessionTime(s),sessionId:s.id,
+  return trainingCard({...s,date:short(s.day),time:sessionTime(s),sessionId:s.id,
     minutes:s.status==="Unavailable" ? s.end-s.start : s.credit,
     duration:s.status==="Unavailable" ? null : elapsedLabel(s.credit),
+    recordedOnly:s.status==="Attended" && s.start!=null && s.credit!==s.end-s.start,
     review:s.status==="Attended" && data.ledger.attendance[s.id+"-"+s.people[0]]?.review});
 }
 function plannerGapCard(gap) {
   const title=gap.check==="female" ? gap.have+" of "+gap.need : gapName(gap)+" gap";
   const time=plannerGapTime(gap);
   return plannerCard({style:"problem",title,time,icon:"alert",action:["day",gap.day],
-    details:cardLine(short(gap.day)+" · "+time)+cardLine(gapName(gap)+" · "+gap.have+" of "+gap.need+" in cover")+
-      (gap.check==="female" ? cardLine("Counting roles: "+gap.roles.map(roleText).join(", ")) : "")});
+    details:cardLine(short(gap.day))+detailSection("When",cardLine(time))+
+      detailSection("Staffing",cardLine(gapName(gap))+cardLine(gap.have+" available · "+gap.need+" required"))+
+      (gap.check==="female" ? detailSection("Roles counted",cardLine(gap.roles.map(roleText).join(", "))) : "")});
 }
 function content() {
   const box = $("#content");
@@ -603,7 +623,7 @@ function content() {
               const time=row.weekMarker ? "Whole week" : hours(quarter(row.leave))+" h";
               entries.unshift(plannerCard({style:"leave-chip "+style,icon,title:b.category,
                 iconMinutes:row.weekMarker ? undefined : quarter(row.leave),time:row.weekMarker ? time : short(d),
-                action:["booking",b.id],details:cardLine(short(d)+" · "+time)+cardLine(p.name)}));
+                action:["booking",b.id],details:cardLine(p.name)+detailSection(row.weekMarker ? "Booking" : "Booked leave",cardLine(short(d))+cardLine(time))}));
             }
           }
         out +=
@@ -639,9 +659,6 @@ function content() {
     "</div>";
 }
 function gapName(g) { return g.check === "female" ? "Female staff" : roleText(g.role); }
-function gapLabel(g) {
-  return esc(gapName(g)) + " gap";
-}
 function plannerGapTime(g) {
   return (gapShiftDay(g) < g.day ? "From "+short(gapShiftDay(g))+" " : "") + gapTime(g);
 }
@@ -1534,7 +1551,7 @@ function dayPanel(d) {
       countLabel(sh.length, "scheduled shift", "scheduled shifts") + "</h3>" +
       sh
         .map(
-          ({ shift: a, available, work, recordedWork, plan, carryIn, exclusion, absence }) =>
+          ({ shift: a, available, work, carryIn, exclusion }) =>
             '<div class="dayline"><span>' +
             esc(getPerson(a.person).name+" ("+roleText(assignedRole(data,a))+")") +
             " · " +
@@ -1547,10 +1564,7 @@ function dayPanel(d) {
                 : "No confirmed interval") +
             "</span>" +
             shiftChip(a,g.filter(gap=>affected(data,gap,coverDetails).includes(a.id)),outcomes.get(a.id),
-              credits.filter(c=>c.shift.id===a.id),d,
-              (plan.length ? cardLine("Planned on "+short(d)+" "+cardTime(clipIntervals(plan,[d*1440,(d+1)*1440]),d)) : "")+
-              (recordedWork && work.length ? cardLine("Worked "+cardTime(work,d)) : "")+
-              (absence.length ? cardLine("Unavailable "+cardTime(absence,d)) : ""))+
+              credits.filter(c=>c.shift.id===a.id),d)+
             "</div>",
         )
         .join(""),
