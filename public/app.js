@@ -285,6 +285,7 @@ function rememberSignedReport(handover=null) {
   }
 }
 function render(keep = false) {
+  if (tab !== "rota") window.MaryAccess.leavePlannerFullscreen();
   if (tab!=="payroll") rememberSignedReport();
   window.MaryAccess.replaceWeek(tab === "rota" ? "/manager" : "/" + tab, week);
   mast();
@@ -347,7 +348,7 @@ function render(keep = false) {
       .join("") +
     '</div></div>' +
     (tab === "rota"
-      ? '<div class="toolbar"><div class="filters">' + staffSearchBox(query) +
+      ? '<div class="toolbar planner-toolbar"><div class="filters">' + staffSearchBox(query) +
         '<label class="ctrl">' +
         I("filter") +
         '<select aria-label="Role filter" id="role"><option value="">All roles</option>' +
@@ -364,7 +365,7 @@ function render(keep = false) {
               "</option>",
           )
           .join("") +
-        "</select></label></div></div>"
+        "</select></label></div>" + window.MaryAccess.plannerFullscreenButton + "</div>"
       : "") +
     '<div id="content"></div></section>';
   content();

@@ -1790,3 +1790,83 @@ button.metric-alert:hover { border-color: #bb935d; background: #fbefd9; }
     min-height: 12rem;
   }
 }
+
+.planner-screen-button {
+  min-height: 34px;
+  flex: none;
+  color: var(--action);
+}
+.planner-screen-button svg { width: 16px; height: 16px; }
+[data-planner-screen="exit"] { display: none; }
+
+@media screen and (max-width: 600px) {
+  .planner-toolbar { flex-wrap: nowrap; align-items: center; }
+  .planner-toolbar .filters { min-width: 0; }
+  .planner-screen-button { width: 36px; padding: 0; }
+  .planner-screen-button span { display: none; }
+}
+
+@media screen {
+  html.planner-fullscreen { overflow: hidden; scrollbar-gutter: auto; }
+  .planner-fullscreen #main {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100dvh;
+    flex: none;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    background: white;
+  }
+  .planner-fullscreen #mast,
+  .planner-fullscreen .rota-intro > :not(.week-title),
+  .planner-fullscreen .published-intro :is(.headingline, .sub),
+  .planner-fullscreen #main > .pay-lock,
+  .planner-fullscreen .boardtop,
+  .planner-fullscreen .planner-toolbar,
+  .planner-fullscreen .legend { display: none; }
+
+  .planner-fullscreen .intro { display: block; margin: 0; padding: 0; }
+  .planner-fullscreen .week-title {
+    margin: 0;
+    padding: 4px 8px;
+    width: 100%;
+    font-size: var(--text-compact);
+  }
+  .planner-fullscreen .jump-date { min-height: 32px; }
+  .planner-fullscreen [data-planner-screen="exit"] { display: inline-flex; margin-left: auto; }
+  .planner-fullscreen .board,
+  .planner-fullscreen #content,
+  .planner-fullscreen #publishedGrid {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    min-height: 0;
+    min-width: 0;
+  }
+  .planner-fullscreen #main .board { margin: 0; border: 0; border-radius: 0; box-shadow: none; }
+  .planner-fullscreen .board .scroller { flex: 1 1 0; height: auto; min-height: 0; }
+
+  /* Trim whitespace while letting multiple shifts, names and open details grow naturally. */
+  .planner-fullscreen .scroller table { min-width: 52rem; --name: clamp(10rem, 15vw, 13rem); }
+  .planner-fullscreen .scroller thead th { height: 2.1rem; }
+  .planner-fullscreen .role-row td { height: 1.6rem; }
+  .planner-fullscreen :is(.personrow, .gaprow) td { height: 2.4rem; }
+  .planner-fullscreen :is(.personrow, .gaprow) td:not(:first-child) { padding: 2px; }
+  .planner-fullscreen .person { gap: 6px; padding: 0 6px; }
+  .planner-fullscreen .initials { width: 22px; height: 22px; }
+  .planner-fullscreen .weekly-hours { padding: 0 6px; line-height: var(--leading-compact); }
+  .planner-fullscreen .scroller .chip { min-height: 0; }
+  .planner-fullscreen .scroller :is(.chip:not(.shift-card, .published-card), .card-edit, .published-card > summary) {
+    padding: 2px 5px;
+    min-height: 1.5rem;
+  }
+  .planner-fullscreen .scroller .time { margin-top: 0; }
+  .planner-fullscreen .empty { height: 1.75rem; }
+}
+@media screen and (max-width: 600px) {
+  .planner-fullscreen .week-title { flex-wrap: nowrap; }
+  .planner-fullscreen .jump-date { display: none; }
+  .planner-fullscreen .scroller table { --name: 8rem; }
+}

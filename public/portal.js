@@ -201,7 +201,7 @@ async function planner() {
     dateLabel(current * 7 + 6, { day: "numeric", month: "short", year: "numeric" });
   if (!dollar("#plannerBoard")) {
     main.innerHTML =
-      '<div class="intro"><div><div class="headingline"><h1>Weekly rota</h1><span id="publicationBadge"></span></div>' +
+      '<div class="intro published-intro"><div><div class="headingline"><h1>Weekly rota</h1><span id="publicationBadge"></span></div>' +
       '<p class="sub">Mary House, Hastings</p>' + A.weekNavigation(current, title) +
       '</div></div><section class="board" id="plannerBoard"></section>';
     function changeWeek(chosen) {
@@ -249,7 +249,7 @@ async function planner() {
   }
   board.innerHTML =
     (listing.published
-      ? '<div class="toolbar"><div class="filters"><label class="searchbox"><input id="find" aria-label="Find staff" placeholder="Find staff" value="' +
+      ? '<div class="toolbar planner-toolbar"><div class="filters"><label class="searchbox"><input id="find" aria-label="Find staff" placeholder="Find staff" value="' +
         safe(search) +
         '"></label><label class="ctrl"><select id="role" aria-label="Role filter"><option value="">All roles</option>' +
         [...listing.groups].sort((a,b) => a.role.localeCompare(b.role, "en-GB", {sensitivity:"base"}))
@@ -262,7 +262,7 @@ async function planner() {
               "</option>",
           )
           .join("") +
-        "</select></label></div></div>"
+        "</select></label></div>" + A.plannerFullscreenButton + "</div>"
       : "") +
     '<div id="publishedGrid">' +
     grid() +
@@ -279,6 +279,7 @@ async function planner() {
   }
 }
 function fail(e) {
+  A.leavePlannerFullscreen();
   if (main.isConnected) main.textContent = e.message;
 }
 document.addEventListener("click", (e) => {

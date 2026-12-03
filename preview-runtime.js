@@ -86,6 +86,7 @@ function draw(path,restoring=false) {
   const route = path.split("?")[0];
   const managerPage = account?.access === "Manager" && !account.temporary && Object.hasOwn(managerTabs,route);
   const frame = document.createElement("iframe");
+  frame.allowFullscreen = true;
   frame.title = "Mary House fictional test workspace";
   frame.srcdoc = (managerPage ? pages.manager : pages.portal)
     .replace("__MARY_ROUTE__", () => JSON.stringify(address));

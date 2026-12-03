@@ -116,10 +116,53 @@ import {currentWeek, isoDay, validWeek} from "./rota-time.js";
   });
   if (broadcast) broadcast.onmessage = recheck;
   setInterval(recheck, 12000);
+  const root = document.documentElement;
+  const fullscreenClass = "planner-fullscreen";
+  let plannerScrollY = 0;
+  function fullscreenButton(exit) {
+    const label = exit ? "Exit full screen" : "Full screen";
+    const corners = exit ? "M3 9h6V3m6 0v6h6m0 6h-6v6m-6 0v-6H3" : "M9 3H3v6m12-6h6v6m0 6v6h-6m-6 0H3v-6";
+    return '<button type="button" class="btn planner-screen-button" data-planner-screen="' + (exit ? "exit" : "enter") +
+      '" aria-label="' + label + '" title="' + label + '"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="' +
+      corners + '"/></svg><span>' + label + '</span></button>';
+  }
+  function leavePlannerFullscreen() {
+    if (!root.classList.contains(fullscreenClass)) return;
+    root.classList.remove(fullscreenClass);
+    if (document.fullscreenElement === root) document.exitFullscreen().catch(() => {});
+    window.scrollTo(0, plannerScrollY);
+    if (!document.querySelector("#drawer:not([hidden]), dialog[open]")) {
+      (document.querySelector('[data-planner-screen="enter"]') || document.querySelector("#jumpWeek"))?.focus({preventScroll:true});
+    }
+  }
+  document.addEventListener("click", async event => {
+    const button = event.target.closest("[data-planner-screen]");
+    if (!button) return;
+    if (button.dataset.plannerScreen === "exit") return leavePlannerFullscreen();
+    plannerScrollY = window.scrollY;
+    root.classList.add(fullscreenClass);
+    document.querySelector('[data-planner-screen="exit"]').focus({preventScroll:true});
+    if (document.fullscreenEnabled) {
+      try {
+        await root.requestFullscreen();
+        // The user may already have left the planner while the browser was switching.
+        if (!root.classList.contains(fullscreenClass) && document.fullscreenElement === root) await document.exitFullscreen();
+      } catch { /* Keep the viewport-filling layout when native fullscreen is unavailable. */ }
+    }
+  });
+  document.addEventListener("fullscreenchange", () => {
+    if (!document.fullscreenElement) leavePlannerFullscreen();
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && !event.defaultPrevented &&
+        !document.querySelector("#drawer:not([hidden]), dialog[open]")) leavePlannerFullscreen();
+  });
   const logo = '<img class="trust-logo" src="/martha-trust-logo.png" width="260" height="239" alt="Martha Trust">';
   window.MaryAccess = {
     logo,
     managerTabs,
+    plannerFullscreenButton: fullscreenButton(false),
+    leavePlannerFullscreen,
     replaceWeek(path, week) {
       const target = path + "?week=" + week;
       if (sim) sim.replaceRoute(target);
@@ -135,7 +178,7 @@ import {currentWeek, isoDay, validWeek} from "./rota-time.js";
         '<div class="weeknav"><button class="arrowbtn" id="prev" data-action="prev" aria-label="Previous week"' + (validWeek(week - 1) ? "" : " disabled") + '>‹</button>' +
         '<button class="arrowbtn" id="next" data-action="next" aria-label="Next week"' + (validWeek(week + 1) ? "" : " disabled") + '>›</button>' +
         '<input type="date" id="jumpWeek" class="jump-date" aria-label="Go to week containing date" value="' + isoDay(week*7) + '"></div>' +
-        '<span class="week-range" aria-live="polite">' + title + '</span></nav>';
+        '<span class="week-range" aria-live="polite">' + title + '</span>' + fullscreenButton(true) + '</nav>';
     },
     header(element,me,week,current) {
       const brand = document.createElement("div");
