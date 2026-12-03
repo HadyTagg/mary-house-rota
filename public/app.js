@@ -1,4 +1,5 @@
 import {weekFromQuery, dayFromDateInput, isoDay, dayOfMinute, weekOfDay, minuteOfDay, wholeMinutesFromHours} from "./rota-time.js";
+import {hasUnpublishedChanges} from "./published-planner.js";
 import {installRoleReordering} from "./role-reorder.js";
 import {comparePlannerStaff, installStaffPickers} from "./staff-picker.js";
 import {
@@ -127,6 +128,7 @@ let data,
   toastTimer,
   gridScroll = [0, 0],
   weekMemo = null;
+const publicationStatusByWeek = new Map();
 const activeStaff = () => data.people.filter((p) => !isArchived(data,p.id));
 const getPerson = (id) => data.people.find((p) => p.id === id);
 let coverDetails = [], lastCheckDay;
@@ -149,6 +151,7 @@ function toast(s) {
 const api = window.MaryAccess.call;
 async function reload() {
   data = await api("rota");
+  publicationStatusByWeek.clear();
   if (data.ledger.payrollWindow) {
     payStart = data.ledger.payrollWindow.start;
     periodWeeks = data.ledger.payrollWindow.length;
@@ -284,6 +287,21 @@ function rememberSignedReport(handover=null) {
     }
   }
 }
+function weekStatusBadge(period) {
+  if (!publicationStatusByWeek.has(week))
+    publicationStatusByWeek.set(week,hasUnpublishedChanges(data,week));
+  if (publicationStatusByWeek.get(week)) {
+    const detail=period
+      ? "Payroll locked. This week has unpublished changes."
+      : "Publish this week to share these changes on the staff planner.";
+    return '<span class="rota-status pending" title="'+detail+'">'+
+      (period ? I("lock")+'<span class="visually-hidden">Payroll locked. </span>' : '<span class="status-dot" aria-hidden="true"></span>')+
+      'Unpublished changes</span>';
+  }
+  return period
+    ? '<span class="rota-status locked">' + I("lock") + 'Payroll locked</span>'
+    : '<span class="rota-status">' + I("pencil") + 'Working rota</span>';
+}
 function render(keep = false) {
   if (tab !== "rota") window.MaryAccess.leavePlannerFullscreen();
   if (tab!=="payroll") rememberSignedReport();
@@ -301,12 +319,9 @@ function render(keep = false) {
     sessions = trainingSessionRows("week").filter(row => !row.session.individual),
     sh = data.shifts.filter(s=>weekOfDay(s.day)===week);
   const period = lockedPeriod(data.ledger,week*7);
-  const weekStatus = period
-    ? '<span class="rota-status locked">' + I("lock") + 'Payroll locked</span>'
-    : '<span class="rota-status">' + I("pencil") + 'Working rota</span>';
   main.innerHTML =
     '<div class="intro rota-intro"><div><div class="headingline"><h1>Weekly rota</h1></div>' +
-    '<div class="sub rota-meta"><span>Mary House, Hastings</span>' + weekStatus + '</div></div>' +
+    '<div class="sub rota-meta"><span>Mary House, Hastings</span>' + weekStatusBadge(period) + '</div></div>' +
     window.MaryAccess.weekNavigation(week, weekTitle()) +
     (tab === "rota" && !period ? '<div class="actions">' + button("Copy week","copyWeek") + button("Publish week","publish") +
       button("Add shift", "add", "btn primary", "plus") + '</div>' : "") +

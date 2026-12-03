@@ -38,6 +38,8 @@ const managerFiles = {
   "/app.js": "app.js",
   "/workforce.js": "workforce.js",
   "/core.js": "core.js",
+  "/team-directory.js": "team-directory.js",
+  "/published-planner.js": "published-planner.js",
 };
 server = http.createServer(async (req, res) => {
   res.setHeader("Cache-Control", "no-store, private, max-age=0");

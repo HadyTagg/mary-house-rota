@@ -12,6 +12,7 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     decision("target", day=monday+2, band="Early", counts={"Registered nurse": 1})
     decision("session", day=monday+2, mode="direct", credit=30, title="Week navigation workshop", people=["MH002"])
     decision("publish", week=start, reason="Check published week navigation")
+    request(page, "shift", dict(person="MH001", day=monday+7, kind="Early", parts=[[450, 870]]))
     decision("close", start=start+4, weeks=start+8)
     for host, view, path in [(page, manager, "/manager"), (reader, staff, "/planner")]:
         navigate(host, f"{path}?week={start}")
@@ -24,7 +25,8 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
         def check_week(number):
             expect(date).to_have_value(iso(monday + 7 * number))
             if path == "/manager":
-                expect(view.locator(".rota-status")).to_have_text("Payroll locked" if 4 <= number < 8 else "Working rota")
+                label = "Payroll locked" if 4 <= number < 8 else "Working rota"
+                expect(view.locator(".rota-status")).to_have_text("Unpublished changes" if number == 1 else label)
             else:
                 expect(view.locator("#publishedGrid")).to_be_visible()
 

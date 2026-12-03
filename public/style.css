@@ -172,7 +172,7 @@ p {
   align-items: center;
   justify-content: center;
   gap: .4em;
-  min-inline-size: 9em;
+  min-inline-size: 12em;
   padding: .25em .65em;
   border-radius: 1em;
   background: var(--sky-pale);
@@ -183,7 +183,8 @@ p {
   white-space: nowrap;
 }
 .rota-status svg { width: 1.15em; height: 1.15em; }
-.rota-status.locked { background: #faf0db; color: var(--text-warning); }
+.rota-status .status-dot { width: .5em; height: .5em; border-radius: 50%; background: currentColor; }
+.rota-status.pending, .rota-status.locked { background: #faf0db; color: var(--text-warning); }
 .draft:before {
   content: "";
   width: 6px;
@@ -1807,7 +1808,7 @@ body:has(> #connectionVeil) > :not(#connectionVeil) {
 .metric-alert .metric-value { color: var(--text-warning); }
 button.metric:hover { border-color: #719bb3; background: var(--pale); }
 button.metric-alert:hover { border-color: #bb935d; background: #fbefd9; }
-.metric-label, .metric-detail {
+.visually-hidden, .metric-label, .metric-detail {
   position: absolute;
   width: 1px;
   height: 1px;

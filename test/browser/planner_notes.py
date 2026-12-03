@@ -47,6 +47,8 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     shared = "Bring the <handover> folder\nto reception."
     private = "Private fictional absence reason"
     navigate(page, f"/manager?week={week}")
+    status = manager.locator(".rota-status")
+    expect(status).to_have_text("Working rota")
     manager.locator(f'[data-new="{person},{day}"]').click()
     act(manager, "quickDetails")
     manager.get_by_label("Note (optional)",exact=True).fill(shared)
@@ -54,6 +56,11 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     expect(manager.locator("#shiftNote")).to_have_value(shared)
     act(manager, "save")
     expect(manager.locator("#drawer")).to_be_hidden()
+    expect(status).to_have_text("Unpublished changes")
+    act(manager, "next")
+    expect(status).to_have_text("Working rota")
+    act(manager, "prev")
+    expect(status).to_have_text("Unpublished changes")
     state = request(page, "rota")
     shift = next(s for s in state["shifts"] if s["person"] == person and s["day"] == day)
     edit = manager.locator(f'[data-edit="{shift["id"]}"]').first
@@ -78,6 +85,7 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     navigate(page, f"/manager?week={week}")
     edit.click()
     manager.get_by_role("button", name="Amend sickness").click()
+    expect(status).to_have_text("Working rota")
     expect(manager.locator("#absenceReason")).to_have_value(private)
     manager.locator("#absenceReason").fill("Updated private reason")
     commit(manager)
@@ -86,6 +94,7 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     expect(manager.locator("#absenceReason")).to_have_value("Updated private reason")
     manager.locator("#absenceReason").fill("")
     commit(manager)
+    expect(status).to_have_text("Working rota")
     assert "absenceReason" not in request(page,"rota")["ledger"]["bookings"][-1]
 
     noted_manager = read_note(manager, shared)
@@ -97,7 +106,11 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     manager_chip=edit.locator("xpath=ancestor-or-self::*[contains(concat(' ',normalize-space(@class),' '),' chip ')][1]")
     assert card_geometry(manager_chip) == noted_manager
     assert issued == request(reader, path)
-    decision("publish", week=week, reason="Publish note removal")
+    expect(status).to_have_text("Unpublished changes")
+    act(manager, "publish")
+    manager.locator("#pubReason").fill("Publish note removal")
+    commit(manager)
+    expect(status).to_have_text("Working rota")
     navigate(reader, f"/planner?week={week}")
     expect(staff.locator(".personrow").first).to_be_visible()
     expect(staff.get_by_role("button",name="View note",exact=True)).to_have_count(0)

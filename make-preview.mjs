@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from "node:fs";
-import { demoRota, originalDirectory } from "./seed.mjs";
+import { demoRota } from "./seed.mjs";
 const read = (p) => readFileSync(new URL(p, import.meta.url), "utf8"),
   local = (p) => read("public/" + p);
 const plain = (s) =>
@@ -10,6 +10,7 @@ const plain = (s) =>
 const routes = plain(local("manager-routes.js"));
 const time = plain(local("rota-time.js"));
 const core = ["rota-time.js", "core.js", "workforce.js","audit-model.js"].map((n) => plain(local(n))).join("\n");
+const planner = ["team-directory.js","published-planner.js"].map(n=>plain(local(n))).join("\n");
 const inline = (s) =>
   "<script>" + s.replace(/<\/script/gi, "<\\/script") + "</script>";
 const bridge = `(()=>{
@@ -32,17 +33,16 @@ const page = (name, app) =>
     )
     .replaceAll("/martha-trust-logo.png", logoData);
 const pages = {
-  manager: page("index.html", plain(local("role-reorder.js")) + "\n" + core + "\n" + plain(local("app.js"))),
+  manager: page("index.html", plain(local("role-reorder.js")) + "\n" + core + "\n" + planner + "\n" + plain(local("app.js"))),
   portal: page("portal.html", time+"\n"+plain(local("audit-csv.js"))+"\n"+plain(local("portal.js"))),
 };
 const script =
   "(()=>{const fixture=" +
   JSON.stringify(demoRota()) +
-  ";const originalDirectory=()=>" + JSON.stringify(originalDirectory()) +
   ";const pages=" +
   JSON.stringify(pages) +
   ";\n" +
-  routes + "\n" + core +
+  routes + "\n" + core + "\n" + planner +
   "\n" +
   plain(read("published.mjs")) +
   "\n" +

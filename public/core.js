@@ -2206,13 +2206,6 @@ export function applyDecision(data, input, actor, stamp) {
     if (!validWeek(input.week)) throw Error("Unknown week.");
     requireOpenDates(l,input.week*7,input.week*7+6);
     const shifts=weekAssignments(data,input.week);
-    const shiftIds=new Set(shifts.map(s=>s.id));
-    const attendance=new Map(l.actuals.map(r=>[r.id,r]));
-    const dutyDays=dutyDates(shifts.filter(s=>weekOfDay(s.day)===input.week)
-      .flatMap(s=>coverRanges(s,attendance.get(s.id))));
-    const activities=learningActivities(data).filter(s=>weekOfDay(s.day)===input.week);
-    const issuedActivities=plannerSessionCards(data,activities,attendance).map(a=>a.status==="Unavailable"
-      ? {status:a.status,day:a.day,people:a.people,start:a.start,end:a.end} : a);
     const warnings = issueConflicts(data,input.week,input.week*7,shifts);
     if (warnings.some((x) => x.firm))
       throw Error(
@@ -2229,38 +2222,15 @@ export function applyDecision(data, input, actor, stamp) {
       throw Error("Enter the manager’s reason for publishing with gaps.");
     l.publications.push({
       version: l.publications.length + 1,
-      week: input.week,
       actor,
       stamp,
       reason,
       gaps,
       dailyMet,
-      intervalsVersion: 18,
-      trainingBlocks: structuredClone(
-        floorTraining(data).filter(
-          (s) => weekOfDay(s.day)===input.week || dutyDays.has(s.day),
-        ),
-      ),
       warnings,
-      absences: publicationRecords(
-        l.actuals.filter(
-          (a) => shiftIds.has(a.id) || weekOfDay(a.day)===input.week,
-        ),
-      ),
-      bookings: publicationRecords(
-        (l.bookings || []).filter((b) =>
-          b.rows.some((r) => weekOfDay(r.day) === input.week),
-        ),
-      ),
-      roleLabels: structuredClone(roleList(data)),
-      ...(l.plannerRoleOrder ? {plannerRoleOrder: [...l.plannerRoleOrder]} : {}),
-      staff: weeklyDirectory(data,input.week,activities),
-      shiftNotes: Object.fromEntries(shifts.filter(s=>l.shiftNotes?.[s.id]).map(s=>[s.id,l.shiftNotes[s.id]])),
-      shiftRoles: Object.fromEntries(shifts.map(s=>[s.id,assignedRole(data,s)])),
       minima: structuredClone(data.minima),
       targets: structuredClone(l.targets),
-      shifts: structuredClone(shifts),
-      sessions: structuredClone(issuedActivities),
+      ...structuredClone(workingPublication(data,input.week,shifts)),
     });
   } else if (input.type === "close") {
     if (!data.people.length) throw Error("Add staff before signing a payroll handover.");
@@ -2341,6 +2311,40 @@ export function weeklyDirectory(data,week,activities) {
     const dayRoles=Array.from({length:7},(_,i)=>roleOn(data,p,week*7+i));
     return {id:p.id,name:p.name,role:dayRoles[0],...(dayRoles.some(r=>r!==dayRoles[0]) ? {dayRoles} : {})};
   });
+}
+// The working staff planner and an issued week use the same snapshot fields.
+export function workingPublication(data,week,shifts=weekAssignments(data,week)) {
+  const l=data.ledger;
+  const shiftIds=new Set(shifts.map(s=>s.id));
+  const attendance=new Map(l.actuals.map(r=>[r.id,r]));
+  const dutyDays=dutyDates(shifts.filter(s=>weekOfDay(s.day)===week)
+    .flatMap(s=>coverRanges(s,attendance.get(s.id))));
+  const allActivities=learningActivities(data);
+  const activities=allActivities.filter(s=>weekOfDay(s.day)===week);
+  const issuedActivities=plannerSessionCards(data,activities,attendance).map(a=>a.status==="Unavailable"
+    ? {status:a.status,day:a.day,people:a.people,start:a.start,end:a.end} : a);
+  return {
+    week,
+    intervalsVersion: 18,
+    trainingBlocks: floorTraining(data,allActivities).filter(s=>weekOfDay(s.day)===week || dutyDays.has(s.day)),
+    absences: publicationRecords(
+      l.actuals.filter(
+        (a) => shiftIds.has(a.id) || weekOfDay(a.day)===week,
+      ),
+    ),
+    bookings: publicationRecords(
+      (l.bookings || []).filter((b) =>
+        b.rows.some((r) => weekOfDay(r.day) === week),
+      ),
+    ),
+    roleLabels: roleList(data),
+    ...(l.plannerRoleOrder ? {plannerRoleOrder: [...l.plannerRoleOrder]} : {}),
+    staff: weeklyDirectory(data,week,activities),
+    shiftNotes: Object.fromEntries(shifts.filter(s=>l.shiftNotes?.[s.id]).map(s=>[s.id,l.shiftNotes[s.id]])),
+    shiftRoles: Object.fromEntries(shifts.map(s=>[s.id,assignedRole(data,s)])),
+    shifts,
+    sessions: issuedActivities,
+  };
 }
 export function weekAssignments(data,week,firstDay=week*7) {
   const start=Math.max(week*7,firstDay), end=(week+1)*7;
@@ -2570,8 +2574,8 @@ export function learningActivities(data) {
   }
   return activities;
 }
-export function floorTraining(data) {
-  return learningActivities(data).flatMap(activity=>{
+export function floorTraining(data,activities=learningActivities(data)) {
+  return activities.flatMap(activity=>{
     if (activity.start != null) return [activity];
     if (unknownLearning(data,activity,activity.people[0])) return [{...activity,start:0,end:1440}];
     return [];
