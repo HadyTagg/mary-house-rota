@@ -365,7 +365,8 @@ export function auditSnapshot(d) {
   for(const a of l.contractChanges||[])add("contract",[a.person,a.week,a.once].join("/"),a,a.person,a.week*7,a.week*7+(a.once ? 6 : 0));
   for(const o of l.agreementOverrides || [])add("agreement override",o.id,{id:o.id, person:o.person, day:o.day, shift:o.shift, status:o.status, reason:o.reason},o.person,o.day);
   for(const a of l.agreements||[])add("agreement",a.id,a,a.person,a.from,a.to);
-  if (l.overviewRoles) add("planner layout","shift overview roles",{roles:l.overviewRoles});
+  const overviewRoles = l.overviewRolesByBand ?? l.overviewRoles;
+  if (overviewRoles) add("planner layout","shift overview roles",{roles:overviewRoles});
   if (l.plannerRoleOrder) add("planner layout","role order",{roles:l.plannerRoleOrder});
   for(const a of roleList(d))add("role",a.id,a);
   for(const [person,list] of Object.entries(l.roleDates||{}))for(const a of list)add("role assignment",person+"/"+a.day,a,person,a.day);

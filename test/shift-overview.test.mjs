@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import {savedOverviewRoles} from "../public/workforce.js";
 import {demoRota, seed} from "../seed.mjs";
-import {gapShiftDay, shiftStaffingOverview, staffing} from "../public/core.js";
+import {applyDecision, gapShiftDay, shiftStaffingOverview, staffing} from "../public/core.js";
 
 test("weekly overview has the same short intervals as staffing checks for every shift and role", () => {
   const data=seed();
@@ -110,7 +111,23 @@ test("daily overview uses the same distinct available people and dated targets a
   const checks = [];
   staffing(data,0,entry => { if (entry.band === "Daily") checks.push([entry.day,entry.role,entry.have,entry.need]); });
   const daily = shiftStaffingOverview(data,0).Daily.flatMap((roles,day) =>
-    [...roles].map(([id,[entry]]) => [day,id,entry.have,entry.need]));
+    [...roles].filter(([, [entry]]) => entry.need).map(([id,[entry]]) => [day,id,entry.have,entry.need]));
   assert.deepEqual(daily, [[2,role,1,1],[3,role,0,1],[4,role,0,1]]);
   assert.deepEqual(daily, checks);
+});
+
+test("legacy shared role choices survive section edits, empty selections and older clients", () => {
+  const data=demoRota();
+  data.ledger.overviewRoles=["Chef"];
+  const shared={Early:["Chef"],Late:["Chef"],Night:["Chef"]};
+  assert.deepEqual(savedOverviewRoles(data.ledger),shared);
+  const save=fields=>applyDecision(data,{type:"overviewRoles",rev:data.ledger.rev,...fields},"manager","2026-12-04T12:00:00Z");
+  save({rolesByBand:{Early:["Registered nurse"],Daily:[]}});
+  const expected={...shared,Early:["Registered nurse"],Daily:[]};
+  assert.deepEqual(data.ledger.overviewRolesByBand,expected);
+  assert.throws(()=>save({rolesByBand:{Early:[],Daily:["unknown role"]}}));
+  assert.deepEqual(data.ledger.overviewRolesByBand,expected);
+  save({roles:["Support worker"]});
+  assert.deepEqual(data.ledger.overviewRoles,["Support worker"]);
+  assert.deepEqual(data.ledger.overviewRolesByBand,{Early:["Support worker"],Late:["Support worker"],Night:["Support worker"],Daily:[]});
 });

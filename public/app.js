@@ -4,7 +4,7 @@ import {groupTrainingAttendance, hasUnpublishedChanges} from "./published-planne
 import {installRoleReordering} from "./role-reorder.js";
 import {comparePlannerStaff, installStaffPickers} from "./staff-picker.js";
 import {
-  roleList, orderedPlannerRoles, roleTitle, isArchived,
+  roleList, orderedPlannerRoles, savedOverviewRoles, roleTitle, isArchived,
   roleName,
   contractAt, contractPatternAt, contractTerms, updatedContractChanges,
   agreementConflicts,
@@ -42,7 +42,7 @@ import {
   dateAt,
   dateLabel,
   hours,
-  shiftBands, shiftStaffingOverview, activeStaffing, londonDay, quarter, fridayLongMinutes, gapOnDay, femaleTargetFor, matchesStaffingGap,
+  overviewBands, shiftStaffingOverview, activeStaffing, londonDay, quarter, fridayLongMinutes, gapOnDay, femaleTargetFor, matchesStaffingGap,
   targetFor,
   affected,
   validate,
@@ -734,27 +734,43 @@ function coverRange(intervals, key) {
   const low = Math.min(...values), high = Math.max(...values);
   return low === high ? String(low) : low + "–" + high;
 }
-function defaultOverviewRoles(shifts) {
+function overviewRolesFor(band, shifts) {
+  const saved = savedOverviewRoles(data.ledger)[band];
+  if (saved) return saved;
   const active = roleList(data).filter(role => !role.archived);
-  const selected = new Set(careRoles.filter(id => active.some(role => role.id === id)));
+  const selected = new Set(band === "Daily" ? [] : careRoles.filter(id => active.some(role => role.id === id)));
   for (const shift of shifts) {
     for (const [role, spans] of shift)
-      if (role !== null && spans.some(s => s.need || (careRoles.includes(role) && s.have))) selected.add(role);
+      if (role !== null && spans.some(s => s.need || (band !== "Daily" && careRoles.includes(role) && s.have))) selected.add(role);
   }
   return [...selected];
 }
 function overviewRoleSettings() {
-  const roles = roleList(data);
-  let chosen = data.ledger.overviewRoles;
-  if (!chosen) {
-    const overview = shiftStaffingOverview(data, week);
-    chosen = defaultOverviewRoles(shiftBands.flatMap(band => overview[band]));
-  }
+  const overview = shiftStaffingOverview(data, week);
+  const options = roleList(data).map(r => [r.id, r.name+(r.archived ? " · Archived" : "")]);
+  const sections = overviewBands.map(band => [band, band === "Daily" ? "Daily cover" : band]);
+  const fields = sections.map(([band, label]) =>
+    '<fieldset data-overview-section="'+band+'"'+(band === "Early" ? "" : " hidden")+'><legend>Roles to show · '+label+'</legend>'+ticks("overviewRole"+band, options, overviewRolesFor(band, overview[band]))+'</fieldset>');
   decisionForm("Shift overview roles", "Rota planning",
-    '<fieldset><legend>Roles to show in shift overviews</legend>'+
-    ticks("overviewRole", roles.map(r => [r.id, r.name+(r.archived ? " · Archived" : "")]), chosen)+'</fieldset>'+
-    '<p class="sub">If a hidden role is understaffed, the shift still shows <strong>Short</strong>. Select <strong>Short</strong> to see which role needs cover.</p>',
-    () => ({type:"overviewRoles", roles:tickValues("overviewRole")}));
+    select("Overview section", "overviewBand", sections, "Early")+fields.join("")+
+    '<p class="sub">Hidden roles still count towards the section’s staffing status.</p>',
+    () => {
+      const rolesByBand = {};
+      for (const band of overviewBands) {
+        const inputs = drawer.querySelectorAll('[name="overviewRole'+band+'"]');
+        if ([...inputs].some(input => input.checked !== input.defaultChecked))
+          rolesByBand[band] = tickValues("overviewRole"+band);
+      }
+      if (!Object.keys(rolesByBand).length) {
+        const band = $("#overviewBand").value;
+        rolesByBand[band] = tickValues("overviewRole"+band);
+      }
+      return {type:"overviewRoles", rolesByBand};
+    });
+  $("#overviewBand").onchange = event => {
+    for (const field of drawer.querySelectorAll("[data-overview-section]"))
+      field.hidden = field.dataset.overviewSection !== event.target.value;
+  };
 }
 function coverStatusCell(band, index, status, label = status) {
   const style = status === "Short" ? "short" : status === "Met" ? "met" : "";
@@ -764,25 +780,24 @@ function coverStatusCell(band, index, status, label = status) {
     '" data-cover-index="'+index+'" aria-label="'+esc(title+', '+long(week*7+index)+', '+label+', view breakdown')+'">'+
     symbol+esc(label)+'</button></td>';
 }
-function dailyCoverRow(days) {
-  if (!days.some(roles => roles.size)) return "";
-  const cells = days.map((roles, index) => {
-    if (!roles.size) return '<td>No target</td>';
-    const short = [...roles].filter(([, [s]]) => s.have < s.need);
-    if (!short.length) return coverStatusCell("Daily", index, "Met");
-    const [role, [s]] = short[0];
-    const label = short.length === 1 ? roleText(role)+" · "+(s.need-s.have)+" short" : short.length+" roles short";
-    return coverStatusCell("Daily", index, "Short", label);
-  });
-  return '<tbody><tr class="cover-band"><th scope="row">Daily cover</th>'+cells.join("")+'</tr></tbody>';
+function dailyStatusCell(roles, index) {
+  const targets = [...roles].filter(([, [s]]) => s.need);
+  if (!targets.length) return '<td>No target</td>';
+  const short = targets.filter(([, [s]]) => s.have < s.need);
+  if (!short.length) return coverStatusCell("Daily", index, "Met");
+  const [role, [s]] = short[0];
+  const label = short.length === 1 ? roleText(role)+" · "+(s.need-s.have)+" short" : short.length+" roles short";
+  return coverStatusCell("Daily", index, "Short", label);
 }
 function overviewView() {
   overviewWeek = shiftStaffingOverview(data, week);
   const days = Array.from({length:7}, (_, i) => week*7+i);
   let otherRolesAvailable = false;
-  const sections = shiftBands.map(band => {
+  const sections = overviewBands.map(band => {
     const shifts = overviewWeek[band];
-    const visible = new Set(data.ledger.overviewRoles ?? defaultOverviewRoles(shifts));
+    const daily = band === "Daily";
+    if (daily && !shifts.some(roles => [...roles.values()].some(([s]) => s.need))) return "";
+    const visible = new Set(overviewRolesFor(band, shifts));
     if (shifts.some(shift => shift.get(null)?.some(s => s.need))) visible.add(null);
     for (const shift of shifts) {
       for (const [role, spans] of shift) {
@@ -792,6 +807,7 @@ function overviewView() {
       }
     }
     const status = shifts.map((shift, i) => {
+      if (daily) return dailyStatusCell(shift, i);
       const spans = [...shift.values()].flat();
       const shortfall = spans.some(s => s.have < s.need);
       const checked = spans.some(s => s.need > 0);
@@ -807,38 +823,31 @@ function overviewView() {
           '<strong>'+coverRange(spans, "have")+'</strong>'+
           (spans.some(s => s.need) ? ' <span class="cover-target">/ '+coverRange(spans, "need")+'</span>' : '')+'</td>';
       }).join("")+'</tr>').join("");
-    return '<tbody><tr class="cover-band"><th scope="rowgroup">'+band+'</th>'+status+'</tr>'+rows+'</tbody>';
+    return '<tbody><tr class="cover-band"><th scope="rowgroup">'+(daily ? "Daily cover" : band)+'</th>'+status+'</tr>'+rows+'</tbody>';
   }).join("");
   return '<section class="shift-overview"><div class="overview-title"><h2>Shift overview</h2>'+
     (otherRolesAvailable ? '<label><input type="checkbox" id="otherCoverRoles"'+(showOtherCoverRoles ? ' checked' : '')+'> Show other staffed roles</label>' : '')+
     '</div><p>Available staff / target. Ranges show changes during a shift. Select a status to see the breakdown by role.</p>'+
     '<div class="cover-scroll" role="region" aria-label="Weekly staffing by shift" tabindex="0"><table aria-label="Shift staffing overview">'+
     '<thead><tr><th scope="col">Shift and role</th>'+days.map(d=>'<th scope="col">'+short(d)+'</th>').join("")+
-    '</tr></thead>'+sections+dailyCoverRow(overviewWeek.Daily)+'</table></div></section>';
+    '</tr></thead>'+sections+'</table></div></section>';
 }
 function showCoverBreakdown(band, index) {
   const shift = overviewWeek[band][index];
-  if (band === "Daily") {
-    const rows = [...shift].map(([role, [s]]) =>
-      '<p><span>'+esc(roleText(role))+'</span><strong class="'+(s.have < s.need ? "cover-short" : "")+'">'+
-      s.have+' / '+s.need+(s.have < s.need ? " ↓" : " ✓")+'</strong></p>');
-    panel("Daily cover", long(week*7+index), '<section class="cover-detail"><h3>Available staff / daily target</h3>'+rows.join("")+'</section>');
-    return;
-  }
+  const visible = new Set(overviewRolesFor(band, overviewWeek[band]));
   const sections = [];
   for (const [role, spans] of shift) {
     if (!spans.some(s => s.need || (role !== null && s.have))) continue;
-    const hidden = role !== null && data.ledger.overviewRoles && !data.ledger.overviewRoles.includes(role) &&
-      !(showOtherCoverRoles && spans.some(s => s.have));
+    const hidden = role !== null && !visible.has(role) && !(showOtherCoverRoles && spans.some(s => s.have));
     if (hidden && !spans.some(s => s.have < s.need)) continue;
     sections.push('<section class="cover-detail"><h3>'+esc(overviewRole(role))+'</h3>'+
       (hidden ? '<p class="sub">Shortfall in a role outside your selection</p>' : '')+
-      spans.map(s => '<p><span>'+short(dayOfMinute(s.start))+' · '+clock(s.start)+'–'+
-        (dayOfMinute(s.end) !== dayOfMinute(s.start) ? short(dayOfMinute(s.end))+' ' : '')+clock(s.end)+'</span>'+
+      spans.map(s => '<p><span>'+(band === "Daily" ? "Available / daily target" : short(dayOfMinute(s.start))+' · '+clock(s.start)+'–'+
+        (dayOfMinute(s.end) !== dayOfMinute(s.start) ? short(dayOfMinute(s.end))+' ' : '')+clock(s.end))+'</span>'+
         '<strong class="'+(s.have < s.need ? 'cover-short' : '')+'">'+s.have+
         (s.need ? ' / '+s.need+(s.have < s.need ? ' ↓' : ' ✓') : ' · No target')+'</strong></p>').join("")+'</section>');
   }
-  panel(band+" shift", long(week*7+index), sections.join("") || '<p>No cover or targets to show for the selected roles.</p>');
+  panel(band === "Daily" ? "Daily cover" : band+" shift", long(week*7+index), sections.join("") || '<p>No cover or targets to show for the selected roles.</p>');
 }
 function checks() {
   return (
@@ -2345,7 +2354,7 @@ function settingsView() {
     group("Rota planning",
       item("Shift times", "Default start and finish times for each shift.", button("Edit shift times","shiftSettings")) +
       item("Staffing targets", "Required cover by role and minimum female staffing for each shift.", button("Edit staffing targets","rules")) +
-      item("Shift overview", "Choose which roles appear in shift overviews for all managers.", button("Choose overview roles","overviewRoles"))) +
+      item("Shift overview", "Choose which roles appear under Early, Late, Night and Daily cover for all managers.", button("Choose overview roles","overviewRoles"))) +
     group("Payroll",
       item("Payroll period", periodLabel(start,start+periodWeeks), button("Edit payroll period","editPeriod")) +
       item("Friday Long day weekend hours", hours(fridayLongMinutes(data,week*7+4))+" h of weekend credit for a full Friday Long day.", button("Edit weekend hours","weekendSettings"))) +

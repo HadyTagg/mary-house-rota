@@ -1,6 +1,6 @@
 import {latestEffective, londonDay, dayOfMinute, lastDutyDay, dutyDates, weekOfDay, dayOfWeek, minuteOfDay} from "./rota-time.js";
 import {
-  roles,
+  roles, shiftBands, overviewBands,
   templates,
   ranges, departureRanges, absenceDuties, absentRanges, addedWork,
   overlaps, clipIntervals, learningActivities, trainingRelease, checkRestoredWork, checkWeeklyTimeOff, confirmedDuties, coverRanges, timingUnresolved,
@@ -39,6 +39,11 @@ export function orderedPlannerRoles(labels, order) {
   if (!order?.length) return labels;
   const rank = new Map(order.map((id, index) => [id, index]));
   return [...labels].sort((a, b) => (rank.get(a.id) ?? order.length) - (rank.get(b.id) ?? order.length));
+}
+export function savedOverviewRoles(ledger) {
+  if (ledger.overviewRolesByBand) return ledger.overviewRolesByBand;
+  // The original shared selection applied only to the three timed shifts.
+  return ledger.overviewRoles ? Object.fromEntries(shiftBands.map(band => [band, ledger.overviewRoles])) : {};
 }
 export function roleName(d, id) {
   return roleList(d).find((r) => r.id === id)?.name || id;
@@ -817,9 +822,19 @@ export function workforceDecision(d, x, actor, stamp) {
     });
   } else if (x.type === "overviewRoles") {
     const known = new Set(roleList(d).map(role => role.id));
-    if (!Array.isArray(x.roles) || x.roles.some(id => !known.has(id)))
-      throw Error("Choose roles from the staff role list.");
-    l.overviewRoles = [...new Set(x.roles)];
+    const changes = Array.isArray(x.roles)
+      ? Object.fromEntries(shiftBands.map(band => [band, x.roles]))
+      : x.rolesByBand;
+    if (!changes || typeof changes !== "object" || Array.isArray(changes))
+      throw Error("Choose roles for a shift overview section.");
+    const saved = {...savedOverviewRoles(l)};
+    for (const [band, ids] of Object.entries(changes)) {
+      if (!overviewBands.includes(band) || !Array.isArray(ids) || ids.some(id => !known.has(id)))
+        throw Error("Choose a valid overview section and roles from the staff role list.");
+      saved[band] = [...new Set(ids)];
+    }
+    if (Array.isArray(x.roles)) l.overviewRoles = saved.Early;
+    l.overviewRolesByBand = saved;
   } else if (x.type === "movePlannerRole") {
     const ids = orderedPlannerRoles(roleList(d), l.plannerRoleOrder).map(role => role.id);
     if (!ids.includes(x.role) || !ids.includes(x.target) || x.role === x.target ||

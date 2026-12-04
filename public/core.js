@@ -472,6 +472,7 @@ export function matchesStaffingGap(data, gap, person, role) {
   return data.ledger.profiles?.[person]?.sex === "Female" && gap.roles.includes(role);
 }
 export const shiftBands = ["Early", "Late", "Night"];
+export const overviewBands = [...shiftBands, "Daily"];
 
 function staffingWindows(data, first, last) {
   const windows = [];
@@ -754,8 +755,8 @@ export function staffing(data, week, describeGap, describeCover) {
   }
 
   if (describeCover) {
-    for (const band of shiftBands)
-      for (const role of roleList(data)) addTarget(band, role.id);
+    for (const role of roleList(data))
+      for (const band of overviewBands) addTarget(band, role.id);
     for (const row of rows) addTarget(row.name, row.role);
   }
   const all = [];
@@ -804,13 +805,14 @@ export function staffing(data, week, describeGap, describeCover) {
   for (let day=first; day<=last; day++) {
     for (const role of targets.get("Daily") || []) {
       const need=targetFor(data,day,"Daily",role);
-      if (!need) continue;
+      if (!need && !describeCover) continue;
       const present=daily.filter(r=>r.day===day && r.role===role);
       const counted=new Set(present.filter(r=>r.free.length).map(r=>r.id));
       const gap={day,role,band:"Daily",start:0,end:1440,need,have:counted.size};
       if (describeCover) describeCover(day, "Daily", role, {
         start: day*1440, end: (day+1)*1440, have: gap.have, need: gap.need
       });
+      if (!need) continue;
       if (counted.size<need) all.push(gap);
       if (describeGap) describeGap({...gap,counted:[...counted],
         shifts:reviewDays.filter(r=>r.day===day && r.role===role && !counted.has(r.person)).map(r=>r.shift),
@@ -822,7 +824,7 @@ export function staffing(data, week, describeGap, describeCover) {
 // Each shift belongs to its starting day. Keep the exact intervals so a brief shortage
 // or a target change after midnight remains visible in the weekly overview.
 export function shiftStaffingOverview(data, week) {
-  const overview = Object.fromEntries([...shiftBands, "Daily"].map(band => [band,
+  const overview = Object.fromEntries(overviewBands.map(band => [band,
     Array.from({length:7}, () => new Map())]));
   staffing(data, week, undefined, (day, band, role, interval) => {
     const shift = overview[band][day - week*7];
