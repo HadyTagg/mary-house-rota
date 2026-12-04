@@ -813,6 +813,11 @@ export function workforceDecision(d, x, actor, stamp) {
       stamp,
       reason: String(x.reason).trim().slice(0, 500),
     });
+  } else if (x.type === "overviewRoles") {
+    const known = new Set(roleList(d).map(role => role.id));
+    if (!Array.isArray(x.roles) || x.roles.some(id => !known.has(id)))
+      throw Error("Choose roles from the staff role list.");
+    l.overviewRoles = [...new Set(x.roles)];
   } else if (x.type === "movePlannerRole") {
     const ids = orderedPlannerRoles(roleList(d), l.plannerRoleOrder).map(role => role.id);
     if (!ids.includes(x.role) || !ids.includes(x.target) || x.role === x.target ||

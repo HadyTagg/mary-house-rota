@@ -741,18 +741,31 @@ function coverRange(intervals, key) {
   const low = Math.min(...values), high = Math.max(...values);
   return low === high ? String(low) : low + "–" + high;
 }
+function defaultOverviewRoles(shifts) {
+  const active = roleList(data).filter(role => !role.archived);
+  const selected = new Set(careRoles.filter(id => active.some(role => role.id === id)));
+  for (const shift of shifts) {
+    for (const [role, spans] of shift)
+      if (role !== null && spans.some(s => s.need || (careRoles.includes(role) && s.have))) selected.add(role);
+  }
+  return [...selected];
+}
+function overviewRoleSettings() {
+  const roles = roleList(data);
+  const chosen = data.ledger.overviewRoles ?? defaultOverviewRoles(Object.values(shiftStaffingOverview(data, week)).flat());
+  decisionForm("Shift overview roles", "Rota planning",
+    '<fieldset><legend>Roles to show each week</legend>'+
+    ticks("overviewRole", roles.map(r => [r.id, r.name+(r.archived ? " · Archived" : "")]), chosen)+'</fieldset>'+
+    '<p class="sub">This selection applies to all managers. Shift status checks every staffing target.</p>',
+    () => ({type:"overviewRoles", roles:tickValues("overviewRole")}));
+}
 function overviewView() {
   overviewWeek = shiftStaffingOverview(data, week);
   const days = Array.from({length:7}, (_, i) => week*7+i);
-  const activeCareRoles = roleList(data).filter(role => !role.archived && careRoles.includes(role.id));
   let otherRolesAvailable = false;
   const sections = Object.entries(overviewWeek).map(([band, shifts]) => {
-    const visible = new Set(careRoles.filter(id => activeCareRoles.some(role => role.id === id)));
-    for (const shift of shifts) {
-      for (const [role, spans] of shift) {
-        if (spans.some(s => s.need) || (careRoles.includes(role) && spans.some(s => s.have))) visible.add(role);
-      }
-    }
+    const visible = new Set(data.ledger.overviewRoles ?? defaultOverviewRoles(shifts));
+    if (shifts.some(shift => shift.get(null)?.some(s => s.need))) visible.add(null);
     for (const shift of shifts) {
       for (const [role, spans] of shift) {
         if (role === null || visible.has(role) || !spans.some(s => s.have)) continue;
@@ -782,7 +795,7 @@ function overviewView() {
   }).join("");
   return '<section class="shift-overview"><div class="overview-title"><h2>Shift overview</h2>'+
     (otherRolesAvailable ? '<label><input type="checkbox" id="otherCoverRoles"'+(showOtherCoverRoles ? ' checked' : '')+'> Show other staffed roles</label>' : '')+
-    '</div><p>Available staff / shift target. A range shows changes during the shift. Select a status for exact times.</p>'+
+    '</div><p>Available staff / shift target. Ranges show changes during a shift. Shift status checks all targets. Select a status for exact times.</p>'+
     '<div class="cover-scroll" role="region" aria-label="Weekly staffing by shift" tabindex="0"><table aria-label="Shift staffing overview">'+
     '<thead><tr><th scope="col">Shift and role</th>'+days.map(d=>'<th scope="col">'+short(d)+'</th>').join("")+
     '</tr></thead>'+sections+'</table></div></section>';
@@ -792,13 +805,17 @@ function showCoverBreakdown(band, index) {
   const sections = [];
   for (const [role, spans] of shift) {
     if (!spans.some(s => s.need || (role !== null && s.have))) continue;
+    const hidden = role !== null && data.ledger.overviewRoles && !data.ledger.overviewRoles.includes(role) &&
+      !(showOtherCoverRoles && spans.some(s => s.have));
+    if (hidden && !spans.some(s => s.have < s.need)) continue;
     sections.push('<section class="cover-detail"><h3>'+esc(overviewRole(role))+'</h3>'+
+      (hidden ? '<p class="sub">Shortfall in a role outside your selection</p>' : '')+
       spans.map(s => '<p><span>'+short(dayOfMinute(s.start))+' · '+clock(s.start)+'–'+
         (dayOfMinute(s.end) !== dayOfMinute(s.start) ? short(dayOfMinute(s.end))+' ' : '')+clock(s.end)+'</span>'+
         '<strong class="'+(s.have < s.need ? 'cover-short' : '')+'">'+s.have+
         (s.need ? ' / '+s.need+(s.have < s.need ? ' ↓' : ' ✓') : ' · No target')+'</strong></p>').join("")+'</section>');
   }
-  panel(band+" shift", long(week*7+index), sections.join("") || '<p>No staff available and no target set.</p>');
+  panel(band+" shift", long(week*7+index), sections.join("") || '<p>No cover or targets to show for the selected roles.</p>');
 }
 function checks() {
   return (
@@ -1866,6 +1883,7 @@ document.addEventListener("click", async (ev) => {
   }
   if (cmd === "publish" && closePanel()) { openPublish(); return; }
   if (cmd === "shiftSettings") { if (closePanel()) shiftSettings(); return; }
+  if (cmd === "overviewRoles" && closePanel()) { overviewRoleSettings(); return; }
   if (cmd === "rules") {
     rulePanel();
     return;
@@ -2294,7 +2312,8 @@ function settingsView() {
   return '<div class="intro"><h1>Settings</h1></div><div class="settings-list">' +
     group("Rota planning",
       item("Shift times", "Default start and finish times for each shift.", button("Edit shift times","shiftSettings")) +
-      item("Staffing targets", "Required cover by role and minimum female staffing for each shift.", button("Edit staffing targets","rules"))) +
+      item("Staffing targets", "Required cover by role and minimum female staffing for each shift.", button("Edit staffing targets","rules")) +
+      item("Shift overview", "Choose the role rows shown to all managers each week.", button("Choose overview roles","overviewRoles"))) +
     group("Payroll",
       item("Payroll period", periodLabel(start,start+periodWeeks), button("Edit payroll period","editPeriod")) +
       item("Friday Long day weekend hours", hours(fridayLongMinutes(data,week*7+4))+" h of weekend credit for a full Friday Long day.", button("Edit weekend hours","weekendSettings"))) +
@@ -2974,6 +2993,7 @@ document.addEventListener("click", async (ev) => {
         toast("Staffing targets saved");
         return;
       }
+      if (input.type === "overviewRoles") showOtherCoverRoles = false;
       if (input.type === "role") {
         formChanged = false; render(true); manageRoles(); toast("Role saved"); return;
       }
