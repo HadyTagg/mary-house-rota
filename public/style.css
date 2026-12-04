@@ -1116,9 +1116,10 @@ summary {
   font: inherit;
   font-weight: var(--weight-bold);
 }
-.attendance-action, .optional-pay { margin: 0 0 14px; }
-.optional-pay { border-block: 1px solid var(--line); }
-.optional-pay summary { padding: 10px 0; cursor: pointer; }
+.attendance-action { margin: 0 0 14px; }
+.source-return { padding: 8px 12px; }
+.pay .dayline { flex-wrap: wrap; }
+.pay .dayline .actions { flex-wrap: wrap; gap: 4px; }
 .drawer-main fieldset {
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -1995,6 +1996,7 @@ button.metric-alert:hover { border-color: #bb935d; background: #fbefd9; }
   .planner-fullscreen .published-intro :is(.headingline, .sub),
   .planner-fullscreen #main > .pay-lock,
   .planner-fullscreen .boardtop,
+  .planner-fullscreen .source-return,
   .planner-fullscreen .planner-toolbar,
   .planner-fullscreen .legend { display: none; }
 

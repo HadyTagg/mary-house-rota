@@ -54,7 +54,7 @@ Changing an effective date in the staffing, shift-time, contract or Friday premi
 
 Amending only the course membership retains reconciled attendance and any historical payments for people whose bookings are unchanged. A course or attendance can end at midnight on its selected date. Separate attendance must fit around work in an adjacent signed period, including when several courses share the remaining time. The manager can record genuine attendance during the available interval.
 
-A confirmed duty that rounds to zero paid minutes still supplies its exact worked interval. Choosing **No hours worked** in Payroll removes that cover.
+A confirmed duty that rounds to zero paid minutes still supplies its exact worked interval. Choosing **No hours worked** in the planner’s **Record attendance** form removes that cover.
 
 A shift change, copy or restoration must leave room for confirmed separate training when that attendance depends on a duty in a signed period. The employee and dates involved are available in the audit log for a rejected submission.
 

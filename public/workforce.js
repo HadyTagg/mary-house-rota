@@ -487,6 +487,11 @@ export function annualTimeOffWithSickness(shift,sick,annualDuties) {
   const worked=quarter(intervalMinutes(intervals));
   return {intervals,worked,leave:quarter(intervalMinutes(work))-worked,duties:annualDuties};
 }
+export function pairedAttendance(data,shift,sick,annual,pay=annualTimeOffWithSickness(shift,sick,absentRanges(shift,annual))) {
+  const combined={...sick,pairedLeave:{sick,annual},annualMinutes:pay.leave,minutes:pay.worked,
+    intervals:pay.intervals,reconciledLeave:true,roundedWorkInterval:!!pay.intervals.length && !pay.worked};
+  return Object.assign(combined,weekendCredit(data,shift,combined));
+}
 // Select the entire assignment by its first duty, including when midnight falls in a Split break.
 export function weekLeaveDuties(data,person,week,booking) {
   const duties=[];
@@ -722,10 +727,7 @@ function setBooking(d, input, actor, stamp) {
     if (partner) {
       const sick=category==="Sick leave" ? record : partner;
       const annual=category==="Annual leave" ? record : partner;
-      paired ??= annualTimeOffWithSickness(shift,sick,annual.absence.duties ?? absentRanges(shift,annual));
-      effective={...sick,pairedLeave:{sick,annual},annualMinutes:paired.leave,minutes:paired.worked,
-        intervals:paired.intervals,reconciledLeave:true,roundedWorkInterval:!!paired.intervals.length && !paired.worked};
-      Object.assign(effective,weekendCredit(d,shift,effective));
+      effective=pairedAttendance(d,shift,sick,annual,paired ?? undefined);
     }
     actuals = actuals.filter((a) => a.id !== key).concat(effective);
     rows.push({

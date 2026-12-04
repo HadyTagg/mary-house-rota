@@ -4,7 +4,7 @@ from zoneinfo import ZoneInfo
 import sys
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
-from findings import set_exceptional_hours, act, commit, disposable_server, launch_browser, tab
+from findings import act, commit, disposable_server, launch_browser, tab
 from handover_pdf import prepare_print, printed, assert_pdf_week
 from review13 import iso, with_accounts
 from review15 import audit_events
@@ -50,15 +50,14 @@ def workflow(page, view, second, other, reader, staff, navigate, request, decisi
     key=duty["id"]
     first=issue()
     expect(staff_cell()).to_contain_text("07:30–07:35")
-    for label,extra in [("Record sickness",0),("Approve allowance",.5)]:
-        pay()
-        view.locator(f'[data-actual="{key}"]').click()
-        view.locator("#category").select_option("Sick leave")
-        set_exceptional_hours(view, str(extra))
-        if extra:
-            view.locator("#extraReason").fill("Private fictional allowance")
-        view.locator("#adjustReason").fill(label)
-        commit(view)
+    # A pre-existing whole-shift sickness must still be correctable after an independent pay decision.
+    decision("actual",id=key,category="Care worked",minutes=0,start=450,end=455,noWork=False,reason="Five minutes worked")
+    decision("actual",id=key,category="Sick leave",minutes=0,reason="Historical payroll sickness")
+    pay()
+    view.locator(f'[data-paycredit="{key}"]').click()
+    view.locator("#extraPaid").fill("0.5")
+    view.locator("#extraReason").fill("Private fictional allowance")
+    commit(view)
     sick=issue()
     expect(staff_cell()).to_contain_text("Unavailable")
     manager()

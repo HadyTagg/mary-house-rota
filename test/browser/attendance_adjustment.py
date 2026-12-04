@@ -79,9 +79,8 @@ def checks(page, view, signer, other, reader, staff, navigate, request, decision
         original=publish(3)
         expect(cell("MH001",27)).to_contain_text("20:30")
         for s in [night,minute,midnight,corrected]:
-            adjust(s)
-            view.locator("#category").select_option("Compassionate leave")
-            confirm(s, s["credit"]/60 if s["credit"]%60 else s["credit"]//60, 0)
+            # Simulate an attendance-based leave entry from the older Payroll editor.
+            decision("actual",id=s["id"],category="Compassionate leave",minutes=s["credit"],reason="Historical payroll leave")
         manager(3)
         tab(view,"leave")
         tab_control(view, "leaveStaff").select_option(linked["person"])
@@ -106,7 +105,7 @@ def checks(page, view, signer, other, reader, staff, navigate, request, decision
             return view.locator(".listitem").filter(has_text=names[s["person"]])
 
         entry(night).get_by_role("button",name="View recorded leave").click()
-        view.get_by_role("button",name="Correct payroll record").click()
+        view.get_by_role("button",name="Amend recorded leave").click()
         view.locator("#category").select_option("Maternity leave")
         view.locator("#adjustReason").fill("Private fictional amendment")
         pay("MH001",signer,other)
@@ -128,7 +127,7 @@ def checks(page, view, signer, other, reader, staff, navigate, request, decision
             expect(view.locator("#drawer [data-actual],#drawer [data-departure],#drawer [data-action=commitDecision]")).to_have_count(0)
             act(view,"close")
         entry(midnight).get_by_role("button",name="View recorded leave").click()
-        expect(view.get_by_role("button",name="Correct payroll record")).to_be_enabled()
+        expect(view.get_by_role("button",name="Amend recorded leave")).to_be_enabled()
         act(view,"close")
         refused=decision("actual",422,id=night["id"],category="Maternity leave",minutes=690,reason="Private fictional direct request")
         assert "28/12/2026" in refused["error"] and state()==signed
@@ -161,7 +160,7 @@ def checks(page, view, signer, other, reader, staff, navigate, request, decision
         other.locator("#unlockReason").fill("Approve revised fictional classification")
         commit(other)
         entry(night).get_by_role("button",name="View recorded leave").click()
-        view.get_by_role("button",name="Correct payroll record").click()
+        view.get_by_role("button",name="Amend recorded leave").click()
         view.locator("#category").select_option("Maternity leave")
         confirm(night,11.5,0)
         pay("MH001",signer,other)

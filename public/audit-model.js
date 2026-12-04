@@ -169,6 +169,14 @@ export function rejectedShiftScope(data,route,input) {
     return {type:"operation",scope:{shifts:source.map(s=>s.id),original,proposed},spans,
       first:spans[0]?.[0],last:spans.at(-1)?.[1],people:profiles.map(p=>p.id),names:profiles.map(p=>p.name)};
   }
+  if (route==="decision" && input.type==="exceptionalPay") {
+    const source=data.ledger.actuals.find(a=>a.id===input.id) ?? data.shifts.find(s=>s.id===input.id);
+    const entry=source?.person===input.person && source.day===input.day ? source :
+      data.ledger.payCredits?.find(c=>c.id===input.id && c.person===input.person && c.day===input.day);
+    if (!entry) return {};
+    return {type:"exceptional pay",record:entry.id,people:[entry.person],names:[data.people.find(p=>p.id===entry.person)?.name],
+      first:entry.day,last:entry.day,spans:[[entry.day,entry.day]]};
+  }
   const withdraw=route==="decision" && input.type==="withdraw";
   const departure=route==="decision" && input.type==="departure";
   if (!edit && !withdraw && !departure && !(route==="decision" && input.type==="actual")) return {};
@@ -336,9 +344,9 @@ export function auditSpans(event,previousParts,partsFor,outcomes) {
 }
 export function auditSnapshot(d) {
   const l=d.ledger, records=new Map(), partsFor=new Map(d.shifts.map(s=>[s.id,s.parts]));
-  const add=(type,id,value,person,first,last=first)=>{
+  const add=(type,id,value,person,first,last=first,key=id)=>{
     const people=[...new Set([person,...(value.people||[])].filter(Boolean))];
-    records.set(type+"/"+id,{type,id:String(id),people,names:people.map(id=>d.people.find(p=>p.id===id)?.name||id),
+    records.set(type+"/"+key,{type,id:String(id),people,names:people.map(id=>d.people.find(p=>p.id===id)?.name||id),
       first,last,spans:type==="shift" ? shiftAuditSpan(first,value.parts) :
         type==="leave" ? mergeAuditSpans(bookingDays(value.rows,partsFor)) :
         mergeAuditSpans([[first,last ?? first],...civilSpan(value.absence?.span),...(absenceDuties(null,value) || []).flatMap(civilSpan),...(value.intervals||[]).flatMap(civilSpan)]),
@@ -352,6 +360,7 @@ export function auditSnapshot(d) {
     if(s)add("attendance",id,a,id.slice(s.id.length+1),a.day??s.day);
   }
   for(const b of l.bookings||[])add("leave",b.id,b,b.person,Math.min(...b.rows.map(x=>x.day)),Math.max(...b.rows.map(x=>x.day)));
+  for(const c of l.payCredits ?? [])add("exceptional pay",c.id,{...c,reason:c.extraReason},c.person,c.day,c.day,JSON.stringify([c.id,c.person,c.day]));
   for(const a of l.actuals)add("outcome",a.id,a,a.person,a.day);
   for(const a of l.contractChanges||[])add("contract",[a.person,a.week,a.once].join("/"),a,a.person,a.week*7,a.week*7+(a.once ? 6 : 0));
   for(const o of l.agreementOverrides || [])add("agreement override",o.id,{id:o.id, person:o.person, day:o.day, shift:o.shift, status:o.status, reason:o.reason},o.person,o.day);

@@ -19,10 +19,10 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     act(manager,"close")
     details.click()
     expect(drawer.get_by_role("heading",name="Annual leave")).to_be_visible()
-    for text in ["13.5 h recorded in Payroll","07:30–21:00","Family holiday","Mon 30 Nov"]:
+    for text in ["13.5 h recorded leave","07:30–21:00","Family holiday","Mon 30 Nov"]:
         expect(drawer).to_contain_text(text)
     expect(drawer.locator("input,select,textarea")).to_have_count(0)
-    drawer.get_by_role("button",name="Correct payroll record").click()
+    drawer.get_by_role("button",name="Amend recorded leave").click()
     expect(drawer.locator("#actStart")).to_be_hidden()
     expect(drawer.locator("#noWorkRow")).to_be_hidden()
     expect(drawer.locator("#actualPremium")).to_be_hidden()
@@ -39,7 +39,7 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     drawer.locator("#departureReason").fill("Worked until the afternoon")
     commit(manager)
     details.click()
-    for text in ["6.75 h recorded in Payroll","Leave taken · 14:15–21:00","Family holiday"]:
+    for text in ["6.75 h recorded leave","Leave taken · 14:15–21:00","Family holiday"]:
         expect(drawer).to_contain_text(text)
     drawer.get_by_role("button",name="Amend early departure").click()
     expect(drawer.locator("#leftTime")).to_have_value("14:15")
@@ -49,7 +49,62 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     record=next(a for a in state["ledger"]["actuals"] if a["id"]==shift["id"])
     assert record["minutes"]==405 and record["absence"]["minutes"]==405
     assert len(state["ledger"]["bookings"])==1
-    print("PASS full and partial annual leave, separate booking editor, retained reason and matching payroll hours",flush=True)
+    person=shift["person"]
+    late=request(page,"shift",dict(person=person,day=8,kind="Late",parts=[[840,1260]]))
+    decision("session",people=[person],day=9,title="Moving safely",mode="timed",start=600,end=660,context="auto")
+    navigate(page,"/payroll?week=0")
+    manager.locator("#payPerson").select_option(person)
+    original_period=manager.locator(".period-dates").inner_text()
+    def current_tab(name):
+        expect(manager.locator(f'.tab[data-action="{name}"]')).to_have_attribute("aria-pressed","true")
+    def back():
+        act(manager,"returnPayroll")
+        current_tab("payroll")
+        expect(manager.locator("#payPerson")).to_have_value(person)
+        expect(manager.locator(".period-dates")).to_have_text(original_period)
+
+    manager.locator(f'[data-paycredit="{shift["id"]}"]').click()
+    current_tab("payroll")
+    expect(drawer.locator("select,input[type=time],textarea")).to_have_count(0)
+    drawer.locator("#extraPaid").fill("1")
+    drawer.locator("#extraReason").fill("Approved additional hour")
+    commit(manager)
+    state=request(page,"rota")
+    assert record==next(a for a in state["ledger"]["actuals"] if a["id"]==shift["id"])
+    line=manager.locator(".dayline").filter(has=manager.locator(f'[data-payleave="{shift["id"]}"]'))
+    expect(line).to_contain_text("Exceptional paid credit 1 h")
+    line.get_by_role("button",name="Open in Leave").click()
+    current_tab("leave")
+    drawer.get_by_role("button",name="Amend early departure").click()
+    drawer.locator("#leftTime").fill("15:00")
+    drawer.locator("#departureReason").fill("Confirmed departure time")
+    commit(manager)
+    back()
+    expect(line).to_contain_text("Annual leave 6 h")
+    expect(line).to_contain_text("Exceptional paid credit 1 h")
+
+    manager.locator(f'[data-actual="{late["id"]}"]').click()
+    current_tab("rota")
+    expect(drawer.locator("#extraPaid,#category")).to_have_count(0)
+    drawer.locator("#actStart").fill("14:30")
+    drawer.locator("#actEnd").fill("21:00")
+    drawer.locator("#adjustReason").fill("Late start")
+    commit(manager)
+    back()
+    expect(manager.locator(".dayline").filter(has=manager.locator(f'[data-actual="{late["id"]}"]'))).to_contain_text("6.5 h")
+    manager.locator("#pendingTraining summary").click()
+    manager.locator("[data-paytraining]").click()
+    current_tab("training")
+    expect(drawer.locator("#attMode")).to_be_visible()
+    expect(drawer.locator("[data-deletesession],[data-editsession]")).to_have_count(0)
+    drawer.locator("#attMode").select_option("full")
+    commit(manager)
+    back()
+    expect(manager.locator("#pendingTraining")).to_have_count(0)
+    state=request(page,"rota")
+    assert len(state["ledger"]["bookings"])==1
+    assert len([a for a in state["ledger"]["actuals"] if a["id"]==shift["id"]])==1
+    print("PASS payroll-only credit, in-place leave correction, planner attendance, attendee-specific training and return to the same handover",flush=True)
 
 
 if __name__=="__main__":

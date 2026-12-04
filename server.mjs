@@ -239,7 +239,7 @@ server = http.createServer(async (req, res) => {
           ? e.workforceAuditScope ?? rejectedWorkforceScope(await db.readRota(c),input) : {};
         const trainingScope=r==="/api/decision" && ["attendance","session","deleteTraining"].includes(input.type)
           ? e.trainingAuditScope ?? rejectedTrainingScope(await db.readRota(c),input) : {};
-        const shiftScope=e.shiftAuditScope ?? (r==="/api/shift" || (r==="/api/decision" && ["actual","departure","withdraw","copyWeek"].includes(input.type))
+        const shiftScope=e.shiftAuditScope ?? (r==="/api/shift" || (r==="/api/decision" && ["actual","departure","exceptionalPay","withdraw","copyWeek"].includes(input.type))
           ? rejectedShiftScope(await db.readRota(c),r.slice(5),input) : {});
         const action=r==="/api/login"?"Sign in":r==="/api/shift"?(input.id?"Edit shift":"Add shift"):r==="/api/decision"&&/^[A-Za-z]{1,32}$/.test(input.type)?input.type:r.startsWith("/api/audit")||r==="/audit"?"Audit access":"Request";
         await appendAudit(c,actor,{action,source:actor?"account":"anonymous",...(typeof input.operation==="string" && /^[\w-]{1,100}$/.test(input.operation)?{operation:input.operation}:{}),outcome:status>=500||r==="/api/login"?"failed":"blocked",

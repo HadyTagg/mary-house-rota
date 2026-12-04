@@ -5,7 +5,7 @@ import {
   contractAt,
   agreementConflicts, agreementWorkloads,
   segments, absenceCredit, reconciledAbsenceCredit, absenceOutcome, sicknessTiming,
-  bookingFor, recordedWorkAfterLeave, attendanceBeforeSickness,
+  bookingFor, pairedAttendance, recordedWorkAfterLeave, attendanceBeforeSickness,
   workforceDecision,
 } from "./workforce.js";
 export const roles = [
@@ -865,7 +865,7 @@ function timeOffConflict(data,shift,category,reference,first,last) {
   const person=data.people.find(p=>p.id===shift.person);
   const dates=dateLabel(first)+(first===last ? "" : " – "+dateLabel(last));
   const message=person.name+" · "+shift.kind+" ("+shift.id+") conflicts with "+category+" on "+
-    dates+" ("+reference+"). If the duty was missed, select No hours worked in Payroll. "+
+    dates+" ("+reference+"). If the duty was missed, open the planner shift and select No hours worked in Record attendance. "+
     "If it was worked, amend or cancel the conflicting time off in Leave before confirming attendance.";
   return Object.assign(Error(message),{conflictExplanation:"Work overlaps booked time off",conflictScope:{
     record:shift.id,people:[person.id],names:[person.name],first,last,spans:[[first,last]],
@@ -1159,7 +1159,15 @@ export function weekendDuty(data, shift, record) {
   return weekendCredit(data, shift, record ?? {}).weekendShift;
 }
 export function upgradeLedger(ledger, shifts) {
-  if (ledger.payRules === 2) return false;
+  // Historical standalone rows need a permanent reference for an in-place correction.
+  let identified=false;
+  for (const record of ledger.actuals) {
+    if (record.id == null) { record.id=crypto.randomUUID(); identified=true; }
+  }
+  if (ledger.payRules === 2) {
+    if (identified) ledger.rev++;
+    return identified;
+  }
   const byId = new Map(shifts.map((s) => [s.id, s]));
   for (const a of ledger.actuals) {
     const shift = byId.get(a.id);
@@ -1241,6 +1249,10 @@ export function workedEntries(data) {
     entries.set(shift.id, {...outcome, ...weekendCredit(data, shift, outcome)});
   }
   return entries;
+}
+// A pay-only correction belongs to the recipient and pay date even if the source booking is later removed.
+export function payCreditFor(ledger, entry) {
+  return ledger.payCredits?.find(c=>c.id===entry.id && c.person===entry.person && c.day===entry.day);
 }
 export function payReport(data, weeks, entries = workedEntries(data), start = 0) {
   return hoursReport(data,weeks,entries,start,false);
@@ -1395,6 +1407,8 @@ function hoursReport(data,weeks,entries,start,planner,detailPerson) {
     const beforeSickness=careAfter(trainingSlots.concat(unpaidSlots));
     const adjustments=sickSlots.length ? careAfter(trainingSlots.concat(unpaidSlots,sickSlots)) : beforeSickness;
     const details=detailPerson===p.id ? [] : null;
+    const credits=new Map((data.ledger.payCredits ?? []).filter(c=>c.person===p.id && rows[weekOfDay(c.day)-start])
+      .map(c=>[JSON.stringify([c.id,c.day]),c]));
     for (const entry of outcomes) {
       if (entry.person!==p.id) continue;
       const w=rows[weekOfDay(entry.day)-start];
@@ -1407,7 +1421,9 @@ function hoursReport(data,weeks,entries,start,planner,detailPerson) {
       w["Sick leave"]+=sickTransfer;
       const weekend=adjusted?.weekend ?? quarter(entry.weekend || 0);
       const leave=quarter(entry.absence?.minutes ?? 0);
-      const exceptional=quarter(entry.extraPaid ?? 0);
+      const key=JSON.stringify([entry.id,entry.day]);
+      const exceptional=quarter(credits.get(key)?.extraPaid ?? entry.extraPaid ?? 0);
+      credits.delete(key);
       w[entry.category]+=minutes;
       w["Weekend worked"]+=weekend;
       w["Exceptional paid credit"]+=exceptional;
@@ -1418,6 +1434,11 @@ function hoursReport(data,weeks,entries,start,planner,detailPerson) {
         ...(entry.pairedLeave ? {annualMinutes:entry.annualMinutes} : {}),
         assumed:entry.assumed,...(sickTransfer ? {trainingSickness:sickTransfer} : {}),
         ...(unpaid ? {trainingUnpaid:unpaid} : {}),trainingDeduction:quarter(entry.minutes)-minutes-sickTransfer-unpaid});
+    }
+    for (const credit of credits.values()) {
+      if (!credit.extraPaid) continue;
+      rows[weekOfDay(credit.day)-start]["Exceptional paid credit"]+=credit.extraPaid;
+      if (details) details.push({id:credit.id,day:credit.day,creditOnly:true,exceptional:credit.extraPaid});
     }
     for (const [week, w] of rows.entries()) {
       const {towardsContract, qualifying} = payComponents(w);
@@ -1619,7 +1640,7 @@ export function trainingToReconcile(data,start,end) {
       const needsTimes=attendanceNeedsTimes(data,session,person.id);
       const unresolved = !entry || entry.review || needsTimes;
       if (unresolved && [...trainingImpactDays(data,session,person.id)].some(day=>day>=start*7 && day<end*7))
-        outstanding.push({session:session.id,title:attendanceTitle(session,entry,person.id),person:person.name,day,
+        outstanding.push({session:session.id,title:attendanceTitle(session,entry,person.id),person:person.name,personId:person.id,day,
           ...(needsTimes ? {reason:"Enter attendance start and finish times to reconcile training with care before sign-off."} : {})});
     }
   }
@@ -1895,6 +1916,20 @@ export function applyDecision(data, input, actor, stamp) {
     }
     Object.assign(l,next.ledger);data.shifts=next.shifts;l.rev++;return;
   }
+  if (input.type === "exceptionalPay") {
+    const source=workedEntries(data).get(input.id);
+    const entry=source?.person===input.person && source.day===input.day ? source : null;
+    const existing=payCreditFor(l,input);
+    if ((!entry && !existing) || !integer(input.extraPaid,1440) || input.extraPaid%15 || !reason)
+      throw Error("Choose a current pay entry, enter quarter hours and give a reason for the correction.");
+    const shift=entry && data.shifts.find(s=>s.id===entry.id);
+    requireOpenPeriod(attendanceLock(data,input.day,shift,{current:entry}));
+    const credit={id:input.id,person:input.person,day:input.day,extraPaid:input.extraPaid,extraReason:reason,actor,stamp};
+    if (existing) Object.assign(existing,credit);
+    else (l.payCredits ??= []).push(credit);
+    l.rev++;
+    return;
+  }
   if (input.type === "shiftNote") {
     const shift = data.shifts.find(s => s.id === input.id);
     if (!shift) throw Error("This shift is no longer on the rota.");
@@ -2157,9 +2192,14 @@ export function applyDecision(data, input, actor, stamp) {
     )
       throw Error("Enter the worked hours, leave hours, category and reason.");
     requireOpenPeriod(attendanceLock(data,shift.day,shift));
-    if (bookingFor(data, input.id))
+    const current=l.actuals.find(a=>a.id===shift.id);
+    const pair=current?.pairedLeave;
+    const editingAnnual=input.annualComponent===true && input.category==="Annual leave" &&
+      pair?.annual?.absence?.category==="Annual leave" && !pair.annual.booking && pair.sick?.booking &&
+      bookingFor(data,shift.id,"Sick leave")?.id===pair.sick.booking;
+    if (bookingFor(data,input.id) && !editingAnnual)
       throw Error("Amend or cancel the linked absence booking first.");
-    const old=l.actuals.find(a=>a.id===shift.id);
+    const old=editingAnnual ? pair.annual : current;
     const original=old && Object.hasOwn(old,"beforeDeparture") ? attendanceBeforeSickness(shift,old) : old ?? null;
     const {span,basis}=sicknessTiming(shift,original,input.finish,shift.parts.at(-1)[1],input.absenceDay,true);
     const pay=absenceOutcome(shift,span,original,true,false,basis);
@@ -2188,8 +2228,10 @@ export function applyDecision(data, input, actor, stamp) {
       },
     };
     Object.assign(record, weekendCredit(data,shift,record));
-    checkRestoredWork(data,shift,record,old);
-    l.actuals = l.actuals.filter((a) => a.id !== shift.id).concat(record);
+    const effective=editingAnnual ? pairedAttendance(data,shift,pair.sick,record) : record;
+    requireOpenPeriod(attendanceLock(data,shift.day,shift,{current,proposed:effective}));
+    checkRestoredWork(data,shift,effective,current);
+    l.actuals = l.actuals.filter(a=>a.id!==shift.id).concat(effective);
   } else if (input.type === "actual") {
     if (bookingFor(data, input.id))
       throw Error("Amend or cancel the linked absence booking first.");
@@ -2202,6 +2244,15 @@ export function applyDecision(data, input, actor, stamp) {
       throw Error("Check the hours and give a reason.");
     const day=previous?.day ?? source.day;
     requireOpenPeriod(attendanceLock(data,day,source,{current:previous}));
+    if (input.leaveComponent===true) {
+      if (source || !previous?.absence || previous.pairedLeave || !leaveTypes.includes(input.category))
+        throw Error("Open the original leave record to correct these hours.");
+      const notes=absenceReasonFields(input,previous);
+      delete previous.absenceReason;
+      Object.assign(previous,notes,{absence:{...previous.absence,category:input.category,minutes:quarter(input.minutes)},reason,actor,stamp});
+      l.rev++;
+      return;
+    }
     const next=projectActualAttendance(data,source,previous,input);
     delete next.absenceReason;
     if (next.wholeShiftAbsent || (input.category === "Care worked" && next.minutes === 0 && !next.intervals?.length))
@@ -2222,7 +2273,13 @@ export function applyDecision(data, input, actor, stamp) {
     } else if (source && next.duties) {
       checkProtectedCapacity(data,source,next,next.duties);
     }
-    Object.assign(next,{extraPaid:quarter(input.extraPaid ?? 0),extraReason:input.extraReason || "",reason,actor,stamp});
+    // Older clients submitted pay and attendance together. A current attendance edit leaves pay alone.
+    if (input.extraPaid!=null) {
+      Object.assign(next,{extraPaid:quarter(input.extraPaid),extraReason:input.extraReason || ""});
+      const credit=payCreditFor(l,next);
+      if (credit) Object.assign(credit,{extraPaid:next.extraPaid,extraReason:next.extraReason,actor,stamp});
+    }
+    Object.assign(next,{reason,actor,stamp});
     if (previous) {
       for (const key of Object.keys(previous)) if (!Object.hasOwn(next,key)) delete previous[key];
       Object.assign(previous,next);
@@ -2751,7 +2808,7 @@ export function conflictingAttendance(data,{start=-Infinity,end=Infinity,session
   for (const a of activities) {
     const slot=learningInterval(a), person=a.people[0];
     if ((session && a.id!==session) || (personId && person!==personId) || (day!=null && a.day!==day)) continue;
-    const entry={session:a.id,day:a.day,title:a.title,person:data.people.find(p=>p.id===person).name};
+    const entry={session:a.id,day:a.day,title:a.title,personId:person,person:data.people.find(p=>p.id===person).name};
     const dayRange=[a.day*1440,(a.day+1)*1440];
     const reservations=[];
     function reserve(category,interval,reference,originDay) {
