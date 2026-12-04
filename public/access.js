@@ -119,6 +119,16 @@ import {currentWeek, isoDay, validWeek} from "./rota-time.js";
   const root = document.documentElement;
   const fullscreenClass = "planner-fullscreen";
   let plannerScrollY = 0;
+  let plannerZoom = 100;
+  const minZoom = 60, maxZoom = 140;
+  function zoomControls() {
+    return '<div class="planner-zoom" role="group" aria-label="Planner zoom">' +
+      '<button type="button" class="btn" data-zoom="-10" aria-label="Zoom out" title="Zoom out"' +
+      (plannerZoom === minZoom ? ' disabled' : '') + '>−</button>' +
+      '<output aria-label="Planner zoom level">' + plannerZoom + '%</output>' +
+      '<button type="button" class="btn" data-zoom="10" aria-label="Zoom in" title="Zoom in"' +
+      (plannerZoom === maxZoom ? ' disabled' : '') + '>+</button></div>';
+  }
   function fullscreenButton(exit) {
     const label = exit ? "Exit full screen" : "Full screen";
     const corners = exit ? "M3 9h6V3m6 0v6h6m0 6h-6v6m-6 0v-6H3" : "M9 3H3v6m12-6h6v6m0 6v6h-6m-6 0H3v-6";
@@ -158,6 +168,16 @@ import {currentWeek, isoDay, validWeek} from "./rota-time.js";
     }
   }
   document.addEventListener("click", async event => {
+    const zoom = event.target.closest(".planner-zoom button");
+    if (zoom && root.classList.contains(fullscreenClass)) {
+      plannerZoom = Math.min(maxZoom, Math.max(minZoom, plannerZoom + Number(zoom.dataset.zoom)));
+      root.style.setProperty("--planner-zoom", plannerZoom / 100);
+      const controls = zoom.parentElement;
+      controls.querySelector("output").value = plannerZoom + "%";
+      controls.querySelector('[data-zoom="-10"]').disabled = plannerZoom === minZoom;
+      controls.querySelector('[data-zoom="10"]').disabled = plannerZoom === maxZoom;
+      return;
+    }
     const button = event.target.closest("[data-planner-screen]");
     if (!button) return;
     if (button.dataset.plannerScreen === "exit") return leavePlannerFullscreen();
@@ -202,7 +222,7 @@ import {currentWeek, isoDay, validWeek} from "./rota-time.js";
         '<div class="weeknav"><button class="arrowbtn" id="prev" data-action="prev" aria-label="Previous week"' + (validWeek(week - 1) ? "" : " disabled") + '>‹</button>' +
         '<button class="arrowbtn" id="next" data-action="next" aria-label="Next week"' + (validWeek(week + 1) ? "" : " disabled") + '>›</button>' +
         '<input type="date" id="jumpWeek" class="jump-date" aria-label="Go to week containing date" value="' + isoDay(week*7) + '"></div>' +
-        '<span class="week-range" aria-live="polite">' + title + '</span>' + fullscreenButton(true) + '</nav>';
+        '<span class="week-range" aria-live="polite">' + title + '</span>' + zoomControls() + fullscreenButton(true) + '</nav>';
     },
     header(element,me,week,current) {
       const brand = document.createElement("div");

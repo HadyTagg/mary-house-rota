@@ -1946,6 +1946,7 @@ button.metric-alert:hover { border-color: #bb935d; background: #fbefd9; }
 }
 .planner-screen-button svg { width: 16px; height: 16px; }
 [data-planner-screen="exit"] { display: none; }
+.planner-zoom { display: none; }
 
 @media screen and (max-width: 600px) {
   .planner-toolbar { flex-wrap: nowrap; align-items: center; }
@@ -1983,7 +1984,10 @@ button.metric-alert:hover { border-color: #bb935d; background: #fbefd9; }
     font-size: var(--text-compact);
   }
   .planner-fullscreen .jump-date { min-height: 32px; }
-  .planner-fullscreen [data-planner-screen="exit"] { display: inline-flex; margin-left: auto; }
+  .planner-fullscreen .planner-zoom { display: inline-flex; align-items: center; margin-left: auto; gap: 2px; flex: none; }
+  .planner-zoom .btn { width: 32px; min-height: 32px; padding: 0; }
+  .planner-zoom output { width: 4ch; text-align: center; font-variant-numeric: tabular-nums; }
+  .planner-fullscreen [data-planner-screen="exit"] { display: inline-flex; }
   .planner-fullscreen .board,
   .planner-fullscreen #content,
   .planner-fullscreen #publishedGrid {
@@ -1997,7 +2001,7 @@ button.metric-alert:hover { border-color: #bb935d; background: #fbefd9; }
   .planner-fullscreen .board .scroller { flex: 1 1 0; height: auto; min-height: 0; }
 
   /* Trim whitespace while letting multiple shifts, names and open details grow naturally. */
-  .planner-fullscreen .scroller table { min-width: 52rem; --name: clamp(10rem, 15vw, 13rem); }
+  .planner-fullscreen .scroller table { zoom: var(--planner-zoom, 1); min-width: 52rem; --name: clamp(10rem, 15vw, 13rem); }
   .planner-fullscreen .scroller thead th { height: 2.1rem; }
   .planner-fullscreen .role-row td { height: 1.6rem; }
   .planner-fullscreen :is(.personrow, .gaprow) td { height: 2.4rem; }
