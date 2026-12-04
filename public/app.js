@@ -956,6 +956,7 @@ function training() {
       "<p>No training matches this selection.</p>") + "</div>";
 }
 function panel(title, kicker, body, foot = "", focus = true) {
+  drawer.classList.remove("at-planner-shift");
   if (drawer.hidden) originFocus = document.activeElement;
   drawer.hidden = false;
   drawer.innerHTML =
@@ -980,10 +981,14 @@ function closePanel(force = false) {
   active = null;
   draft = null;
   savedDraft = "";
+  const returnToShift = drawer.classList.contains("at-planner-shift");
+  drawer.classList.remove("at-planner-shift");
   drawer.hidden = true;
   drawer.innerHTML = "";
   document.querySelectorAll(".sel").forEach((el) => el.classList.remove("sel"));
   originFocus?.focus?.({ preventScroll: true });
+  if (returnToShift && originFocus?.isConnected)
+    originFocus.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
   return true;
 }
 let formChanged = false;
@@ -1757,10 +1762,7 @@ async function save(a) {
     closePanel(true);
     tab = "rota";
     const member = getPerson(a.person);
-    const savedRole=assignedRole(data,{...a,id:receipt.id});
-    if (role && role !== savedRole) role = "";
-    if (!matchesStaff(member, query)) query = "";
-    collapsed.delete(savedRole);
+    revealShiftRow({ ...a, id: receipt.id });
     week = weekOfDay(a.day);
     render(true);
     toast(member.name+" · "+a.kind+" · "+short(a.day)+" saved"+(receipt.rev ? " · Revision "+receipt.rev : ""));
@@ -2342,6 +2344,21 @@ function displayedHandover() {
   return {periods,start,end,locked,openVersion,record};
 }
 let payrollReturn=null;
+function revealShiftRow(shift) {
+  const section = assignedRole(data, shift);
+  if (role && role !== section) role = "";
+  if (!matchesStaff(getPerson(shift.person), query)) query = "";
+  collapsed.delete(section);
+}
+function locateOpenShift(shift) {
+  const edit = main.querySelector('.rota-board [data-edit="' + CSS.escape(shift.id) + '"]');
+  if (!edit) return;
+  const card = edit.closest(".planner-card");
+  card.classList.add("sel");
+  originFocus = edit;
+  drawer.classList.add("at-planner-shift");
+  card.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+}
 function openRecordWorkspace(target,day,person) {
   if (tab==="payroll") payrollReturn={week,selectedPerson,handoverChoice};
   if (target==="leave") { leaveStaff=person; leaveScope="week"; bookingSearch.leave=""; }
@@ -2838,10 +2855,13 @@ document.addEventListener("click", async (ev) => {
       if (linked) openBooking(linked); else openRecordedLeave(id);
     } else {
       const shift=data.shifts.find(s=>s.id===id);
-      openRecordWorkspace("rota",record.day,record.person);
+      const fromPayroll = tab === "payroll" && shift;
+      if (fromPayroll) revealShiftRow(shift);
+      openRecordWorkspace("rota", shift?.day ?? record.day, record.person);
       if (linked) openBooking(linked);
       else if (b.dataset.actual && shift && (record.absence?.category ?? record.category)==="Sick leave") sicknessForm(shift);
       else editRecordedHours(id,b.dataset.actual && !shift && leaveTypes.includes(record.absence?.category ?? record.category));
+      if (fromPayroll) locateOpenShift(shift);
     }
     return;
   }
