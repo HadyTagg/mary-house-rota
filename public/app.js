@@ -772,22 +772,13 @@ function overviewRoleSettings() {
       field.hidden = field.dataset.overviewSection !== event.target.value;
   };
 }
-function coverStatusCell(band, index, status, label = status) {
+function coverStatusCell(band, index, status) {
   const style = status === "Short" ? "short" : status === "Met" ? "met" : "";
   const symbol = style === "short" ? "↓ " : style === "met" ? "✓ " : "";
   const title = band === "Daily" ? "Daily cover" : band;
   return '<td><button type="button" class="cover-status '+style+'" data-cover-band="'+band+
-    '" data-cover-index="'+index+'" aria-label="'+esc(title+', '+long(week*7+index)+', '+label+', view breakdown')+'">'+
-    symbol+esc(label)+'</button></td>';
-}
-function dailyStatusCell(roles, index) {
-  const targets = [...roles].filter(([, [s]]) => s.need);
-  if (!targets.length) return '<td>No target</td>';
-  const short = targets.filter(([, [s]]) => s.have < s.need);
-  if (!short.length) return coverStatusCell("Daily", index, "Met");
-  const [role, [s]] = short[0];
-  const label = short.length === 1 ? roleText(role)+" · "+(s.need-s.have)+" short" : short.length+" roles short";
-  return coverStatusCell("Daily", index, "Short", label);
+    '" data-cover-index="'+index+'" aria-label="'+esc(title+', '+long(week*7+index)+', '+status+', view breakdown')+'">'+
+    symbol+esc(status)+'</button></td>';
 }
 function overviewView() {
   overviewWeek = shiftStaffingOverview(data, week);
@@ -807,10 +798,10 @@ function overviewView() {
       }
     }
     const status = shifts.map((shift, i) => {
-      if (daily) return dailyStatusCell(shift, i);
       const spans = [...shift.values()].flat();
       const shortfall = spans.some(s => s.have < s.need);
       const checked = spans.some(s => s.need > 0);
+      if (daily && !checked) return '<td>No target</td>';
       const label = shortfall ? "Short" : checked ? "Met" : "No target";
       return coverStatusCell(band, i, label);
     }).join("");
