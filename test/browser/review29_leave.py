@@ -3,7 +3,7 @@ from tab_controls import tab_control
 from pathlib import Path
 import sys
 from playwright.sync_api import expect, sync_playwright
-from findings import expect_duty_row, act, commit, disposable_server, launch_browser, tab
+from findings import set_exceptional_hours, expect_duty_row, act, commit, disposable_server, launch_browser, tab
 from review13 import iso, with_accounts
 from review15 import audit_events
 from handover_pdf import prepare_print, printed, assert_pdf_week
@@ -42,7 +42,7 @@ def run(page,v,signer,sv,reader,staff,navigate,request,decision):
     v.locator('[data-actual="'+s["id"]+'"]').click()
     v.locator("#actualDay").select_option("27")
     v.locator("#actualSecondDay").select_option("1")
-    v.locator("#extraPaid").fill("1")
+    set_exceptional_hours(v, "1")
     v.locator("#extraReason").fill("Fictional travel allowance")
     v.locator("#adjustReason").fill("Corrected staff times")
     commit(v)

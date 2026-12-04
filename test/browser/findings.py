@@ -50,6 +50,11 @@ def act(v,name):
 def tab(v,name):
     v.locator('.tab[data-action="'+name+'"]').click()
 
+def set_exceptional_hours(view, value):
+    if not view.locator("#extraPaid").is_visible():
+        view.locator("#additionalPay summary").click()
+    view.locator("#extraPaid").fill(value)
+
 def commit(v):
     act(v,"commitDecision");expect(v.locator("#drawer")).to_be_hidden()
 
@@ -388,7 +393,7 @@ def preview_checks(browser,file):
     tab(v,"payroll");v.locator("#payPerson").select_option("MH001")
     v.locator(f'[data-actual="{ref}"]').click()
     v.locator("#actStart").fill("10:30");v.locator("#actEnd").fill("14:30")
-    v.locator("#extraPaid").fill("1");v.locator("#extraReason").fill("Fictional workshop credit")
+    set_exceptional_hours(v, "1");v.locator("#extraReason").fill("Fictional workshop credit")
     v.locator("#adjustReason").fill("Fictional delayed start");commit(v)
     tab(v,"rota");v.locator(f'[data-edit="{ref}"]').click();v.locator("[data-sickness]").click()
     v.locator("#sickTime").fill("12:30")

@@ -3,6 +3,7 @@ from tab_controls import tab_control
 from datetime import date, timedelta
 import json
 from playwright.sync_api import expect
+from findings import set_exceptional_hours
 from review3 import audit_csv
 from upgrade import prepare_source
 
@@ -92,7 +93,7 @@ def run(page,staff,base,manager,api,state,decision,allocation,payroll,report,pub
     for pid,old,new in [("MH005",0,1),("MH006",1,0)]:
         s=allocation(pid,4);actual(s,630,870,old*60)
         for extra,why in [(old,"Sickness entered"),(new,"Allowance reviewed")]:
-            adjust(s);page.locator("#category").select_option("Sick leave");page.locator("#extraPaid").fill(str(extra))
+            adjust(s);page.locator("#category").select_option("Sick leave");set_exceptional_hours(page, str(extra))
             page.locator("#extraReason").fill("Private approved allowance" if extra else "")
             page.locator("#adjustReason").fill(why);commit(page)
         manager();page.locator(f'[data-edit="{s["id"]}"]').first.click()

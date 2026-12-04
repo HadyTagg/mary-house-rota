@@ -1097,6 +1097,28 @@ summary {
 .outcome .actions {
   margin-top: 10px;
 }
+.recorded-leave, .attendance-total {
+  padding: 12px;
+  margin: 0 0 14px;
+  border-radius: 8px;
+  background: var(--sky-pale);
+}
+.recorded-leave p { margin: 4px 0 0; }
+.attendance-total { display: flex; gap: .25em; align-items: baseline; }
+.attendance-total label { margin-right: auto; }
+.attendance-total input {
+  width: 5ch;
+  padding: 0;
+  text-align: right;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: var(--weight-bold);
+}
+.attendance-action, .optional-pay { margin: 0 0 14px; }
+.optional-pay { border-block: 1px solid var(--line); }
+.optional-pay summary { padding: 10px 0; cursor: pointer; }
 .drawer-main fieldset {
   border: 1px solid var(--line);
   border-radius: 8px;

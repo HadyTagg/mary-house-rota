@@ -4,6 +4,7 @@ import csv
 import json
 from datetime import date, timedelta
 from playwright.sync_api import expect
+from findings import set_exceptional_hours
 from review3 import audit_csv
 from upgrade import prepare_source
 
@@ -152,7 +153,7 @@ def run(page,staff,base,manager,api,state,decision,allocation,payroll,report,pub
         decision("actual",id=sh["id"],category="Care worked",start=630,end=870,minutes=240,extraPaid=old*60,
                  extraReason="Private original reason" if old else "",reason="Private work correction")
         for extra,why in [(old,"Initial sickness"),(new,"Allowance review")]:
-            adjust(sh);page.locator("#category").select_option("Sick leave");page.locator("#extraPaid").fill(str(extra))
+            adjust(sh);page.locator("#category").select_option("Sick leave");set_exceptional_hours(page, str(extra))
             page.locator("#extraReason").fill("Private allowance reason" if extra else "")
             page.locator("#adjustReason").fill(why);commit(page)
         adjust(sh);page.locator("[data-departure]").click()

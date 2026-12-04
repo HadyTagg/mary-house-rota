@@ -91,6 +91,13 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     expect(row).to_contain_text("Annual leave")
     expect(row).to_contain_text("Tue 1 Dec · 2 h")
     expect(manager.locator(".leave-total strong")).to_have_text("2.5 h")
+    row.get_by_role("button",name="View recorded leave").click()
+    expect(drawer).to_contain_text("2 h recorded in Payroll")
+    expect(drawer).to_contain_text("14:00–16:00")
+    expect(drawer).not_to_contain_text("09:00–10:00")
+    expect(drawer.locator("[data-actual],[data-departure]")).to_have_count(0)
+    drawer.get_by_role("button",name="View linked sickness").click()
+    expect(drawer.locator("#sickTime")).to_have_value("09:00")
 
 
 if __name__=="__main__":

@@ -3,6 +3,7 @@ from tab_controls import tab_control
 import json
 from datetime import date, timedelta
 from playwright.sync_api import expect
+from findings import set_exceptional_hours
 from review3 import audit_csv
 
 
@@ -65,7 +66,7 @@ def run(page,staff,base,manager,api,state,decision,allocation,payroll,report,pub
     expect(page.locator("#actualHours")).to_have_value("5")
     page.locator("#adjustReason").fill("Both intervals corrected");commit(page)
     figures(pid,{1:5,4:5,11:0})
-    adjust(split);page.locator("#extraPaid").fill("0.5");page.locator("#extraReason").fill("Separate allowance")
+    adjust(split);set_exceptional_hours(page, "0.5");page.locator("#extraReason").fill("Separate allowance")
     page.locator("#adjustReason").fill("Allowance approved");commit(page)
     stored=state()
     assert next(s for s in stored["shifts"] if s["id"]==split["id"])["parts"]==[[450,630],[840,1020]]

@@ -4,7 +4,7 @@ from zoneinfo import ZoneInfo
 import sys
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
-from findings import act, commit, disposable_server, launch_browser, tab
+from findings import set_exceptional_hours, act, commit, disposable_server, launch_browser, tab
 from handover_pdf import prepare_print, printed, assert_pdf_week
 from review13 import iso, with_accounts
 from review15 import audit_events
@@ -54,7 +54,7 @@ def workflow(page, view, second, other, reader, staff, navigate, request, decisi
         pay()
         view.locator(f'[data-actual="{key}"]').click()
         view.locator("#category").select_option("Sick leave")
-        view.locator("#extraPaid").fill(str(extra))
+        set_exceptional_hours(view, str(extra))
         if extra:
             view.locator("#extraReason").fill("Private fictional allowance")
         view.locator("#adjustReason").fill(label)
