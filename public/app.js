@@ -296,12 +296,12 @@ function render(keep = false) {
     sh = data.shifts.filter(s=>weekOfDay(s.day)===week);
   const period = lockedPeriod(data.ledger,week*7);
   main.innerHTML =
-    '<div class="intro rota-intro"><div><div class="headingline"><h1>Weekly rota</h1></div>' +
+    '<div class="intro rota-intro"><div><div class="headingline"><h1>'+(tab === "overview" ? "Shift overview" : "Weekly rota")+'</h1></div>' +
     '<div class="sub rota-meta"><span>Mary House, Hastings</span>' + weekStatusBadge(period) + '</div></div>' +
     window.MaryAccess.weekNavigation(week, weekTitle()) +
     (tab === "rota" && !period ? '<div class="actions">' + button("Copy week","copyWeek") + button("Publish week","publish") +
       button("Add shift", "add", "btn primary", "plus") + '</div>' : "") +
-    '<div class="metrics" role="group" aria-label="Week summary">' +
+    (tab === "overview" ? "" : '<div class="metrics" role="group" aria-label="Week summary">' +
     metric("cal", sh.length, sh.length === 1 ? "scheduled shift" : "scheduled shifts", sh.length === 1 ? "Shift" : "Shifts",
       countLabel(new Set(sh.map(s => s.person)).size, "person", "people")) +
     metric(g.length ? "alert" : "shield", g.length, g.length === 1 ? "staffing gap" : "staffing gaps", g.length === 1 ? "Gap" : "Gaps",
@@ -309,7 +309,7 @@ function render(keep = false) {
     metric("book", sessions.length, sessions.length === 1 ? "group training session" : "group training sessions", "Training",
       (sessions.length === 1 ? sessions[0].title + " · " : "") +
       countLabel(sessions.reduce((sum, row) => sum + (row.booked ? row.session.people.length : 0), 0), "booking", "bookings"), "training") +
-    '</div></div>' +
+    '</div>')+'</div>' +
     (period && tab!=="payroll" ? lockBanner(period) : "") +
     '<section class="board' + (tab === "rota" ? " rota-board" : "") + '"><div class="boardtop"><div class="tabs">' +
     [
@@ -752,17 +752,43 @@ function defaultOverviewRoles(shifts) {
 }
 function overviewRoleSettings() {
   const roles = roleList(data);
-  const chosen = data.ledger.overviewRoles ?? defaultOverviewRoles(Object.values(shiftStaffingOverview(data, week)).flat());
+  const defaults = defaultOverviewRoles(Object.values(shiftStaffingOverview(data, week)).flat());
+  const chosen = data.ledger.overviewRoles ?? defaults;
+  let automatic = !data.ledger.overviewRoles;
+  function group(title, items) {
+    if (!items.length) return "";
+    return '<fieldset class="overview-role-group"><legend>'+title+'</legend>'+
+      ticks("overviewRole", items.map(r => [r.id, r.name]), chosen)+'</fieldset>';
+  }
+  const archived = roles.filter(r => r.archived);
   decisionForm("Shift overview roles", "Rota planning",
-    '<fieldset><legend>Roles to show each week</legend>'+
-    ticks("overviewRole", roles.map(r => [r.id, r.name+(r.archived ? " · Archived" : "")]), chosen)+'</fieldset>'+
-    '<p class="sub">This selection applies to all managers. Shift status checks every staffing target.</p>',
-    () => ({type:"overviewRoles", roles:tickValues("overviewRole")}));
+    '<p class="overview-help">Choose the rows every manager sees. All staffing targets still contribute to shift status.</p>'+
+    '<div class="overview-selection"><output id="overviewRoleCount"></output>'+
+    '<button class="btn" type="button" id="defaultOverviewRoles">Use default roles</button></div>'+
+    group("Care roles", roles.filter(r => !r.archived && careRoles.includes(r.id)))+
+    group("Other roles", roles.filter(r => !r.archived && !careRoles.includes(r.id)))+
+    (archived.length ? '<details class="overview-archive"><summary>Archived roles ('+archived.length+')</summary>'+
+      group("Archived roles", archived)+'</details>' : ''),
+    () => ({type:"overviewRoles", roles:automatic ? null : tickValues("overviewRole")}));
+  const update = () => {
+    $("#overviewRoleCount").textContent = countLabel(tickValues("overviewRole").length, "role", "roles")+" selected";
+    $("#defaultOverviewRoles").disabled = automatic;
+  };
+  for (const input of drawer.querySelectorAll('[name="overviewRole"]'))
+    input.onchange = () => { automatic = false; update(); };
+  $("#defaultOverviewRoles").onclick = () => {
+    for (const input of drawer.querySelectorAll('[name="overviewRole"]')) input.checked = defaults.includes(input.value);
+    automatic = true;
+    formChanged = true;
+    update();
+  };
+  update();
 }
 function overviewView() {
   overviewWeek = shiftStaffingOverview(data, week);
   const days = Array.from({length:7}, (_, i) => week*7+i);
   let otherRolesAvailable = false;
+  let shortShifts = 0, checkedShifts = 0;
   const sections = Object.entries(overviewWeek).map(([band, shifts]) => {
     const visible = new Set(data.ledger.overviewRoles ?? defaultOverviewRoles(shifts));
     if (shifts.some(shift => shift.get(null)?.some(s => s.need))) visible.add(null);
@@ -776,28 +802,38 @@ function overviewView() {
     const status = shifts.map((shift, i) => {
       const spans = [...shift.values()].flat();
       const shortfall = spans.some(s => s.have < s.need);
+      if (shortfall) shortShifts++;
       const checked = spans.some(s => s.need > 0);
+      if (checked) checkedShifts++;
       const label = shortfall ? "Short" : checked ? "Met" : "No target";
+      const symbol = shortfall ? '↓' : checked ? '✓' : '—';
       return '<td><button type="button" class="cover-status '+(shortfall ? "short" : checked ? "met" : "")+
-        '" data-cover-band="'+band+'" data-cover-index="'+i+'" aria-label="'+band+', '+long(days[i])+', '+label+', view breakdown">'+
-        (shortfall ? '↓ ' : checked ? '✓ ' : '')+label+'</button></td>';
+        '" data-cover-band="'+band+'" data-cover-index="'+i+'" title="'+label+' · View shift details" aria-label="'+
+        band+', '+long(days[i])+', '+label+', view breakdown">'+symbol+(shortfall ? ' Short' : '')+'</button></td>';
     }).join("");
-    const rows = [...visible].map(role => '<tr><th scope="row">'+esc(overviewRole(role))+'</th>'+
-      shifts.map(shift => {
+    const rows = [...visible].map(role => {
+      const targets = new Set(shifts.flatMap(shift => shift.get(role)?.map(s => s.need) ?? [0]));
+      const varies = targets.size > 1;
+      const target = varies ? "Varies" : ([...targets][0] || "—");
+      const cells = shifts.map(shift => {
         const spans = shift.get(role);
         if (!spans?.length || (role === null && !spans.some(s => s.need))) return '<td>—</td>';
         const shortage = spans.some(s => s.have < s.need);
-        return '<td class="'+(shortage ? 'cover-short' : '')+'">'+(shortage ? '<span aria-label="Below target">↓ </span>' : '')+
-          '<strong>'+coverRange(spans, "have")+'</strong>'+
-          (spans.some(s => s.need) ? ' <span class="cover-target">/ '+coverRange(spans, "need")+'</span>' : '')+'</td>';
-      }).join("")+'</tr>').join("");
-    return '<tbody><tr class="cover-band"><th scope="rowgroup">'+band+'</th>'+status+'</tr>'+rows+'</tbody>';
+        return '<td><span class="'+(shortage ? 'cover-short' : '')+'">'+(shortage ? '<span aria-label="Below target">↓ </span>' : '')+
+          coverRange(spans, "have")+(varies ? ' / '+coverRange(spans, "need") : '')+'</span></td>';
+      }).join("");
+      return '<tr><th scope="row">'+esc(overviewRole(role))+'</th><td class="cover-target">'+target+'</td>'+cells+'</tr>';
+    }).join("");
+    return '<tbody><tr class="cover-band"><th scope="rowgroup">'+I(band==="Night" ? "moon" : band.toLowerCase())+band+'</th><td></td>'+status+'</tr>'+rows+'</tbody>';
   }).join("");
-  return '<section class="shift-overview"><div class="overview-title"><h2>Shift overview</h2>'+
+  const summary = checkedShifts === 0 ? 'No shift targets set' : shortShifts ? countLabel(shortShifts, 'shift', 'shifts')+' below target' : 'All configured shift targets met';
+  return '<section class="shift-overview"><div class="overview-title"><h2>'+summary+'</h2>'+
+    '<details class="head-menu"><summary>View options</summary><div class="head-menu-panel">'+
     (otherRolesAvailable ? '<label><input type="checkbox" id="otherCoverRoles"'+(showOtherCoverRoles ? ' checked' : '')+'> Show other staffed roles</label>' : '')+
-    '</div><p>Available staff / shift target. Ranges show changes during a shift. Shift status checks all targets. Select a status for exact times.</p>'+
+    button("Choose overview roles","overviewRoles")+'</div></details></div>'+
+    '<div class="cover-key"><span>✓ Target met</span><span>↓ Below target</span><span>— No target</span></div>'+
     '<div class="cover-scroll" role="region" aria-label="Weekly staffing by shift" tabindex="0"><table aria-label="Shift staffing overview">'+
-    '<thead><tr><th scope="col">Shift and role</th>'+days.map(d=>'<th scope="col">'+short(d)+'</th>').join("")+
+    '<thead><tr><th scope="col">Shift and role</th><th scope="col" class="cover-target">Target</th>'+days.map(d=>'<th scope="col">'+short(d)+'</th>').join("")+
     '</tr></thead>'+sections+'</table></div></section>';
 }
 function showCoverBreakdown(band, index) {
@@ -808,14 +844,16 @@ function showCoverBreakdown(band, index) {
     const hidden = role !== null && data.ledger.overviewRoles && !data.ledger.overviewRoles.includes(role) &&
       !(showOtherCoverRoles && spans.some(s => s.have));
     if (hidden && !spans.some(s => s.have < s.need)) continue;
-    sections.push('<section class="cover-detail"><h3>'+esc(overviewRole(role))+'</h3>'+
+    const shortage = spans.some(s => s.have < s.need);
+    sections.push({shortage, html:'<section class="cover-detail"><h3>'+esc(overviewRole(role))+'</h3>'+
       (hidden ? '<p class="sub">Shortfall in a role outside your selection</p>' : '')+
-      spans.map(s => '<p><span>'+short(dayOfMinute(s.start))+' · '+clock(s.start)+'–'+
+      spans.map(s => '<p><span>'+(dayOfMinute(s.start) !== week*7+index ? short(dayOfMinute(s.start))+' · ' : '')+clock(s.start)+'–'+
         (dayOfMinute(s.end) !== dayOfMinute(s.start) ? short(dayOfMinute(s.end))+' ' : '')+clock(s.end)+'</span>'+
         '<strong class="'+(s.have < s.need ? 'cover-short' : '')+'">'+s.have+
-        (s.need ? ' / '+s.need+(s.have < s.need ? ' ↓' : ' ✓') : ' · No target')+'</strong></p>').join("")+'</section>');
+        (s.need ? ' / '+s.need+(s.have < s.need ? ' ↓' : ' ✓') : ' · No target')+'</strong></p>').join("")+'</section>'});
   }
-  panel(band+" shift", long(week*7+index), sections.join("") || '<p>No cover or targets to show for the selected roles.</p>');
+  const body = sections.sort((a,b)=>Number(b.shortage)-Number(a.shortage)).map(s=>s.html).join("");
+  panel(band+" shift", long(week*7+index), body || '<p>No cover or targets to show for the selected roles.</p>');
 }
 function checks() {
   return (
@@ -1017,7 +1055,7 @@ document.addEventListener(
     if (!formChanged) return;
     if (
       target.matches(
-        '[data-action="commitDecision"],[data-action="close"],[data-access],#appendLeaveDay,#reviewAgreement,.booking-filter-toggle',
+        '[data-action="commitDecision"],[data-action="close"],[data-access],#appendLeaveDay,#reviewAgreement,#defaultOverviewRoles,.booking-filter-toggle',
       )
     )
       return;
@@ -1923,6 +1961,8 @@ document.addEventListener("input", (ev) => {
   if (ev.target.id === "otherCoverRoles") {
     showOtherCoverRoles = ev.target.checked;
     content();
+    const options = $(".shift-overview .head-menu");
+    options.open = true;
     $("#otherCoverRoles")?.focus({preventScroll:true});
     return;
   }
@@ -2304,6 +2344,9 @@ function entrySummary(record) {
 let handoverChoice = "open", payStart = null;
 function settingsView() {
   const start = payStart ?? nextPayrollStart(data.ledger,week,periodWeeks);
+  const selectedRoles = data.ledger.overviewRoles;
+  const overviewSummary = selectedRoles ? (selectedRoles.slice(0,3).map(id => esc(roleText(id))).join(", ") || "Shift status only")+
+    (selectedRoles.length > 3 ? " + "+(selectedRoles.length-3)+" more" : "") : "Default care roles and roles with shift targets";
   const link = '<button class="btn" data-access="/accounts?week='+week+'">Manage accounts</button>';
   const item = (title, detail, action) =>
     '<div class="setting-item"><div><h3>' + title + '</h3><p>' + detail + '</p></div>' + action + '</div>';
@@ -2313,7 +2356,7 @@ function settingsView() {
     group("Rota planning",
       item("Shift times", "Default start and finish times for each shift.", button("Edit shift times","shiftSettings")) +
       item("Staffing targets", "Required cover by role and minimum female staffing for each shift.", button("Edit staffing targets","rules")) +
-      item("Shift overview", "Choose the role rows shown to all managers each week.", button("Choose overview roles","overviewRoles"))) +
+      item("Shift overview", overviewSummary, button("Choose overview roles","overviewRoles"))) +
     group("Payroll",
       item("Payroll period", periodLabel(start,start+periodWeeks), button("Edit payroll period","editPeriod")) +
       item("Friday Long day weekend hours", hours(fridayLongMinutes(data,week*7+4))+" h of weekend credit for a full Friday Long day.", button("Edit weekend hours","weekendSettings"))) +

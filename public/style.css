@@ -2027,29 +2027,45 @@ button.metric-alert:hover { border-color: #bb935d; background: #fbefd9; }
 
 #agreementException { margin-bottom: 1rem; }
 
-.shift-overview { padding: 12px 16px 16px; }
-.shift-overview h2 { margin: 0; font-size: var(--text-subheading); }
-.shift-overview > p { margin: 4px 0 12px; color: var(--muted); font-size: var(--text-compact); }
+.shift-overview { padding: 14px 18px 18px; }
+.overview-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.overview-title h2 { font-size: var(--text-subheading); margin: 0; }
+.cover-key { display: flex; gap: 14px; flex-wrap: wrap; color: var(--muted); font-size: var(--text-caption); margin: 0 0 12px; }
+.cover-key span:first-child { color: var(--text-success); }
+.cover-key span:nth-child(2) { color: var(--text-warning); }
 .cover-scroll { overflow: auto; max-height: 70dvh; isolation: isolate; }
-.cover-scroll table { min-width: 49rem; font-variant-numeric: tabular-nums; }
+.cover-scroll table { min-width: 48rem; font-variant-numeric: tabular-nums; }
 .cover-scroll th:first-child { width: 10rem; position: sticky; left: 0; text-align: left; padding-left: 10px; }
-.cover-scroll tbody th { background: white; font-weight: var(--weight-regular); z-index: 1; }
-.cover-scroll th, .cover-scroll td { padding: 4px; border-bottom: 1px solid var(--line); }
+.cover-scroll tbody th { background: white; color: var(--ink); font-weight: var(--weight-regular); z-index: 1; }
+.cover-scroll th, .cover-scroll td { padding: 4px; }
 .cover-scroll td { text-align: center; }
-.cover-scroll thead th { height: 34px; }
-.cover-scroll .cover-band > * { background: var(--sky-pale); font-weight: var(--weight-semibold); }
-.cover-status { background: white; border: 1px solid var(--line); border-radius: 5px; color: var(--muted); padding: 3px 7px; font: inherit; cursor: pointer; }
-.cover-status.met { background: #e6f4e4; color: #27572d; border-color: #bdd8b8; }
-.cover-status.short { background: #ffebdf; color: #833c15; border-color: #e8bf9f; }
-.cover-short { color: #833c15; background: #fff6ef; }
-.cover-target { color: var(--muted); }
-.cover-detail + .cover-detail { margin-top: 18px; }
+.cover-scroll thead th { height: 34px; border-bottom: 1px solid var(--line); }
+.cover-scroll tbody tr:last-child:not(.cover-band) > * { padding-bottom: 9px; }
+.cover-scroll tbody tr:nth-child(2) > * { padding-top: 8px; }
+.cover-scroll .cover-band > * { background: var(--canvas); border-top: 1px solid var(--line); font-weight: var(--weight-semibold); }
+.cover-band svg { width: 16px; height: 16px; vertical-align: -.18em; margin-right: 7px; color: var(--action); }
+.cover-status { min-width: 40px; min-height: 28px; border: 0; border-radius: 5px; background: transparent; color: var(--muted); font: inherit; cursor: pointer; }
+.cover-status:is(:hover,:focus-visible) { outline: 1px solid var(--action); }
+.cover-status.met { color: var(--text-success); }
+.cover-status.short, .cover-short { color: var(--text-warning); background: #fff0db; }
+.cover-short { padding: 2px 6px; border-radius: 4px; font-weight: var(--weight-semibold); }
+.cover-target { color: var(--muted); width: 4.25rem; }
+.cover-scroll tbody .cover-target { font-size: var(--text-caption); }
+.cover-detail + .cover-detail { margin-top: 16px; }
 .cover-detail h3 { margin: 0; }
 .cover-detail p { display: flex; justify-content: space-between; gap: 8px; margin: 0; padding: 5px 0; border-bottom: 1px solid var(--line); }
 .cover-detail strong { white-space: nowrap; }
+.overview-help { color: var(--muted); margin-top: 0; }
+.overview-selection { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 16px; }
+.overview-selection output { color: var(--ink); font-weight: var(--weight-semibold); }
+.overview-role-group { margin: 0 0 14px; padding: 0; border: 0; }
+.overview-role-group legend { color: var(--muted); font-size: var(--text-compact); margin-bottom: 5px; }
+.overview-role-group .attendee { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 5px 8px; border-radius: 5px; cursor: pointer; }
+.overview-role-group .attendee:has(:checked) { background: var(--sky-pale); }
+.overview-role-group input { margin: 0; accent-color: var(--action); }
+.overview-archive summary { cursor: pointer; }
 @media (max-width: 600px) {
-  .shift-overview { padding: 10px 6px; }
+  .shift-overview { padding: 10px 8px; }
   .cover-scroll th:first-child { width: 7rem; }
+  .cover-key { margin-top: 6px; }
 }
-.overview-title { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
-.overview-title label { font-size: var(--text-compact); color: var(--muted); }
