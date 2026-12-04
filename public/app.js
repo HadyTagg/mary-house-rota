@@ -754,9 +754,9 @@ function overviewRoleSettings() {
   const roles = roleList(data);
   const chosen = data.ledger.overviewRoles ?? defaultOverviewRoles(Object.values(shiftStaffingOverview(data, week)).flat());
   decisionForm("Shift overview roles", "Rota planning",
-    '<fieldset><legend>Roles to show each week</legend>'+
+    '<fieldset><legend>Roles to show in shift overviews</legend>'+
     ticks("overviewRole", roles.map(r => [r.id, r.name+(r.archived ? " · Archived" : "")]), chosen)+'</fieldset>'+
-    '<p class="sub">This selection applies to all managers. Shift status checks every staffing target.</p>',
+    '<p class="sub">If a hidden role is understaffed, the shift still shows <strong>Short</strong>. Select <strong>Short</strong> to see which role needs cover.</p>',
     () => ({type:"overviewRoles", roles:tickValues("overviewRole")}));
 }
 function overviewView() {
@@ -2313,7 +2313,7 @@ function settingsView() {
     group("Rota planning",
       item("Shift times", "Default start and finish times for each shift.", button("Edit shift times","shiftSettings")) +
       item("Staffing targets", "Required cover by role and minimum female staffing for each shift.", button("Edit staffing targets","rules")) +
-      item("Shift overview", "Choose the role rows shown to all managers each week.", button("Choose overview roles","overviewRoles"))) +
+      item("Shift overview", "Choose which roles appear in shift overviews for all managers.", button("Choose overview roles","overviewRoles"))) +
     group("Payroll",
       item("Payroll period", periodLabel(start,start+periodWeeks), button("Edit payroll period","editPeriod")) +
       item("Friday Long day weekend hours", hours(fridayLongMinutes(data,week*7+4))+" h of weekend credit for a full Friday Long day.", button("Edit weekend hours","weekendSettings"))) +
