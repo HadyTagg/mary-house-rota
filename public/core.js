@@ -667,7 +667,7 @@ export function migrateShiftKinds(ledger, shifts) {
   }
   return changed;
 }
-export function staffing(data, week, describeGap) {
+export function staffing(data, week, describeGap, describeCover) {
   const first = week * 7, last = first + 6;
   const windows = staffingWindows(data, first-2, last+2);
   const checks = windows.filter(w => w.day <= last && w.end > first*1440);
@@ -726,6 +726,11 @@ export function staffing(data, week, describeGap) {
     }
   }
 
+  if (describeCover) {
+    for (const band of shiftBands)
+      for (const role of roleList(data)) addTarget(band, role.id);
+    for (const row of rows) addTarget(row.name, row.role);
+  }
   const all = [];
   for (const w of checks) {
     const lo = Math.max(w.start,first*1440), hi = w.end;
@@ -751,9 +756,11 @@ export function staffing(data, week, describeGap) {
         const start=edges[i-1], end=edges[i], day=dayOfMinute(start);
         const female = role === null ? femaleTargetFor(data,day,w.name) : null;
         const need = female ? female.minimum : targetFor(data,day,w.name,role);
-        if (!need) continue;
+        if (!need && !describeCover) continue;
         const present=assigned.filter(r => (!female || female.roles.includes(r.role)) && r.pair[0]<=start && r.pair[1]>=end);
         const counted=new Set(present.filter(r => r.free.some(([lo,hi])=>lo<=start && end<=hi)).map(r=>r.id));
+        if (describeCover && w.day >= first)
+          describeCover(w.day, w.name, role, {start, end, have:counted.size, need});
         if (counted.size >= need) continue;
         const gap={day, role, ...(day !== w.day ? {shiftDay:w.day} : {}), ...(female ? {check:"female", roles:female.roles} : {}), band:w.name, start:start-day*1440, end:end-day*1440, need, have:counted.size};
         if (describeGap) describeGap({...gap,counted:[...counted],
@@ -781,6 +788,22 @@ export function staffing(data, week, describeGap) {
     }
   }
   return all.sort((a,b)=>a.day-b.day || a.start-b.start);
+}
+// Each shift belongs to its starting day. Keep the exact intervals so a brief shortage
+// or a target change after midnight remains visible in the weekly overview.
+export function shiftStaffingOverview(data, week) {
+  const overview = Object.fromEntries(shiftBands.map(band => [band,
+    Array.from({length:7}, () => new Map())]));
+  staffing(data, week, undefined, (day, band, role, interval) => {
+    const shift = overview[band][day - week*7];
+    if (!shift.has(role)) shift.set(role, []);
+    const intervals = shift.get(role);
+    const previous = intervals.at(-1);
+    if (previous && previous.end === interval.start && previous.have === interval.have && previous.need === interval.need)
+      previous.end = interval.end;
+    else intervals.push(interval);
+  });
+  return overview;
 }
 export function activeStaffing(data,week,describeGap,today=londonDay()) {
   if ((week+1)*7 < today) return [];

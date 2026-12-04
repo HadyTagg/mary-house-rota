@@ -42,7 +42,7 @@ import {
   dateAt,
   dateLabel,
   hours,
-  activeStaffing, londonDay, quarter, fridayLongMinutes, gapOnDay, femaleTargetFor, matchesStaffingGap,
+  shiftStaffingOverview, activeStaffing, londonDay, quarter, fridayLongMinutes, gapOnDay, femaleTargetFor, matchesStaffingGap,
   targetFor,
   affected,
   validate,
@@ -51,6 +51,7 @@ const icons = {
   ...plannerIcons,
   home: "M3 11 12 3l9 8 M5 10v10h5v-6h4v6h5V10",
   grid: "M3 4h18v16H3z M3 9h18 M9 9v11 M15 9v11",
+  overview: "M3 5h18v14H3z M3 10h18 M9 5v14 M15 5v14",
   shield: "M12 3 4 6v6c0 5 4 8 8 10 4-2 8-5 8-10V6z M8 12l3 3 5-6",
   plus: "M12 5v14 M5 12h14",
   right: "m9 5 7 7-7 7",
@@ -313,6 +314,7 @@ function render(keep = false) {
     '<section class="board' + (tab === "rota" ? " rota-board" : "") + '"><div class="boardtop"><div class="tabs">' +
     [
       ["rota", "Week planner", "grid"],
+      ["overview", "Shift overview", "overview"],
       ["checks", "Staffing checks", "shield"],
       ["leave", "Leave", "cal"],
       ["training", "Training", "book"],
@@ -489,6 +491,10 @@ function content() {
   recordTab(JSON.stringify([tab,period,subject,scope]),tab,subject,scope==="all"?null:period[0]*7,scope==="all"?null:period[1]*7-1,scope);
   if (tab === "staff") {
     box.innerHTML = staffList();
+    return;
+  }
+  if (tab === "overview") {
+    box.innerHTML = overviewView();
     return;
   }
   if (tab === "checks") {
@@ -724,6 +730,75 @@ function sectionHeader(title, actions = "") {
 function agreementWarning(c) {
   return '<div class="impact warn"><p>' + esc(c.text) + '</p>' +
     (c.firm && c.shift ? command("Review shift", "edit", c.shift) : "") + '</div>';
+}
+let overviewWeek, showOtherCoverRoles = false;
+const careRoles = ["Registered nurse", "Senior support", "Support worker"];
+function overviewRole(role) {
+  return role === null ? "Female staff" : roleText(role);
+}
+function coverRange(intervals, key) {
+  const values = intervals.map(interval => interval[key]);
+  const low = Math.min(...values), high = Math.max(...values);
+  return low === high ? String(low) : low + "–" + high;
+}
+function overviewView() {
+  overviewWeek = shiftStaffingOverview(data, week);
+  const days = Array.from({length:7}, (_, i) => week*7+i);
+  const activeCareRoles = roleList(data).filter(role => !role.archived && careRoles.includes(role.id));
+  let otherRolesAvailable = false;
+  const sections = Object.entries(overviewWeek).map(([band, shifts]) => {
+    const visible = new Set(careRoles.filter(id => activeCareRoles.some(role => role.id === id)));
+    for (const shift of shifts) {
+      for (const [role, spans] of shift) {
+        if (spans.some(s => s.need) || (careRoles.includes(role) && spans.some(s => s.have))) visible.add(role);
+      }
+    }
+    for (const shift of shifts) {
+      for (const [role, spans] of shift) {
+        if (role === null || visible.has(role) || !spans.some(s => s.have)) continue;
+        otherRolesAvailable = true;
+        if (showOtherCoverRoles) visible.add(role);
+      }
+    }
+    const status = shifts.map((shift, i) => {
+      const spans = [...shift.values()].flat();
+      const shortfall = spans.some(s => s.have < s.need);
+      const checked = spans.some(s => s.need > 0);
+      const label = shortfall ? "Short" : checked ? "Met" : "No target";
+      return '<td><button type="button" class="cover-status '+(shortfall ? "short" : checked ? "met" : "")+
+        '" data-cover-band="'+band+'" data-cover-index="'+i+'" aria-label="'+band+', '+long(days[i])+', '+label+', view breakdown">'+
+        (shortfall ? '↓ ' : checked ? '✓ ' : '')+label+'</button></td>';
+    }).join("");
+    const rows = [...visible].map(role => '<tr><th scope="row">'+esc(overviewRole(role))+'</th>'+
+      shifts.map(shift => {
+        const spans = shift.get(role);
+        if (!spans?.length || (role === null && !spans.some(s => s.need))) return '<td>—</td>';
+        const shortage = spans.some(s => s.have < s.need);
+        return '<td class="'+(shortage ? 'cover-short' : '')+'">'+(shortage ? '<span aria-label="Below target">↓ </span>' : '')+
+          '<strong>'+coverRange(spans, "have")+'</strong>'+
+          (spans.some(s => s.need) ? ' <span class="cover-target">/ '+coverRange(spans, "need")+'</span>' : '')+'</td>';
+      }).join("")+'</tr>').join("");
+    return '<tbody><tr class="cover-band"><th scope="rowgroup">'+band+'</th>'+status+'</tr>'+rows+'</tbody>';
+  }).join("");
+  return '<section class="shift-overview"><div class="overview-title"><h2>Shift overview</h2>'+
+    (otherRolesAvailable ? '<label><input type="checkbox" id="otherCoverRoles"'+(showOtherCoverRoles ? ' checked' : '')+'> Show other staffed roles</label>' : '')+
+    '</div><p>Available staff / shift target. A range shows changes during the shift. Select a status for exact times.</p>'+
+    '<div class="cover-scroll" role="region" aria-label="Weekly staffing by shift" tabindex="0"><table aria-label="Shift staffing overview">'+
+    '<thead><tr><th scope="col">Shift and role</th>'+days.map(d=>'<th scope="col">'+short(d)+'</th>').join("")+
+    '</tr></thead>'+sections+'</table></div></section>';
+}
+function showCoverBreakdown(band, index) {
+  const shift = overviewWeek[band][index];
+  const sections = [];
+  for (const [role, spans] of shift) {
+    if (!spans.some(s => s.need || (role !== null && s.have))) continue;
+    sections.push('<section class="cover-detail"><h3>'+esc(overviewRole(role))+'</h3>'+
+      spans.map(s => '<p><span>'+short(dayOfMinute(s.start))+' · '+clock(s.start)+'–'+
+        (dayOfMinute(s.end) !== dayOfMinute(s.start) ? short(dayOfMinute(s.end))+' ' : '')+clock(s.end)+'</span>'+
+        '<strong class="'+(s.have < s.need ? 'cover-short' : '')+'">'+s.have+
+        (s.need ? ' / '+s.need+(s.have < s.need ? ' ↓' : ' ✓') : ' · No target')+'</strong></p>').join("")+'</section>');
+  }
+  panel(band+" shift", long(week*7+index), sections.join("") || '<p>No staff available and no target set.</p>');
 }
 function checks() {
   return (
@@ -1704,6 +1779,10 @@ document.addEventListener("click", async (ev) => {
     closePanel();
     return;
   }
+  if (b.dataset.coverBand && closePanel()) {
+    showCoverBreakdown(b.dataset.coverBand, Number(b.dataset.coverIndex));
+    return;
+  }
   if (cmd === "recoverSaved") {
     try {
       await reload();
@@ -1796,6 +1875,7 @@ document.addEventListener("click", async (ev) => {
       "prev",
       "next",
       "rota",
+      "overview",
       "checks",
       "staff",
       "training",
@@ -1822,6 +1902,12 @@ document.addEventListener("click", async (ev) => {
   }
 });
 document.addEventListener("input", (ev) => {
+  if (ev.target.id === "otherCoverRoles") {
+    showOtherCoverRoles = ev.target.checked;
+    content();
+    $("#otherCoverRoles")?.focus({preventScroll:true});
+    return;
+  }
   if (ev.target.id === "search") {
     if (tab === "staff") {
       staffSearch = ev.target.value;

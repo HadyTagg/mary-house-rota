@@ -167,7 +167,7 @@ server = http.createServer(async (req, res) => {
     }
     if(post && r==="/api/view"){
       const x=await body();
-      if(!["rota","payroll","profile","checks","training","leave","staff","settings","print payroll","day","session"].includes(x.view))throw denied("Unknown view.",400);
+      if(!["rota","payroll","profile","checks","overview","training","leave","staff","settings","print payroll","day","session"].includes(x.view))throw denied("Unknown view.",400);
       await db.tx(async c=>{
         const a=await guard("Manager")(c), person=typeof x.person==="string"?(await c.query("SELECT id,name FROM mh_person WHERE id=$1",[x.person])).rows[0]:null;
         const operation=/^[a-zA-Z0-9_-]{1,100}$/.test(x.operation||"") ? x.operation : null;

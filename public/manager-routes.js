@@ -2,6 +2,7 @@
 export const managerTabs = Object.freeze({
   "/manager": "rota",
   "/draft": "rota",
+  "/overview": "overview",
   "/checks": "checks",
   "/leave": "leave",
   "/staff": "staff",
