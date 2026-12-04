@@ -71,7 +71,7 @@ def run(page, v, signer, other, reader, staff, navigate, request, decision):
     decision("agreement", **{**state["ledger"]["agreements"][0], "end": 800})
     navigate(page, f"/manager?week={week}")
     act(v,"publish")
-    v.get_by_role("button",name="Review shift").click()
+    v.get_by_role("button",name="Edit shift").click()
     expect(v.locator("#overrideFirm")).to_be_visible()
     expect(v.locator("#overrideFirm")).not_to_be_checked()
     # The same assignment becomes valid after the agreement ends.

@@ -269,7 +269,7 @@ def server_checks(browser,staff_browser,base,password,new_findings=False):
     for day,window in [(84,"20:30–00:00"),(85,"00:00–08:00")]:
         page.locator('thead [data-day="'+str(day)+'"]').click()
         card=page.locator(".issue-card").filter(has_text="Night").filter(has_text=window).first
-        expect(card).to_be_visible();card.get_by_role("button",name="Add shift").click()
+        expect(card).to_be_visible();card.get_by_role("button",name="Add cover").click()
         start,end=window.split("–");expect(page.locator("#start0")).to_have_value(start);expect(page.locator("#end0")).to_have_value(end)
         act(page,"close")
     print("PASS MHR-006 all seven unstaffed-role chips and both civil-day gap actions",flush=True)

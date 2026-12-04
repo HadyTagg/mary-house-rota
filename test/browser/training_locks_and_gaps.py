@@ -96,15 +96,18 @@ def journey(case):
                     panel = view.locator("#content")
                 cards = panel.locator(".issue-card").filter(has_text="Wed 2 Dec")
                 empty = cards.filter(has_text="07:30–11:00")
-                expect(empty.get_by_role("button", name="Add shift")).to_be_visible()
+                expect(empty.get_by_role("button", name="Add cover")).to_be_visible()
                 expect(empty.get_by_role("button", name="Review shift")).to_have_count(0)
                 gap = cards.filter(has_text="12:00–13:00")
                 expect(gap).to_contain_text("0 of 1")
-                expect(gap.get_by_role("button", name="Add shift")).to_be_visible()
-                link = gap.get_by_role("button", name="Review shift")
-                expect(link).to_have_attribute("data-edit",shift["id"])
-                link.click()
-                expect(view.locator("#who")).to_have_value(person)
+                expect(gap.get_by_role("button", name="Add cover")).to_be_visible()
+                expect(gap.locator("[data-edit]")).to_have_count(0)
+                gap.get_by_text("Who counts towards cover?", exact=True).click()
+                expect(gap.locator(".cover-people")).to_contain_text("In training: " + name)
+                gap.get_by_role("button", name="Add cover").click()
+                expect(view.locator("#start0")).to_have_value("12:00")
+                expect(view.locator("#end0")).to_have_value("13:00")
+                expect(view.locator("#who")).not_to_have_value(person)
             manager(0)
             chip=view.locator(f'.personrow [data-edit="{shift["id"]}"]').first
             card=chip.locator("..")
@@ -121,7 +124,7 @@ def journey(case):
             pdf(0, 0, 3, 1, "4/1")
             audit_events(page, view, navigate, request, "attendance", person, "completed",
                          "rowan.ellis", sid, first=iso(2), last=iso(2))
-            print(case, "12:00–13:00 0/1, correct review link, 3 care + 1 training; earlier issue preserved")
+            print(case, "12:00–13:00 0/1, targeted cover action, 3 care + 1 training; earlier issue preserved")
             return
 
         request(page, "shift", dict(person=person, day=27, kind="Night", parts=[[1230,480]]))

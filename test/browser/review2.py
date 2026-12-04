@@ -159,6 +159,6 @@ def run(page,staff,base,manager,api,state,decision,allocation,payroll,report,pub
         expect(cell.locator("button").filter(has_text="20:30–00:00")).to_have_count(1)
         assert not page.locator("tr.gaprow button").evaluate_all("(buttons,day)=>buttons.some(b=>b.dataset.day!==undefined && Number(b.dataset.day)<day)",today)
         morning.click();card=page.locator(".issue-card").filter(has_text="Night").filter(has_text="00:00–08:00")
-        card.get_by_role("button",name="Add shift").click()
+        card.get_by_role("button",name="Add cover").click()
         expect(page.locator("#start0")).to_have_value("00:00");expect(page.locator("#end0")).to_have_value("08:00")
     print("PASS MHR-020 Wednesday and Monday carry-in, separate evening, exact add-cover form, no elapsed gaps",flush=True)

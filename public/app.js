@@ -696,9 +696,8 @@ function countedCover(g) {
 function gapCard(g) {
   const index=g.sourceIndex ?? gaps().indexOf(g);
   const gapAction='data-gap="' + index + '"' + (g.clipDay == null ? "" : ' data-gapday="' + g.clipDay + '"');
-  const id = affected(data, g,coverDetails).find(
-    (id) => data.shifts.some((s) => s.id === id),
-  );
+  const locked = payrollLocked(data.ledger, gapShiftDay(g)) || payrollLocked(data.ledger, g.day) ||
+    payrollLocked(data.ledger, g.day + Math.floor((g.end - 1) / 1440));
   return (
     '<div class="issue-card"><div><strong>' +
     esc(gapName(g)) +
@@ -711,17 +710,8 @@ function gapCard(g) {
     " of " +
     g.need +
     " in cover" +
-    "</p>" + (g.check === "female" ? '<p>Counting roles: ' + g.roles.map(id => esc(roleText(id))).join(", ") + '</p>' : "") + countedCover(g) + '</div>' + (payrollLocked(data.ledger,gapShiftDay(g)) || payrollLocked(data.ledger,g.day) ? '' : '<button class="btn" ' +
-    (id ? 'data-edit="' + id + '"' : gapAction) +
-    ">" +
-    (id ? "Review shift" : "Add shift") +
-    I("right") +
-    "</button>" +
-    (id
-      ? '<button class="btn" data-gap="' +
-        index + '"' + (g.clipDay == null ? "" : ' data-gapday="' + g.clipDay + '"') +
-        '>Add shift</button>'
-      : "")) +
+    "</p>" + (g.check === "female" ? '<p>Counting roles: ' + g.roles.map(id => esc(roleText(id))).join(", ") + '</p>' : "") + countedCover(g) + '</div>' +
+    (locked ? "" : '<button class="btn" ' + gapAction + '>Add cover</button>') +
     "</div>"
   );
 }
@@ -730,8 +720,9 @@ function sectionHeader(title, actions = "") {
     (actions ? '<div class="actions">' + actions + '</div>' : "") + '</header>';
 }
 function agreementWarning(c) {
-  return '<div class="impact warn"><p>' + esc(c.text) + '</p>' +
-    (c.firm && c.shift ? command("Review shift", "edit", c.shift) : "") + '</div>';
+  const shift = c.firm && data.shifts.find(s => s.id === c.shift);
+  const action = shift ? command(shiftLockedPeriod(data, shift) ? "View shift" : "Edit shift", "edit", shift.id) : "";
+  return '<div class="impact warn"><p>' + esc(c.text) + '</p>' + action + '</div>';
 }
 let overviewWeek, showOtherCoverRoles = false;
 const careRoles = ["Registered nurse", "Senior support", "Support worker"];
