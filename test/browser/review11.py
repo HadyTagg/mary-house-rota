@@ -47,7 +47,7 @@ def run(page,staff,base,manager,api,state,decision,allocation,payroll,report,pub
         page.locator("#adjustReason").fill("Fictional corrected attendance");commit(page)
     def book(s,category):
         if category=="planner":
-            edit(s,s["day"]+1);page.locator("[data-wholesick]").click();commit(page)
+            edit(s,s["day"]+1);page.locator("[data-sickness]").click();commit(page)
         else:
             adjust(s);page.locator("#category").select_option(category)
             expect(page.locator("#actualHours")).to_have_value("11.5")

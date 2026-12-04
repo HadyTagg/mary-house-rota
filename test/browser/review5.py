@@ -80,7 +80,7 @@ def run(page,staff,base,manager,api,state,decision,allocation,payroll,report,pub
     before=entry(recovered)
     adjust(recovered);page.locator("#category").select_option("Sick leave")
     page.locator("#adjustReason").fill("Sickness entry");commit(page)
-    edit(recovered);page.locator("[data-wholesick]").click();page.locator("[data-clearlegacy]").click()
+    edit(recovered);page.locator("[data-sickness]").click();page.locator("[data-clearlegacy]").click()
     expect(page.locator(".drawer-main")).to_contain_text("restores the attendance")
     page.locator("#clearReason").fill("Corrected sickness entry");commit(page)
     assert entry(recovered)==before
@@ -88,7 +88,7 @@ def run(page,staff,base,manager,api,state,decision,allocation,payroll,report,pub
 
     sick=allocation("MH012",3);actual(sick,420,900)
     extended=entry(sick)
-    edit(sick);page.locator("[data-wholesick]").click()
+    edit(sick);page.locator("[data-sickness]").click()
     for message in ["0 h worked","7 h sick","07:00–15:00","zero floor cover","1 h exceptional"]:
         expect(page.locator("#sickPreview")).to_contain_text(message)
     commit(page)
@@ -170,7 +170,7 @@ def run(page,staff,base,manager,api,state,decision,allocation,payroll,report,pub
     edit(sick);page.locator("[data-booking]").click();page.locator("[data-cancelbooking]").click();commit(page)
     assert entry(sick)==extended
     figures("MH012",{1:9,4:8,9:0,11:1})
-    edit(sick);page.locator("[data-wholesick]").click()
+    edit(sick);page.locator("[data-sickness]").click()
     page.locator("#sickMode").select_option("part")
     page.locator("#sickTime").fill("07:30");page.locator("#sickEnd").fill("14:30");commit(page)
     figures("MH012",{1:9,4:1,9:7,11:1})

@@ -92,6 +92,7 @@ def check(page, view, signer, signer_view, reader, staff, navigate, request, dec
     navigate(page,"/manager?week=0")
     view.locator('[data-edit="'+shift["id"]+'"]').first.click()
     view.locator("[data-sickness]").click()
+    view.locator("#sickMode").select_option("left")
     check_departure_dates("#sickDate","#sickTime")
     decision("target", day=0, band="Early", nurse=1, senior=0, support=0)
     decision("publish", week=0, reason="Review effective staffing")

@@ -141,7 +141,7 @@ def run(page,staff,base,manager,api,state,decision,allocation,payroll,report,pub
     print("PASS MHR-060 corrected Monday sickness, explicit original-date control, RN shortage, civil grids, stored interval, audit CSV and 10-hour handover",flush=True)
 
     b=split("MH020");issue(0);issue(1)
-    edit(b);page.locator("[data-wholesick]").click();commit(page)
+    edit(b);page.locator("[data-sickness]").click();commit(page)
     issue(0);issue(1)
     for day,work in [(6,"20:30–23:30"),(7,"01:00–08:00")]:
         manager(day//7);c=grid(page,"MH020",day);expect(c).to_contain_text("Sick leave");expect(c).to_contain_text(work)

@@ -86,6 +86,9 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     manager.locator(f'[data-actual="{late["id"]}"]').click()
     current_tab("rota")
     expect(drawer.locator("#extraPaid,#category")).to_have_count(0)
+    start_box = drawer.locator("#actStart").bounding_box()
+    finish_box = drawer.locator("#actEnd").bounding_box()
+    assert abs(start_box["y"] - finish_box["y"]) < 1
     drawer.locator("#actStart").fill("14:30")
     drawer.locator("#actEnd").fill("21:00")
     drawer.locator("#adjustReason").fill("Late start")

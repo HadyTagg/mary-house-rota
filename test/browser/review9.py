@@ -109,7 +109,7 @@ def run(page,staff,base,manager,api,state,decision,allocation,payroll,report,pub
     second=allocation("MH011",0,480,960,"Custom")
     third=allocation("MH012",0,480,720,"Custom")
     allocation("MH012",1,480,720,"Custom")
-    edit(third,0);page.locator("[data-wholesick]").click();commit(page)
+    edit(third,0);page.locator("[data-sickness]").click();commit(page)
     for s,end in [(second,"12:00"),(first,"16:00")]:
         adjust(s);page.locator("#actStart").fill("08:00");page.locator("#actEnd").fill(end);page.locator("#adjustReason").fill("Observed finish");commit(page)
     rule("MH011");rule("MH012",maxShifts=1);issue(0)
@@ -171,7 +171,7 @@ def run(page,staff,base,manager,api,state,decision,allocation,payroll,report,pub
 def run_lock_case(decision,api,state,split,page,base,edit,commit):
     s=split("MH033",61)
     decision("actual",id=s["id"],category="Care worked",actualDay=62,parts=OVERNIGHT,minutes=600,reason="Corrected attendance")
-    edit(s,63);page.locator("[data-wholesick]").click();commit(page)
+    edit(s,63);page.locator("[data-sickness]").click();commit(page)
     booking=next(b for b in state()["ledger"]["bookings"] if b["person"]=="MH033")
     decision("close",start=9,weeks=13)
     edit(s,63);expect(page.locator("#drawer")).to_contain_text("locked")

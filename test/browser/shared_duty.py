@@ -82,6 +82,7 @@ def overnight(page, view, second, other, reader, staff, navigate, request, decis
         manager(1)
         view.locator(f'[data-edit="{sick["id"]}"]').first.click()
         view.locator("[data-sickness]").click()
+        view.locator("#sickMode").select_option("left")
         view.locator("#sickTime").fill("07:35")
         commit(view)
         course=decision("session",day=9,mode="timed",start=600,end=605,title="Fictional five-minute drill",people=[nurses[1]])["session"]

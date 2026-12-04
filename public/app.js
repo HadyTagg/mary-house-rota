@@ -1142,8 +1142,8 @@ function shiftLeaveActions(a) {
     linked.length===1 ? "Manage leave" : "Amend "+b.category.toLowerCase(),"booking",b.id));
   if (linked.every(b=>b.category==="Annual leave" && b.week==null)) {
     const actual=data.ledger.actuals.find(r=>r.id===a.id);
-    if ((actual?.absence?.category ?? actual?.category)==="Sick leave") buttons.push(command("Amend sickness","sickness",a.id));
-    else buttons.push(command("Record sickness","wholesick",a.id),command("Record partial sickness","sickness",a.id));
+    const hasSickness = (actual?.absence?.category ?? actual?.category) === "Sick leave";
+    buttons.push(command(hasSickness ? "Amend sickness" : "Record sickness", "sickness", a.id));
   }
   if (linked.every(b=>b.category==="Sick leave")) {
     const entry=recordedLeaveEntry(data.ledger.actuals.find(r=>r.id===a.id));
@@ -3605,7 +3605,7 @@ function creditNote(record,shift) {
   const extraPaid=payCreditFor(data.ledger,shift)?.extraPaid ?? record?.extraPaid;
   return extraPaid ? " · "+hours(extraPaid)+" h exceptional paid credit retained" : "";
 }
-function sicknessForm(a, b, initialMode = "left") {
+function sicknessForm(a, b) {
   const current=data.ledger.actuals.find(r=>r.id===a.id);
   const context=leaveBookingContext(a,current,"Sick leave",data.ledger.bookings || [],b);
   const original=current?.pairedLeave?.sick ?? current;
@@ -3632,7 +3632,7 @@ function sicknessForm(a, b, initialMode = "left") {
     ? existing.start === null
       ? "whole"
       : (existing.departure ?? (existing.end===last)) ? "left" : "part"
-    : initialMode;
+    : "whole";
   const bounded = () => {
     const m = $("#sickMode").value;
     return m === "whole"
@@ -3660,7 +3660,7 @@ function sicknessForm(a, b, initialMode = "left") {
     };
   };
   decisionForm(
-    b ? "Amend sickness" : initialMode === "whole" ? "Record sickness" : "Record partial sickness",
+    b || legacy ? "Amend sickness" : "Record sickness",
     esc(getPerson(a.person).name) + " · Planned " + short(a.day),
     '<p class="badge-line">Planned ' +
       esc(a.kind) +
@@ -4216,7 +4216,6 @@ document.addEventListener("click", (ev) => {
     deleteagreement: () => confirmAgreementDeletion(k.deleteagreement),
     agreement: () => agreementForm(...k.agreement.split(",")),
     editrole: () => editRole(k.editrole),
-    wholesick: () => sicknessForm(data.shifts.find((a) => a.id === k.wholesick), null, "whole"),
     sickness: () => {
       const a = data.shifts.find((s) => s.id === k.sickness);
       const original = bookingFor(data, a.id,"Sick leave");

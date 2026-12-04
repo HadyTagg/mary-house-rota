@@ -352,6 +352,7 @@ def workflows(page,v,second,other,reader,staff,navigate,request,decision):
         manager(2)
         v.locator(f'[data-edit="{sick["id"]}"]').first.click()
         v.locator("[data-sickness]").click()
+        v.locator("#sickMode").select_option("left")
         v.locator("#sickTime").fill("08:08")
         commit(v)
         manager(2)

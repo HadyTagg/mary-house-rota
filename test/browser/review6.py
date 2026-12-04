@@ -97,7 +97,7 @@ def run(page,staff,base,manager,api,state,decision,allocation,payroll,report,pub
             page.locator("#extraReason").fill("Private approved allowance" if extra else "")
             page.locator("#adjustReason").fill(why);commit(page)
         manager();page.locator(f'[data-edit="{s["id"]}"]').first.click()
-        page.locator("[data-wholesick]").click();page.locator("[data-clearlegacy]").click()
+        page.locator("[data-sickness]").click();page.locator("[data-clearlegacy]").click()
         page.locator("#clearReason").fill("Private correction note");commit(page)
         dayview(4);expect(line(pid)).to_contain_text("10:30–14:30")
         assert stored(s)["intervals"]==[[4*1440+630,4*1440+870]]

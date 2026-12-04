@@ -396,6 +396,7 @@ def preview_checks(browser,file):
     set_exceptional_hours(v, "1");v.locator("#extraReason").fill("Fictional workshop credit")
     v.locator("#adjustReason").fill("Fictional delayed start");commit(v)
     tab(v,"rota");v.locator(f'[data-edit="{ref}"]').click();v.locator("[data-sickness]").click()
+    v.locator("#sickMode").select_option("left")
     v.locator("#sickTime").fill("12:30")
     for text in ["10:30–12:30","12:30–14:30","1 h exceptional"]:expect(v.locator("#sickPreview")).to_contain_text(text)
     commit(v);page.reload()

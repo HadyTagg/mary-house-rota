@@ -86,6 +86,7 @@ def run(page,staff,base,manager,api,state,decision,allocation,payroll,report,pub
         manager()
         if route=="planner":
             page.locator(f'[data-edit="{s["id"]}"]').click();page.locator("[data-sickness]").click()
+            page.locator("#sickMode").select_option("left")
             page.locator("#sickTime").fill("12:30");preview=page.locator("#sickPreview")
         else:
             adjust(pid,s);page.locator("[data-departure]").click();page.locator("#leftTime").fill("12:30")

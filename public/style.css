@@ -720,6 +720,7 @@ summary {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
+#workedTimes .pair input { margin-block-start: auto; }
 .impact {
   background: #f1f6f2;
   border: 1px solid #d7e4da;

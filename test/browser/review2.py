@@ -70,6 +70,7 @@ def run(page,staff,base,manager,api,state,decision,allocation,payroll,report,pub
             preview=page.locator("#departureImpact")
         else:
             page.locator(f'[data-edit="{s["id"]}"]').click();page.locator("[data-sickness]").click()
+            page.locator("#sickMode").select_option("left")
             page.locator("#sickTime").fill("12:30");preview=page.locator("#sickPreview")
         for text in ["2 h worked","10:30–12:30","12:30–14:30","1 h exceptional"]:expect(preview).to_contain_text(text)
         commit(page);go()
@@ -122,6 +123,7 @@ def run(page,staff,base,manager,api,state,decision,allocation,payroll,report,pub
 
     person="MH034";day=first+6;s=allocation(person,day,1230,480,"Night")
     go();page.locator(f'[data-edit="{s["id"]}"]').click();page.locator("[data-sickness]").click()
+    page.locator("#sickMode").select_option("left")
     page.locator("#sickTime").fill("04:00");commit(page)
     page.goto(base+"/audit");page.locator('[name=action]').fill("booking");page.locator('[name=person]').fill(person)
     def date_search(day):

@@ -226,8 +226,10 @@ def workflows(page,v,second,other,reader,staff,navigate,request,decision):
                 v.locator("#departureReason").fill("Fictional early departure")
             else:
                 manager();v.locator(f'[data-edit="{s["id"]}"]').first.click()
-                if route=="whole":v.locator("[data-wholesick]").click()
-                else:v.locator("[data-sickness]").click();v.locator("#sickTime").fill(when)
+                v.locator("[data-sickness]").click()
+                if route != "whole":
+                    v.locator("#sickMode").select_option("left")
+                    v.locator("#sickTime").fill(when)
             commit(v);fixtures.append((s,route,leave))
         pub=issue()
         for s,route,leave in fixtures:

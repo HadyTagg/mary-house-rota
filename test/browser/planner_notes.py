@@ -67,7 +67,9 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     read_note(manager, shared)
 
     edit.click()
+    expect(manager.get_by_role("button", name="Record partial sickness", exact=True)).to_have_count(0)
     manager.get_by_role("button", name="Record sickness", exact=True).click()
+    expect(manager.locator("#sickMode")).to_have_value("whole")
     manager.locator("#absenceReason").fill(private)
     commit(manager)
     decision("publish", week=week, reason="Issue test week")
