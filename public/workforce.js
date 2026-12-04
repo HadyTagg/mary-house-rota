@@ -815,10 +815,9 @@ export function workforceDecision(d, x, actor, stamp) {
     });
   } else if (x.type === "overviewRoles") {
     const known = new Set(roleList(d).map(role => role.id));
-    if (x.roles === null) delete l.overviewRoles;
-    else if (!Array.isArray(x.roles) || x.roles.some(id => !known.has(id)))
+    if (!Array.isArray(x.roles) || x.roles.some(id => !known.has(id)))
       throw Error("Choose roles from the staff role list.");
-    else l.overviewRoles = [...new Set(x.roles)];
+    l.overviewRoles = [...new Set(x.roles)];
   } else if (x.type === "movePlannerRole") {
     const ids = orderedPlannerRoles(roleList(d), l.plannerRoleOrder).map(role => role.id);
     if (!ids.includes(x.role) || !ids.includes(x.target) || x.role === x.target ||

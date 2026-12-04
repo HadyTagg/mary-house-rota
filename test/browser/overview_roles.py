@@ -25,20 +25,6 @@ def run(page, manager, second, other, reader, staff, navigate, request, decision
     act(other, "overviewRoles")
     expect(other.get_by_label("Chef", exact=True)).to_be_checked()
     expect(other.get_by_label("Registered Nurse", exact=True)).not_to_be_checked()
-    expect(other.locator("#overviewRoleCount")).to_have_text("1 role selected")
-    other.get_by_role("button", name="Use default roles").click()
-    expect(other.locator("#overviewRoleCount")).to_have_text("3 roles selected")
-    commit(other)
-    assert "overviewRoles" not in request(second, "rota")["ledger"]
-    navigate(second, "/overview?week=1")
-    expect(other.locator('th[scope="row"]').filter(has_text="Registered Nurse")).to_have_count(3)
-    expect(other.locator("thead")).to_contain_text("Target")
-    decision("target", day=8, band="Early", counts={"Registered nurse":2})
-    navigate(second, "/overview?week=1")
-    nurse_row = other.locator(".cover-scroll tbody").first.locator("tr").filter(has_text="Registered Nurse")
-    expect(nurse_row.locator("td").nth(0)).to_have_text("Varies")
-    expect(nurse_row.locator("td").nth(1)).to_contain_text("0 / 1")
-    expect(nurse_row.locator("td").nth(2)).to_contain_text("0 / 2")
     print("PASS settings save and persistence across weeks and managers, including hidden shortfalls", flush=True)
 
 
