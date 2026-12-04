@@ -63,8 +63,8 @@ test("Legacy leave, unresolved partial attendance and zero minutes remove unsupp
   const d = seed(),
     a = d.shifts.find((s) => s.person === "MH001" && s.day === 0);
   assert.deepEqual(gap(d, 0), [
-    [450, 870, 0],
-    [840, 1260, 0],
+    [480, 870, 0],
+    [840, 1230, 0],
   ]);
   act(d, { type: "publish", week: 0, reason: "Fixture" });
   const issued = publishedWeek(d, 0);
@@ -82,14 +82,13 @@ test("Legacy leave, unresolved partial attendance and zero minutes remove unsupp
     ),
   );
   assert.deepEqual(gap(d, 0), [
-    [450, 870, 0],
-    [840, 1260, 0],
+    [480, 870, 0],
+    [840, 1230, 0],
   ]);
   outcome(d, a, 60, { start: 480, end: 540 });
   assert.deepEqual(gap(d, 0), [
-    [450, 480, 0],
     [540, 870, 0],
-    [840, 1260, 0],
+    [840, 1230, 0],
   ]);
   outcome(d, a, 0);
   assert.deepEqual(
@@ -104,7 +103,7 @@ test("Legacy leave, unresolved partial attendance and zero minutes remove unsupp
 test("An allocation supplies its role across its exact booked interval", () => {
   const d=seed(), p=admit(d,"Test Relief","RELIEF");
   d.shifts.push(assignment("relief",p,3,1050,1170));
-  assert.deepEqual(gap(d,3),[[1170,1260,0]]);
+  assert.deepEqual(gap(d,3),[[1170,1230,0]]);
 });
 test("Dated role and assignment survive republication; a subsequently added firm restriction blocks issue", () => {
   const d = seed(),

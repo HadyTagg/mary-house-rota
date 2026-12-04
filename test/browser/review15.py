@@ -157,13 +157,13 @@ def workflows(page,v,signer,signview,reader,staff,navigate,request,decision):
     def counts(pub,day):
         return [(g["band"],g.get("start",0),g.get("end",1440),g["have"]) for g in pub["gaps"]+pub["dailyMet"] if g["day"]==day and g["role"]==rn]
     assert counts(monday,7)==counts(control,7)
-    assert set(counts(monday,7))=={("Early",450,480,0),("Late",840,870,0),("Late",960,1260,0),("Daily",0,1440,1)},counts(monday,7)
+    assert set(counts(monday,7))=={("Early",450,480,0),("Late",960,1260,0),("Daily",0,1440,1)},counts(monday,7)
     assert ("Daily",0,1440,0) in counts(sunday,6)
     assert all(x in state()["ledger"]["publications"] for x in [control,original,before_issue])
     manager(1);v.locator('thead [data-day="7"]').click()
     for section in ["#drawer","#content"]:
         if section=="#content":manager(1);tab(v,"checks")
-        for band,interval in [("Early","07:30–08:00"),("Late","14:00–14:30"),("Late","16:00–21:00")]:
+        for band,interval in [("Early","07:30–08:00"),("Late","16:00–21:00")]:
             expect(v.locator(section+" .issue-card").filter(has_text="Mon 7 Dec").filter(has_text=band).filter(has_text=interval)).to_contain_text("0 of 1")
     expect(cell("MH002",7)).to_contain_text("08:00–16:00")
     print("PASS MHR-090 both Monday staffing screens and published counts match the direct Long day, Sunday zero, staff hours and prior issues",flush=True)

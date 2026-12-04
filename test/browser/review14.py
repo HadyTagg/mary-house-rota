@@ -113,25 +113,24 @@ def run(page,staff,base,manager,api,state,decision,allocation,payroll,report,pub
     snapshot=issue(0)
     for day in range(5):
         label=(date(2026,11,30)+timedelta(days=day)).strftime("%a %-d %b")
-        expected="Early" if day<4 else "Late"
         for tick in range(840 if day<4 else 855,870):
             gaps=[g for g in snapshot["gaps"] if g["day"]==day and g["start"]<=tick<g["end"] and g["band"] in ("Early","Late")]
-            assert sorted((g["band"],g.get("check") or g["role"]) for g in gaps)==sorted([(expected,"female"),(expected,role)])
+            assert not gaps, gaps
         dayview(day)
         for view in ["#drawer","#content"]:
             if view=="#content":manager();tab(page,"checks")
             for gap in ["Registered Nurse needed","Female staff needed"]:
                 cards=page.locator(view+" .issue-card").filter(has_text=gap).filter(has_text=label)
                 if day<4:
-                    expect(cards.filter(has_text="Early").filter(has_text="14:30")).to_contain_text("0 of 1")
+                    expect(cards.filter(has_text="Early").filter(has_text="14:30")).to_have_count(0)
                     expect(cards.filter(has_text="Late")).to_contain_text("18:00–21:00")
                 else:
-                    expect(cards.filter(has_text="Late").filter(has_text="14:00–14:30")).to_contain_text("0 of 1")
+                    expect(cards.filter(has_text="Late").filter(has_text="14:00–14:15")).to_contain_text("0 of 1")
         cell=issued(nurse,day)
         expect(cell).to_contain_text("14:00–18:00" if day<4 else "14:15–18:00")
     # 4 + 4 + 5 + 4 + (5 minus 0.5) actual care hours.
     pay={1:22,4:21.5,9:0.5};handover(nurse,1,pay)
-    print("PASS MHR-085 corrected/direct Custom and corrected Split, female and RN minima on both screens and issued gaps, corrected return retains Early",flush=True)
+    print("PASS MHR-085 corrected/direct Custom and corrected Split, female and RN minima on both screens and issued gaps, corrected return restores shared handover cover",flush=True)
 
     night=allocation("MH004",20,1230,480,"Night")
     daily(20,1);daily(21,0);original=state()["ledger"]["publications"][-2:]

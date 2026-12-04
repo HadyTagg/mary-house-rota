@@ -35,7 +35,7 @@ test("The Monday midnight target changes immediately, independently of Sunday Ni
   assert.ok(dayAssignments(d,0).some((x) => x.shift.id === night.id));
   change(d,{type:"target",day:0,band:"Early",counts:{"Registered nurse":1}});
   const gaps = staffing(d,0).filter((x) => x.day === 0);
-  assert.deepEqual(gaps.map((x) => [x.start, x.end, x.need, x.have]),[[450,870,1,0]]);
+  assert.deepEqual(gaps.map((x) => [x.start, x.end, x.need, x.have]),[[480,870,1,0]]);
 });
 
 test("Dated defaults set new shift duration and staffing boundaries while preserving past and existing shifts", () => {
@@ -121,7 +121,7 @@ test("Individual payroll includes the final Sunday and excludes the next Monday 
   }
 });
 
-test("Senior receiving morning handover counts for Early from arrival, while the outgoing senior stays with Night", () => {
+test("Incoming and outgoing seniors share morning cover until the Night finishes", () => {
   const d = emptyRota();
   for (const name of ["Linden Test","Brook Test"])
     change(d,{type:"profile",name,role:"Senior support",sex:"Not recorded",contract:420});
@@ -131,8 +131,8 @@ test("Senior receiving morning handover counts for Early from arrival, while the
   allocate(d,-1,"Night").person=night.id;
   const details=[];
   const earlyGaps=staffing(d,0,s=>details.push(s)).filter(g=>g.day===0 && g.role===early.role && g.band==="Early");
-  assert.deepEqual(earlyGaps.map(g=>[g.start,g.end,g.have,g.need]),[[450,870,1,2]]);
-  assert.deepEqual(details.find(s=>s.start===450&&s.role===early.role&&s.day===0).counted,[early.id]);
+  assert.deepEqual(earlyGaps.map(g=>[g.start,g.end,g.have,g.need]),[[480,870,1,2]]);
+  assert.deepEqual(details.find(s=>s.start===480&&s.band==="Early"&&s.role===early.role&&s.day===0).counted,[early.id]);
   change(d,{type:"target",band:"Early",day:0,counts:{[early.role]:1}});
   assert.ok(!staffing(d,0).some(g=>g.day===0 && g.role===early.role && g.band==="Early"));
 });
@@ -287,7 +287,7 @@ const nurseRole = "Registered nurse";
 function setFemale(d, band, day, minimum, roles) {
   change(d,{type:"target",day,band,counts:{[nurseRole]:1},female:{minimum,roles}});
 }
-test("Female minimum counts distinct available staff in selected roles and the assigned team during handover", () => {
+test("Female minimum counts distinct available staff in selected roles across both teams during handover", () => {
   const d=emptyRota();
   const roster = [
     ["Female",nurseRole,"Early"],["Female","Senior support","Late"],["Female","Chef","Early"],
@@ -308,7 +308,7 @@ test("Female minimum counts distinct available staff in selected roles and the a
   change(d,{type:"session",day:0,mode:"timed",start:540,end:600,title:"Learning",people:[nurse]});
   d.ledger.actuals.push({id:d.shifts[5].id,person:senior,day:0,minutes:390,
     category:"Care worked",intervals:[[450,840]],absence:{category:"Sick leave",minutes:30,span:[840,870]}});
-  assert.deepEqual(monday().map(g=>[g.start,g.end,g.have,g.need]),[[540,600,1,2],[840,870,1,2]]);
+  assert.deepEqual(monday().map(g=>[g.start,g.end,g.have,g.need]),[[540,600,1,2]]);
   const backup=d.people[1];
   d.shifts[1].parts=[[840,870]];
   d.shifts[1].kind="Early";

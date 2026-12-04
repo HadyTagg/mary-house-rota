@@ -50,7 +50,7 @@ test("MHR-084 Sunday carry-in with only Monday care restored and annual work cre
   correct(annual,night);decide(annual,"close",{start:0,weeks:4});
   assert.equal(total(annual,0)["Care worked"],240);assert.equal(total(annual,1)["Annual leave"],2100);
 });
-test("MHR-085 corrected start decides handover team even when the planned finish is on either side of 14:00",()=>{
+test("MHR-085 corrected start supplies both handover checks even when the planned finish is on either side of 14:00",()=>{
   for (const end of [840,855,1080]) for (const kind of ["Custom","Split"]) {
     const d=demoRota(),parts=kind==="Split" ? [[480,540],[780,end]] : [[780,end]];
     const s=plan(d,0,kind,parts);
@@ -60,7 +60,7 @@ test("MHR-085 corrected start decides handover team even when the planned finish
     const fields=kind==="Split" ? {parts:[[480,540],[840,1080]],minutes:300} : {start:840,end:1080,minutes:240};
     decide(d,"actual",{id:s.id,category:"Care worked",reason:"Observed",...fields});
     const handover=staffing(d,0).filter(g=>g.day===0 && g.start<=840 && g.end>=870);
-    assert.deepEqual(handover.map(g=>[g.band,g.check || g.role]),[["Early",role],["Early","female"]]);
+    assert.deepEqual(handover,[]);
     assert.equal(total(d,0)["Care worked"],fields.minutes);
   }
 });

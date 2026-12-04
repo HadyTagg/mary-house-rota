@@ -517,6 +517,32 @@ function teamIntervals(shift, pair, windows, dutyStart=pair[0]) {
   return slices;
 }
 
+// During a handover both bands measure the same people on the floor. Derive
+// overlaps from effective shift times, including the preceding day's Night.
+function handoverWindows(windows) {
+  const edges = [...new Set(windows.flatMap(w => [w.start, w.end]))].sort((a,b) => a-b);
+  const handovers = [];
+  for (let i=1; i<edges.length; i++) {
+    const start = edges[i-1], end = edges[i];
+    const bands = new Set(windows.filter(w => w.start <= start && end <= w.end).map(w => w.name));
+    if (bands.size > 1) handovers.push({start, end, bands});
+  }
+  return handovers;
+}
+
+function staffingIntervals(shift, duty, windows, handovers, dutyStart=duty[0]) {
+  const slices = teamIntervals(shift, duty, windows, dutyStart);
+  for (const {start, end, bands} of handovers) {
+    if (!overlaps(duty, [start,end])) continue;
+    const overlap = [Math.max(duty[0],start), Math.min(duty[1],end)];
+    for (const name of bands) {
+      const existing = slices.filter(s => s.name === name).map(s => s.pair);
+      for (const pair of addedWork([overlap], existing)) slices.push({name,pair});
+    }
+  }
+  return slices;
+}
+
 // Convert pre-1.7 partial bookings once. Issued weeks and signed payroll stay frozen.
 // Apply the duration rule only to the working rota. Publications and signed reports
 // have their own snapshots. Signed shifts become eligible when their period is unlocked.
@@ -670,6 +696,7 @@ export function migrateShiftKinds(ledger, shifts) {
 export function staffing(data, week, describeGap, describeCover) {
   const first = week * 7, last = first + 6;
   const windows = staffingWindows(data, first-2, last+2);
+  const handovers = handoverWindows(windows);
   const checks = windows.filter(w => w.day <= last && w.end > first*1440);
   const targets = new Map();
   function addTarget(name, role) {
@@ -706,7 +733,7 @@ export function staffing(data, week, describeGap, describeCover) {
       const free=trainingRelease([pair],train.get(p.id) ?? [],p.id);
       freeTime.push(...free);
       daily.push({id:p.id,role,day:dayOfMinute(dutyStart),free});
-      for (const slice of teamIntervals(shift,pair,windows,dutyStart))
+      for (const slice of staffingIntervals(shift,pair,windows,handovers,dutyStart))
         rows.push({id:p.id, role, free, ...slice});
     }
     if (!describeGap) continue;
@@ -717,7 +744,7 @@ export function staffing(data, week, describeGap, describeCover) {
       if (duty[1]<first*1440 || duty[0]>=(last+2)*1440) continue;
       if (!freeTime.some(pair=>overlaps(pair,duty)))
         reviewDays.push({...ref,day:dayOfMinute(duty[0])});
-      for (const {name,pair} of teamIntervals(shift,duty,windows)) {
+      for (const {name,pair} of staffingIntervals(shift,duty,windows,handovers)) {
         for (const missing of addedWork([pair],freeTime))
           reviewIntervals.push({...ref,name,pair:missing});
         if (pair[1]===duty[1] && freeTime.some(([start,end])=>start<pair[1] && end>=pair[1]))

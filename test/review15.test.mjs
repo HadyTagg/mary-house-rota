@@ -42,7 +42,7 @@ test("MHR-090 corrected Long day and direct Monday control join the same teams t
     if (corrected) decide(d,"actual",{id:s.id,actualDay:7,start:480,end:960,minutes:480,category:"Care worked",reason:"Confirmed Monday"});
     for(const band of ["Daily","Early","Late"])decide(d,"target",{band,day:0,counts:{[role]:1}});
     const gaps=staffing(d,1).filter(g=>g.day===7).map(g=>[g.band,g.start,g.end,g.have]);
-    assert.deepEqual(gaps,[["Early",450,480,0],["Late",840,870,0],["Late",960,1260,0]]);
+    assert.deepEqual(gaps,[["Early",450,480,0],["Late",960,1260,0]]);
     assert.equal(row(d,corrected?0:1)["Care hours"],480);
     return gaps;
   };

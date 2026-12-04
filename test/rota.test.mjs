@@ -17,7 +17,7 @@ test("Known nursing deficits include recorded leave and the Thursday staffing ga
         day: 0,
         role: "Registered nurse",
         band: "Early",
-        start: 450,
+        start: 480,
         end: 870,
         need: 1,
         have: 0,
@@ -27,7 +27,7 @@ test("Known nursing deficits include recorded leave and the Thursday staffing ga
         role: "Registered nurse",
         band: "Late",
         start: 840,
-        end: 1260,
+        end: 1230,
         need: 1,
         have: 0,
       },
@@ -36,11 +36,10 @@ test("Known nursing deficits include recorded leave and the Thursday staffing ga
         role: "Registered nurse",
         band: "Late",
         start: 1050,
-        end: 1260,
+        end: 1230,
         need: 1,
         have: 0,
       },
-      {day:6,role:"Registered nurse",band:"Late",start:840,end:870,need:1,have:0},
     ],
   );
   assert.equal(data.people.length, 65);
@@ -480,7 +479,7 @@ test("Partial sickness preserves the plan, identifies uncovered minutes and cred
   const gap = staffing(d, 0).find(
     (g) => g.day === 1 && g.role === "Registered nurse",
   );
-  assert.deepEqual([gap.start, gap.end], [690, 870]);
+  assert.deepEqual([gap.start, gap.end], [690, 840]);
   const relief = {
     id: "relief-test",
     rev: 1,
@@ -544,7 +543,7 @@ test("Sunday night early departure changes only the worked weekend hours and car
         g.day === 7 &&
         g.role === "Registered nurse" &&
         g.start === 180 &&
-        g.end === 480,
+        g.end === 450,
     ),
   );
 });

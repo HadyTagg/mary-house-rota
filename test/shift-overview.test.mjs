@@ -48,3 +48,49 @@ test("untargeted cover falls during on-duty training and a partial sickness abse
     [450,540,1,0],[540,600,0,0],[600,780,1,0],[780,870,0,0],
   ]);
 });
+
+test("two seniors on duty: checks and overview share exact handover cover, including partial absences", () => {
+  const data = demoRota(), day = 4, role = "Senior support";
+  const people = data.people.filter(p => p.role === role);
+  const add = (i,kind,start,end) => data.shifts.push({id:kind,person:people[i].id,day,kind,
+    parts:[[start,end]],credit:(end-start+1440)%1440,status:"Confirmed",rev:1});
+  add(0,"Early",450,870);
+  add(1,"Long day",450,1260);
+  add(2,"Late",840,1260);
+  add(3,"Night",1230,480);
+  data.ledger.targets = ["Early","Late"].map(band => ({day,band,counts:{[role]:2}}));
+  const gaps = () => staffing(data,0).filter(g => g.day === day && g.role === role);
+  const spanAt = (overview,band,minute) => overview[band][day].get(role)
+    .find(s => s.start <= day*1440+minute && day*1440+minute < s.end);
+  const full = shiftStaffingOverview(data,0);
+  assert.deepEqual(gaps(),[]);
+  for (const band of ["Early","Late"]) assert.equal(spanAt(full,band,840).have,3);
+  assert.equal(spanAt(full,"Late",870).have,2);
+
+  // The Early worker goes home sick, the Long day worker is briefly in training,
+  // and a duplicate legacy Late allocation must still count as just one person.
+  data.ledger.actuals.push({id:"Early",person:people[0].id,day,category:"Care worked",
+    minutes:390,intervals:[[day*1440+450,day*1440+840]],
+    absence:{category:"Sick leave",minutes:30,span:[day*1440+840,day*1440+870]}});
+  data.sessions.push({id:"training",day,title:"Workshop",mode:"timed",context:"auto",
+    start:850,end:860,credit:10,people:[people[1].id]});
+  data.shifts.push({...data.shifts[2],id:"duplicated-late"});
+  assert.deepEqual(gaps().map(g=>[g.band,g.start,g.end,g.have,g.need]),
+    [["Early",850,860,1,2],["Late",850,860,1,2]]);
+  const partial = shiftStaffingOverview(data,0);
+  for (const band of ["Early","Late"]) {
+    assert.deepEqual([840,850,860].map(t=>spanAt(partial,band,t).have),[2,1,2]);
+  }
+});
+
+test("shared cover uses configured handover times and each band's own minimum", () => {
+  const d=demoRota(), role="Senior support", person=d.people.find(p=>p.role===role).id;
+  d.ledger.shiftTimes=[{day:0,times:{Early:[450,885],Late:[870,1260],"Long day":[450,1260],Night:[1230,480]}}];
+  d.ledger.targets=[{day:0,band:"Early",counts:{[role]:2}},{day:0,band:"Late",counts:{[role]:1}}];
+  d.shifts.push({id:"early",kind:"Early",person,parts:[[450,885]],day:0,status:"Confirmed",credit:435,rev:1});
+  const overview=shiftStaffingOverview(d,0);
+  assert.deepEqual(overview.Late[0].get(role),[
+    {start:870,end:885,have:1,need:1},{start:885,end:1260,have:0,need:1},
+  ]);
+  assert.deepEqual(overview.Early[0].get(role),[{start:450,end:885,have:1,need:2}]);
+});

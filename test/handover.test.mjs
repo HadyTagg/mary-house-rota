@@ -21,11 +21,11 @@ function decide(d, input) {
   applyDecision(d, { ...input, rev: d.ledger.rev }, "fictional.manager", "2026-12-01T15:00:00Z");
 }
 
-test("Sunday Night covers its own handover while Monday Early needs its own nurse", () => {
+test("Sunday Night supplies Monday Early cover until the Night finishes", () => {
   const d = emptyTeam(), p = d.people[0];
   add(d,p,-1,"Night");
   const morning = staffing(d,0).filter((g) => g.role === p.role && g.day === 0);
-  assert.ok(morning.some(g => g.band === "Early" && g.start === 450 && g.end === 870));
+  assert.ok(morning.some(g => g.band === "Early" && g.start === 480 && g.end === 870));
   assert.ok(!morning.some(g => g.band === "Night" && g.start < 480));
 });
 
@@ -79,7 +79,7 @@ test("Automatic hours freeze on sign-off; unconfirmed learning blocks close; sig
   assert.equal(d.ledger.closed.report[0].total["Sick leave"],420);
 });
 
-test("Every role with a shift target keeps its own whole handovers, including a newly created role", async () => {
+test("Shared handover cover applies to every role with a target, including a newly created role", async () => {
   const d=emptyTeam();
   decide(d,{type:"role",name:"Fictional coordinator"});
   const {roleList}=await import("../public/workforce.js");
@@ -98,22 +98,22 @@ test("Every role with a shift target keeps its own whole handovers, including a 
   }
   const gaps=staffing(d,0);
   for (const role of roles) {
-    for (const [day,band,start,end] of [[0,"Early",450,870],[1,"Late",840,1260],[2,"Night",1230,1920]])
+    for (const [day,band,start,end] of [[0,"Early",480,840],[1,"Late",870,1230],[2,"Night",1260,1890]])
       assert.deepEqual(gaps.filter(g=>g.day===day && g.band===band && g.role===role.id),
         [{day,band,role:role.id,start,end,have:0,need:1}]);
   }
 });
 
-test("Long day and custom intervals stay with one team through handover, including after a partial absence", () => {
+test("Long day and custom intervals cover both handover targets and resume cover after a partial absence", () => {
   const d=emptyTeam(), p=d.people[0];
   const shift=add(d,p,0,"Long day");
   const gaps=()=>staffing(d,0).filter(g=>g.day===0 && g.role===p.role && g.band!=="Night")
     .map(g=>[g.band,g.start,g.end]);
-  assert.deepEqual(gaps(),[["Late",840,870]]);
+  assert.deepEqual(gaps(),[]);
   shift.kind="Custom";
-  assert.deepEqual(gaps(),[["Late",840,870]]);
+  assert.deepEqual(gaps(),[]);
   decide(d,{type:"booking",person:p.id,category:"Sick leave",rows:[{shift:shift.id,day:0,start:450,end:850}]});
-  assert.deepEqual(gaps(),[["Early",450,850],["Late",840,870]]);
+  assert.deepEqual(gaps(),[["Early",450,850],["Late",840,850]]);
 });
 
 test("Sunday Night keeps Sunday's shift times while Monday's role target takes effect at midnight", () => {
