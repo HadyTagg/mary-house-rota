@@ -63,7 +63,7 @@ def workflow(page, view, second, other, reader, staff, navigate, request, decisi
     expect(staff_cell()).to_contain_text("Unavailable")
     manager()
     view.locator(f'[data-edit="{key}"]').first.click()
-    view.locator("[data-wholesick]").click()
+    view.get_by_role("button",name="Amend sickness",exact=True).click()
     view.locator("[data-clearlegacy]").click()
     view.locator("#clearReason").fill("Verified five minute attendance")
     commit(view)
@@ -71,7 +71,10 @@ def workflow(page, view, second, other, reader, staff, navigate, request, decisi
     issue_gaps=[(g["start"],g["end"],g["have"]) for g in final["gaps"] if g["day"]==day and g["role"]=="Registered nurse"]
     manager()
     view.locator(f'[data-day="{day}"]').first.click()
-    day_text=view.locator("#drawer").inner_text()
+    day_panel=view.locator("#drawer")
+    day_panel.locator(".planner-card summary").click()
+    expect(day_panel.locator(".card-timeline li").filter(has_text="Worked")).to_contain_text("07:30–07:35")
+    day_text=day_panel.inner_text()
     manager()
     tab(view,"checks")
     checks=view.locator(".issue-card").filter(has_text=monday).filter(has_text="Early").first.inner_text()
@@ -91,7 +94,7 @@ def workflow(page, view, second, other, reader, staff, navigate, request, decisi
     print("MHR-157", "issue gaps",issue_gaps,"staff",staff_text,"manager",day_text[:700],
           "printed open/signed care=0 sick=0 exceptional=0.5",flush=True)
     assert issue_gaps==[(455,870,0)] and "07:30–07:35" in staff_text
-    assert "07:35–14:30" in checks and "Worked 07:30–07:35" in day_text
+    assert "07:35–14:30" in checks
     print("PASS exact five-minute return, independent allowance, both issues, dated audit and signed PDF",flush=True)
 
 

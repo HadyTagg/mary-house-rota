@@ -3,7 +3,7 @@ from tab_controls import tab_control
 import sys
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
-from findings import act, commit, disposable_server, launch_browser, tab
+from findings import expect_duty_row, act, commit, disposable_server, launch_browser, tab
 from handover_pdf import assert_pdf_week, prepare_print, printed
 from review13 import iso, with_accounts
 from review15 import audit_events
@@ -99,8 +99,8 @@ def run(page,v,signer,sview,reader,staff,navigate,request,decision):
     navigate(reader,"/planner?week=3")
     for pid in people:
         cell=staff.locator(".personrow").filter(has_text=names[pid]).locator("td").nth(6)
-        expect(cell).to_contain_text("Unavailable Mon 28 Dec 02:00–04:00")
-        expect(cell).to_contain_text("Mon 28 Dec 04:00–08:00")
+        expect_duty_row(cell,"Mon 28 Dec","Unavailable","02:00–04:00")
+        expect_duty_row(cell,"Mon 28 Dec","On duty","04:00–08:00")
         expect(cell).not_to_contain_text("Compassionate")
         pdf(pid,3,{1:11.5,4:9.5,7:2},False)
     act(v,"closePay")

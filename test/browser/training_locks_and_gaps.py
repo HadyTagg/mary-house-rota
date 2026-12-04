@@ -5,7 +5,7 @@ from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
 
-from findings import act, commit, disposable_server, launch_browser, tab
+from findings import expect_duty_row, act, commit, disposable_server, launch_browser, tab
 from handover_pdf import assert_pdf_week, prepare_print, printed
 from review13 import iso, with_accounts
 from review15 import audit_events
@@ -107,11 +107,14 @@ def journey(case):
                 expect(view.locator("#who")).to_have_value(person)
             manager(0)
             chip=view.locator(f'.personrow [data-edit="{shift["id"]}"]').first
-            expect(chip).to_contain_text("12:00–13:00")
+            card=chip.locator("..")
+            card.locator("summary").click()
+            expect(card.locator(".card-timeline li").filter(has_text="Training attended")).to_contain_text("12:00–13:00")
             issue(0)
-            staff_cell = cell(2)
-            for value in ("11:00–12:00 / 13:00–15:00", "Attended", "12:00–13:00"):
-                expect(staff_cell).to_contain_text(value)
+            duty_cell=cell(day)
+            for label,time in [("On duty","11:00–12:00"),("Training","12:00–13:00"),("On duty","13:00–15:00")]:
+                expect_duty_row(duty_cell,"Wed 2 Dec" if corrected else None,label,time)
+            expect(cell(2)).to_contain_text("Attended")
             assert original in state()["ledger"]["publications"]
             pdf(0, 0, 3, 1)
             sign(0)

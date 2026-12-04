@@ -1708,6 +1708,10 @@ function withdrawShift(data,shift,reason,actor,stamp) {
     stamp,
     reason,
   };
+  for (const approval of l.agreementOverrides ?? []) {
+    if (approval.shift===shift.id && approval.status==="Approved")
+      Object.assign(approval,{status:"Superseded",endedBy:actor,endedAt:stamp});
+  }
   if (l.shiftNotes) delete l.shiftNotes[shift.id];
   l.actuals = l.actuals.filter((a) => a.id !== shift.id);
   data.shifts = data.shifts.filter((a) => a.id !== shift.id);
@@ -1854,13 +1858,7 @@ export function applyDecision(data, input, actor, stamp) {
     const {approval,shift,removal} = overrideWithdrawalImpact(data,input.id);
     if ((input.reviewedWithdrawal ?? null) !== (removal?.review ?? null))
       throw Object.assign(Error("Review the current shift and the impact of withdrawing its override."),{code:"STALE"});
-    if (removal) {
-      withdrawShift(data,shift,"Flexible working override withdrawn",actor,stamp);
-      for (const other of l.agreementOverrides) {
-        if (other !== approval && other.shift === shift.id && other.status === "Approved")
-          Object.assign(other,{status:"Superseded",endedBy:actor,endedAt:stamp});
-      }
-    }
+    if (removal) withdrawShift(data,shift,"Flexible working override withdrawn",actor,stamp);
     Object.assign(approval, {status:"Withdrawn", endedBy:actor, endedAt:stamp});
     l.rev++;
     return;

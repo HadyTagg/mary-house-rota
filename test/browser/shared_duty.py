@@ -4,7 +4,7 @@ from datetime import date
 from pathlib import Path
 import sys
 from playwright.sync_api import expect, sync_playwright
-from findings import act, commit, disposable_server, launch_browser, tab
+from findings import expect_duty_row, act, commit, disposable_server, launch_browser, tab
 from handover_pdf import assert_pdf_week, prepare_print, printed
 from review13 import iso, with_accounts
 from review15 import audit_events
@@ -151,7 +151,7 @@ def overnight(page, view, second, other, reader, staff, navigate, request, decis
     expect(cell(staff,0)).not_to_contain_text("Annual")
     issue(weeks-1)
     navigate(reader,f"/planner?week={weeks-1}")
-    expect(cell(staff,6)).to_contain_text("Unavailable "+monday_label+" 02:00–04:00")
+    expect_duty_row(cell(staff,6),monday_label,"Unavailable","02:00–04:00")
     expect(cell(staff,6)).not_to_contain_text("Annual leave")
     report(None,9.5,2)
     act(view,"closePay")
@@ -184,7 +184,7 @@ def overnight(page, view, second, other, reader, staff, navigate, request, decis
     issue(weeks-1)
     issue(weeks)
     navigate(reader,f"/planner?week={weeks-1}")
-    expect(cell(staff,6)).to_contain_text(monday_label+" 00:00–08:00")
+    expect_duty_row(cell(staff,6),monday_label,"On duty","00:00–08:00")
     report(None,11.5,0)
     act(view,"closePay")
     commit(view)

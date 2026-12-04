@@ -1,6 +1,6 @@
 """Book morning annual leave on a long day with training and a later sick departure."""
 from playwright.sync_api import expect, sync_playwright
-from findings import commit, disposable_server, launch_browser
+from findings import commit, disposable_server, launch_browser, tab
 from review13 import with_accounts
 
 
@@ -80,6 +80,17 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     card.locator("summary").press("Enter")
     expect(card.locator(".timeline-clock")).to_have_text(["07:30–09:00","09:00–09:30","09:30–12:00","12:00–14:15","14:15–21:00"])
     expect(card.locator(".detail-section").filter(has_text="Leave credit")).to_contain_text("Annual leave alongside work")
+
+    # Payroll-recorded annual leave still belongs in Leave after a sickness booking is added.
+    late=request(page,"shift",dict(person=person,day=1,kind="Custom",parts=[[480,960]]))
+    decision("departure",id=late["id"],finish=840,worked=360,leave=120,category="Annual leave",reason="Left for annual leave")
+    decision("booking",person=person,category="Sick leave",rows=[dict(day=1,shift=late["id"],start=540,end=600)])
+    navigate(page,"/manager?week=0")
+    tab(manager,"leave")
+    row=manager.locator(".listitem").filter(has_text="Tue 1 Dec")
+    expect(row).to_contain_text("Annual leave")
+    expect(row).to_contain_text("Tue 1 Dec · 2 h")
+    expect(manager.locator(".leave-total strong")).to_have_text("2.5 h")
 
 
 if __name__=="__main__":

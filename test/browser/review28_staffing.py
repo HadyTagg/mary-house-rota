@@ -3,7 +3,7 @@ from tab_controls import tab_control
 import sys
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
-from findings import act, tab, commit, disposable_server, launch_browser
+from findings import expect_duty_row, act, tab, commit, disposable_server, launch_browser
 from review13 import with_accounts, iso
 from review15 import audit_events
 from handover_pdf import prepare_print, printed, assert_pdf_week
@@ -39,15 +39,17 @@ def workflow(page,v,other,ov,reader,staff,navigate,request,decision):
         mgr()
         monday=row().locator("td").nth(0)
         tuesday=row().locator("td").nth(1)
-        flags=monday.locator(".flag").all_text_contents()
-        later=tuesday.locator(".flag").all_text_contents()
+        monday.locator(".shift-card summary").click()
+        flags=monday.locator(".detail-section").filter(has_text="Needs attention").locator("span").all_text_contents()
+        later=tuesday.locator("[data-warning]").all_text_contents()
         print("Split Monday flags:",flags,"Tuesday flags:",later,flush=True)
         assert len(flags)==2 and "09:00–09:15" in flags[0] and "12:00–14:30" in flags[1]
         assert not later
         navigate(reader,"/planner?week=0")
         cells=staff.locator(".personrow").filter(has_text="Orla Fenwick").locator("td")
-        expect(cells.nth(0)).to_contain_text("07:30–09:00 / 09:15–12:00")
-        expect(cells.nth(0)).to_contain_text("Tue 1 Dec 02:00–04:00")
+        expect_duty_row(cells.nth(0),"Mon 30 Nov","On duty","07:30–09:00")
+        expect_duty_row(cells.nth(0),"Mon 30 Nov","On duty","09:15–12:00")
+        expect_duty_row(cells.nth(0),"Tue 1 Dec","On duty","02:00–04:00")
         expect(cells.nth(1).locator(".chip")).to_have_count(0)
         pay()
         act(v,"closePay")
@@ -76,17 +78,17 @@ def workflow(page,v,other,ov,reader,staff,navigate,request,decision):
     navigate(reader,"/planner?week=0")
     cells=staff.locator(".personrow").filter(has_text="Orla Fenwick").locator("td")
     expect(cells.nth(0)).not_to_contain_text("20:30")
-    expect(cells.nth(0)).to_contain_text("Tue 1 Dec 11:00–15:00")
+    expect_duty_row(cells.nth(0),"Tue 1 Dec","On duty","11:00–15:00")
     expect(cells.nth(1).locator(".chip")).to_have_count(0)
     for day,count in [(0,"0 of 1"),(1,"1 of 1")]:
         mgr()
         v.locator(f'thead [data-day="{day}"]').click()
         expect(v.locator("#drawer")).to_contain_text(count)
     mgr()
-    monday=v.locator('.gaprow').filter(has_text="Open cover").locator('td').nth(0).locator('button')
+    monday=v.locator('.gaprow').filter(has_text="Open cover").locator('td').nth(0).locator('button[data-day]')
     tuesday=row().locator("td").nth(1)
-    print("Monday open-cover buttons:",monday.count(),"Tuesday labels:",tuesday.locator(".flag").all_text_contents(),flush=True)
-    assert monday.count()==1 and tuesday.locator(".flag").count()==0
+    print("Monday open-cover buttons:",monday.count(),"Tuesday labels:",tuesday.locator("[data-warning]").all_text_contents(),flush=True)
+    assert monday.count()==1 and tuesday.locator("[data-warning]").count()==0
     expect(monday).to_contain_text("Daily")
     monday.click()
     expect(v.locator("#drawer")).to_contain_text("0 of 1")

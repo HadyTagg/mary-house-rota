@@ -3623,7 +3623,9 @@ function leaveWindow() {
         locked: bookingLockedPeriod(data,b.person,b.rows),
       });
   }
-  for (const a of records.values()) {
+  for (const record of records.values()) {
+    // A payroll departure can own the annual portion while a booking owns sickness.
+    const a=record.pairedLeave?.annual ?? record;
     if (
       a.booking ||
       (filter.ids && !filter.ids.has(a.person))
@@ -3631,7 +3633,7 @@ function leaveWindow() {
       continue;
     const category = a.absence?.category ?? a.category;
     if (!leaveTypes.includes(category) || category==="Sick leave") continue;
-    const leave = a.absence?.minutes ?? a.minutes;
+    const leave = record.annualMinutes ?? a.absence?.minutes ?? a.minutes;
     const start=absenceDuties(null,a)?.[0]?.[0] ?? a.absence?.span?.[0];
     const day=start==null ? a.day : dayOfMinute(start);
     if (isInView(day))
@@ -3639,7 +3641,7 @@ function leaveWindow() {
         name: getPerson(a.person).name, category,
         rows: [{ day, leave }],
         actual: a.id,
-        locked: attendanceLock(data,a.day,data.shifts.find(s=>s.id===a.id),{current:a}),
+        locked: attendanceLock(data,a.day,data.shifts.find(s=>s.id===a.id),{current:record}),
       });
   }
   entries.sort(

@@ -3,7 +3,7 @@ from tab_controls import tab_control
 from pathlib import Path
 import sys
 from playwright.sync_api import expect, sync_playwright
-from findings import act, commit, disposable_server, launch_browser, tab
+from findings import expect_duty_row, act, commit, disposable_server, launch_browser, tab
 from review13 import iso, with_accounts
 from review15 import audit_events
 from handover_pdf import prepare_print, printed, assert_pdf_week
@@ -184,7 +184,7 @@ def cancellation(page,v,signer,sv,reader,staff,navigate,request,decision):
     navigate(reader,"/planner?week=3")
     for pid in ["MH001","MH002","MH003"]:
         cell=staff.locator(".personrow").filter(has_text=names[pid]).locator("td").nth(6)
-        expect(cell).to_contain_text("Mon 28 Dec 00:00–08:00")
+        expect_duty_row(cell,"Mon 28 Dec","On duty","00:00–08:00")
         expect(cell).not_to_contain_text("Unavailable")
         date=iso(27 if pid=="MH003" else 28)
         audit_events(page,v,navigate,request,"booking",pid,"completed","rowan.ellis",first=date,last=date)

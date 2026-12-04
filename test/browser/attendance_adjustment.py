@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 from uuid import uuid4
 from playwright.sync_api import expect, sync_playwright
-from findings import act, commit, disposable_server, launch_browser, tab
+from findings import expect_duty_row, act, commit, disposable_server, launch_browser, tab
 from handover_pdf import assert_pdf_week, prepare_print, printed
 from review13 import iso, with_accounts
 from review15 import audit_events
@@ -120,7 +120,7 @@ def checks(page, view, signer, other, reader, staff, navigate, request, decision
             expect(row).to_contain_text("Signed off")
             expect(row).to_contain_text("28 Dec 2026")
             expect(row).to_contain_text("24 Jan 2027")
-            expect(row.locator("button")).to_have_count(0)
+            expect(row.locator("button").filter(has_not_text="View booking")).to_have_count(0)
         expect(entry(midnight).locator("[data-actual]")).to_be_enabled()
         refused=decision("actual",422,id=night["id"],category="Maternity leave",minutes=690,reason="Private fictional direct request")
         assert "28/12/2026" in refused["error"] and state()==signed
@@ -211,9 +211,12 @@ def checks(page, view, signer, other, reader, staff, navigate, request, decision
     confirm(moved,4,0)
     adjust(moved)
     confirm(moved,4,0)
+    publish(0)
+    expect_duty_row(cell("MH005",6),"Mon 7 Dec","On duty","20:00–22:00")
+    expect_duty_row(cell("MH005",6),"Tue 8 Dec","On duty","01:00–03:00")
     publish(1)
-    expect(cell("MH005",7)).to_contain_text("20:00–22:00")
-    expect(cell("MH005",8)).to_contain_text("01:00–03:00")
+    for day in (7,8):
+        expect(cell("MH005",day).locator(".chip")).to_have_count(0)
     pdf("MH005",0,{4:4,10:0})
     adjust(moved)
     view.locator("#actStart").fill("")
@@ -224,9 +227,9 @@ def checks(page, view, signer, other, reader, staff, navigate, request, decision
     first=request(page,"decision",payload)
     saved=state()
     assert first==request(page,"decision",payload) and saved==state()
-    publish(1)
-    expect(cell("MH005",7)).not_to_contain_text("20:00")
-    expect(cell("MH005",8)).to_contain_text("01:00–03:00")
+    publish(0)
+    expect(cell("MH005",6).locator(".timeline-clock")).to_have_text(["01:00–03:00"])
+    expect_duty_row(cell("MH005",6),"Tue 8 Dec","On duty","01:00–03:00")
     pay("MH005")
     act(view,"closePay")
     commit(view)

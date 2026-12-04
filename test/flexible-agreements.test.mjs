@@ -276,3 +276,34 @@ test("signed payroll prevents both revocation and shift removal", () => {
   assert.throws(() => save(d,"withdrawAgreementOverride",{id,reviewedWithdrawal}),/locked/);
   assert.deepEqual(d,before);
 });
+
+test("deleting an approved shift ends its override without altering the issued rota",()=>{
+  const d=demoRota(), duty=shift(2);
+  rule(d,{kinds:["Late"]});
+  approve(d,duty);
+  publish(d,0);
+  const issue=structuredClone(d.ledger.publications);
+  save(d,"withdraw",{id:duty.id,reason:"No longer needed"});
+  assert.equal(d.ledger.agreementOverrides[0].status,"Superseded");
+  assert.equal(d.ledger.agreementOverrides[0].endedBy,"manager");
+  assert.deepEqual(d.ledger.publications,issue);
+});
+
+test("an overnight Custom duty keeps its Night restriction after leave ends at midnight",()=>{
+  const d=demoRota(), duty=shift(6,"Custom",[[1260,420]]);
+  d.shifts.push(duty);
+  save(d,"booking",{category:"Annual leave",person,rows:[{day:6,shift:duty.id,start:1260,end:0,useDutyTimes:true}]});
+  rule(d,{days:[6],selectedDaysOnly:true,kinds:["Custom"]});
+  assert.match(agreementConflicts(d,duty)[0].text,/Night shifts are outside/);
+  assert.throws(()=>publish(d,1),/Night shifts are outside/);
+});
+
+test("a return after midnight keeps the agreement clock on the original duty date",()=>{
+  const d=demoRota(), duty=shift(6,"Night",[[1260,420]]);
+  d.shifts.push(duty);
+  save(d,"booking",{category:"Annual leave",person,rows:[{day:6,shift:duty.id,start:1260,end:60,useDutyTimes:true}]});
+  rule(d,{days:[6],selectedDaysOnly:true,kinds:["Night"],start:1200});
+  publish(d,1);
+  rule(d,{days:[6],selectedDaysOnly:true,kinds:["Night"],end:0});
+  assert.throws(()=>publish(d,1),/latest finish is 00:00/);
+});

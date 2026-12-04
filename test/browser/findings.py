@@ -53,6 +53,18 @@ def tab(v,name):
 def commit(v):
     act(v,"commitDecision");expect(v.locator("#drawer")).to_be_hidden()
 
+def expect_duty_row(cell,date,label,time):
+    # A timeline prints the civil date once for each group of rows.
+    expect(cell.locator(".card-timeline").first).to_be_attached()
+    rows=cell.locator(".card-timeline").evaluate_all("""timelines=>timelines.flatMap(timeline=>{
+        let date;
+        return Array.from(timeline.children,row=>{
+            date=row.querySelector(".timeline-date")?.textContent ?? date;
+            return [date,row.querySelector(".timeline-label").textContent,row.querySelector(".timeline-clock").textContent];
+        });
+    })""")
+    assert [date,label,time] in rows,rows
+
 def check_report(page,expected,week=1):
     row=page.locator(".payScroll tbody tr").nth(week-1).locator("td")
     vals=[float(v) for v in row.all_text_contents()]

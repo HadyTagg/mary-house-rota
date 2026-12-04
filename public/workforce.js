@@ -150,9 +150,9 @@ export function agreementWorkloads(data, records, proposal) {
   }
   return assignments;
 }
-function timeRestriction(agreement, from, to) {
+function timeRestriction(agreement, from, to, dutyDay) {
   const {start, end} = agreement;
-  const midnight = dayOfMinute(from) * 1440;
+  const midnight = dutyDay * 1440;
   const begins = from - midnight;
   const finishes = to - midnight;
   if (start != null && end != null) {
@@ -242,7 +242,8 @@ export function agreementConflicts(d, shift, duties, workingWeek, record, includ
   const totals = workingWeek ?? agreementWorkloads(d, new Map(d.ledger.actuals.map(r => [r.id,r])), {shift,duties}).get(shift.id).total;
   const brokenDuty=record?.absence || intervalMinutes(duties)<intervalMinutes(coverRanges(shift,record));
   const checks = brokenDuty ? agreementDutyRanges(d,shift,record,duties) : duties;
-  const overnight = duties.at(-1)[1] >= (day + 1) * 1440;
+  const firstDutyDay=checks[0][2] ?? day;
+  const overnight = duties.at(-1)[1] >= (firstDutyDay + 1) * 1440;
   const result = [];
   for (const a of agreements) {
     const reasons = [], approved = [], keys = [];
@@ -270,7 +271,7 @@ export function agreementConflicts(d, shift, duties, workingWeek, record, includ
         restrictions.push("Night shifts are outside the agreement");
       else if (!a.kinds.includes(shift.kind))
         restrictions.push(shift.kind + " shifts are outside the agreement");
-      const timing = timeRestriction(a,from,to);
+      const timing = timeRestriction(a,from,to,dutyDay);
       if (timing) restrictions.push(timing);
       if (restrictions.length) {
         const label = dateLabel(dayOfMinute(from),{weekday:"short",day:"numeric",month:"short"});
