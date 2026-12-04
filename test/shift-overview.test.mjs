@@ -94,3 +94,23 @@ test("shared cover uses configured handover times and each band's own minimum", 
   ]);
   assert.deepEqual(overview.Early[0].get(role),[{start:450,end:885,have:1,need:2}]);
 });
+
+test("daily overview uses the same distinct available people and dated targets as Staffing checks", () => {
+  const data = demoRota();
+  const role = "Registered nurse";
+  data.ledger.targets = [{day:2,band:"Daily",counts:{[role]:1}}, {day:5,band:"Daily",counts:{[role]:0}}];
+  const add = (id, day, start, end, person="MH001") => data.shifts.push({
+    id, person, day, kind:"Custom", status:"Confirmed", parts:[[start,end]], credit:end-start
+  });
+  add("morning",2,480,600);
+  add("afternoon",2,780,900);
+  add("course",2,600,720,"MH002");
+  data.sessions.push({id:"training",day:2,title:"Workshop",mode:"timed",context:"auto",
+    start:600,end:720,credit:120,people:["MH002"]});
+  const checks = [];
+  staffing(data,0,entry => { if (entry.band === "Daily") checks.push([entry.day,entry.role,entry.have,entry.need]); });
+  const daily = shiftStaffingOverview(data,0).Daily.flatMap((roles,day) =>
+    [...roles].map(([id,[entry]]) => [day,id,entry.have,entry.need]));
+  assert.deepEqual(daily, [[2,role,1,1],[3,role,0,1],[4,role,0,1]]);
+  assert.deepEqual(daily, checks);
+});

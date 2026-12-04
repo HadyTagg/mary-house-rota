@@ -471,7 +471,7 @@ export function matchesStaffingGap(data, gap, person, role) {
   if (gap.check !== "female") return role === gap.role;
   return data.ledger.profiles?.[person]?.sex === "Female" && gap.roles.includes(role);
 }
-const shiftBands = ["Early", "Late", "Night"];
+export const shiftBands = ["Early", "Late", "Night"];
 
 function staffingWindows(data, first, last) {
   const windows = [];
@@ -808,6 +808,9 @@ export function staffing(data, week, describeGap, describeCover) {
       const present=daily.filter(r=>r.day===day && r.role===role);
       const counted=new Set(present.filter(r=>r.free.length).map(r=>r.id));
       const gap={day,role,band:"Daily",start:0,end:1440,need,have:counted.size};
+      if (describeCover) describeCover(day, "Daily", role, {
+        start: day*1440, end: (day+1)*1440, have: gap.have, need: gap.need
+      });
       if (counted.size<need) all.push(gap);
       if (describeGap) describeGap({...gap,counted:[...counted],
         shifts:reviewDays.filter(r=>r.day===day && r.role===role && !counted.has(r.person)).map(r=>r.shift),
@@ -819,7 +822,7 @@ export function staffing(data, week, describeGap, describeCover) {
 // Each shift belongs to its starting day. Keep the exact intervals so a brief shortage
 // or a target change after midnight remains visible in the weekly overview.
 export function shiftStaffingOverview(data, week) {
-  const overview = Object.fromEntries(shiftBands.map(band => [band,
+  const overview = Object.fromEntries([...shiftBands, "Daily"].map(band => [band,
     Array.from({length:7}, () => new Map())]));
   staffing(data, week, undefined, (day, band, role, interval) => {
     const shift = overview[band][day - week*7];
