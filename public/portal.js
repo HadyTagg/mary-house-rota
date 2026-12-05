@@ -425,7 +425,8 @@ function route() {
       if (path === "/") destination = "/manager";
       else if (Object.hasOwn(A.managerTabs,path)) destination = path;
     }
-    A.go(destination + weekQuery);
+    const demo = param === "demo" && destination === "/manager";
+    A.go(destination + (demo ? "?week=demo" : weekQuery));
     return;
   }
   planner().catch(fail);

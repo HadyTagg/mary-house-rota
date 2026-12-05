@@ -117,3 +117,23 @@ export async function importDemo(db) {
     return summary;
   });
 }
+
+// Read through the manager planner's data path after the import transaction commits.
+export function verifyDemo(data) {
+  const week = data.ledger.december2026Demo?.week;
+  if (!Number.isSafeInteger(week)) throw Error("Missing demo payroll period.");
+  const first = week*7;
+  const inPeriod = r=>r.day>=first && r.day<first+28;
+  const shifts = data.shifts.filter(s=>inPeriod(s) && s.status==="Confirmed" && s.reason===label);
+  const days = new Set(shifts.map(s=>s.day)).size;
+  if (days!==28) throw Error("Demo shifts cover "+days+" of the 28 planner days.");
+  const training = data.sessions.filter(inPeriod);
+  const agency = (data.ledger.agencyBookings ?? []).filter(inPeriod);
+  for (const title of courses) if (!training.some(s=>s.title===title)) throw Error("Missing demo training: "+title);
+  for (const name of providers) if (!agency.some(b=>agencyNameKey(b.agency)===agencyNameKey(name))) throw Error("Missing demo agency cover: "+name);
+  const ids = new Set(shifts.map(s=>s.id));
+  for (const category of leaveTypes)
+    if (!data.ledger.bookings.some(b=>b.category===category && b.rows.some(r=>ids.has(r.shift))))
+      throw Error("Missing demo booking: "+category);
+  return {week,days,shifts:shifts.length};
+}

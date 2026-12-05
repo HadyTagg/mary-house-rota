@@ -2393,11 +2393,12 @@ async function start() {
     const routeWeek = new URLSearchParams(
       window.MaryAccess.sim ? window.MARY_SIM.search() : location.search,
     ).get("week");
-    week = weekFromQuery(routeWeek);
+    const demoWeek = routeWeek === "demo" ? data.ledger.december2026Demo?.week : null;
+    week = validWeek(demoWeek) ? demoWeek : weekFromQuery(routeWeek);
     try {
       const view = JSON.parse(sessionStorage.getItem("mh-grid-rowan-rota-v3"));
       if (
-        view?.actor === session.username && validWeek(view.week) &&
+        routeWeek !== "demo" && view?.actor === session.username && validWeek(view.week) &&
         (!routeWeek || Number(routeWeek) === view.week)
       ) {
         week = view.week;
