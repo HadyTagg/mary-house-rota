@@ -683,21 +683,6 @@ thead .weekend {
 .pane p {
   margin: 8px 0;
 }
-.issue-card {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 13px;
-  border: 1px solid #e7c3ab;
-  border-left: 4px solid #b76538;
-  background: #fff7ef;
-  border-radius: 8px;
-  margin: 12px 0;
-  gap: 10px;
-}
-.issue-card strong {
-  font-size: var(--text-body);
-}
 .muted {
   color: var(--muted);
 }
@@ -1035,9 +1020,6 @@ summary {
   }
   .pane {
     padding: 15px 10px;
-  }
-  .issue-card {
-    flex-wrap: wrap;
   }
 }
 .flag {
@@ -1625,10 +1607,104 @@ body:has(> #connectionVeil) > :not(#connectionVeil) {
 .drawer-main > [data-deleteagency] { margin-block-start: 16px; }
 .drawer-main > [data-agencynew]:first-child { margin-block-end: 16px; }
 .pane .leave-total { margin: 16px 0; }
-.issue-card { flex-wrap: wrap; gap: 10px 16px; }
-.issue-card > div:first-child { flex: 1 1 250px; }
-.cover-people { margin-top: 8px; }
-.cover-people summary { color: var(--action); font-weight: var(--weight-semibold); }
+/* Staffing checks use the same gap card in the week list and the day drawer. */
+.checks-day, .day-gaps {
+  container: staffing-cards / inline-size;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: white;
+}
+.checks-day + .checks-day, .checks-met, .checks-agreements { margin-top: 16px; }
+.checks-day > header, .checks-day h3, .checks-met h3, .gap-when, .gap-lock, .checks-empty {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.checks-day > header {
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 14px;
+  background: var(--sky-pale);
+  border-radius: 9px 9px 0 0;
+  border-bottom: 1px solid var(--line);
+}
+.checks-day h3, .checks-met h3, .checks-agreements h3 { margin: 0; font-size: var(--text-body); }
+.checks-day h3 svg, .checks-met h3 svg, .checks-empty svg {
+  flex: none;
+  width: 1.1em;
+  height: 1.1em;
+}
+.checks-day h3 svg { color: var(--action); }
+.checks-day > header > span { color: var(--muted); font-size: var(--text-compact); white-space: nowrap; }
+.issue-card {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  align-items: center;
+  gap: 8px 16px;
+  padding: 10px 14px;
+  overflow-wrap: anywhere;
+}
+.issue-card + .issue-card { border-top: 1px solid var(--line); }
+.gap-top { display: grid; grid-template-columns: minmax(0,2fr) minmax(6.5rem,1fr); align-items: start; gap: 12px; }
+.gap-controls { display: flex; justify-content: space-between; align-items: center; gap: 6px 10px; flex-wrap: wrap; }
+.gap-identity, .gap-figures { display: grid; align-content: start; justify-items: start; gap: 2px; }
+.gap-identity > strong { line-height: var(--leading-compact); }
+.gap-when, .gap-origin, .gap-figures > span, .gap-lock { color: var(--muted); font-size: var(--text-compact); }
+.gap-when { align-items: baseline; gap: 5px; }
+.gap-when svg, .gap-lock svg { flex: none; width: 1em; height: 1em; align-self: center; }
+.gap-figures { font-variant-numeric: tabular-nums; }
+.gap-short {
+  padding: 1px 8px;
+  border-radius: 5px;
+  background: #fff0d8;
+  color: var(--text-warning);
+  font-size: var(--text-compact);
+}
+.gap-action { margin-inline-start: auto; max-width: 100%; }
+.gap-action .btn { max-width: 100%; }
+.gap-action .btn svg { flex: none; }
+.gap-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 40px;
+  padding: 3px;
+  color: var(--action);
+  font-size: var(--text-compact);
+  font-weight: var(--weight-semibold);
+}
+.gap-toggle svg { width: .9em; height: .9em; flex: none; }
+.gap-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
+.gap-toggle:hover { text-decoration: underline; }
+.cover-breakdown {
+  grid-column: 1/-1;
+  padding: 8px 12px;
+  border-inline-start: 3px solid var(--brand-sky);
+  background: var(--canvas);
+  font-size: var(--text-compact);
+}
+.cover-breakdown p, .drawer-main .cover-breakdown p { margin: 0; }
+.cover-breakdown p + p { border-top: 1px solid var(--line); padding-top: 6px; margin-top: 6px; }
+.checks-met { color: var(--text-success); }
+.checks-met ul { margin: 5px 0 0; padding: 0; list-style: none; }
+.checks-met li.impact {
+  margin: 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  padding: 6px 0;
+  color: var(--muted);
+  background: transparent;
+  font-size: var(--text-compact);
+}
+.checks-empty { padding: 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--canvas); }
+@container staffing-cards (max-width: 48rem) {
+  .issue-card { grid-template-columns: minmax(0,1fr); gap: 6px; padding: 10px 12px; }
+  .gap-top { grid-template-columns: minmax(0,1fr) auto; }
+  .gap-figures { justify-items: end; }
+  .gap-controls { column-gap: 4px; }
+  .gap-action .btn { padding-inline: 9px; white-space: normal; }
+}
 .payScroll caption { text-align: left; font-weight: var(--weight-semibold); padding: 10px 0; }
 .payScroll tfoot th, .payScroll tfoot td {
   border-top: 2px solid #a3b8af;

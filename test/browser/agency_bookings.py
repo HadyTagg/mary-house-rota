@@ -98,6 +98,8 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     navigate(page, f"/checks?week={week}")
     female_issue = monday.filter(has_text="Female staff needed")
     female_gap = female_issue.locator("[data-gap]")
+    female_issue.get_by_role("button",name="Cover details").click()
+    expect(female_issue.locator(".cover-breakdown")).to_contain_text("Counting roles: Registered Nurse")
     female_gap.click()
     manager.get_by_role("button", name="Book agency cover").click()
     manager.locator("select#agencyProvider").select_option(label="Demo Nursing Agency")
@@ -167,6 +169,27 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     manager.locator("#content [data-agencyedit]").filter(has_text="Amy Wright").first.click()
     worker.click()
     expect(valley.locator('[aria-current="true"]')).to_have_text("Amy Wright")
+
+    # The same worker can return with a different agency. Daily cover still belongs
+    # to Thursday when the only attended part of that night's booking is on Friday.
+    thursday=day+3
+    new_provider=next(a for a in directory["agencies"] if a["name"]=="Éden Care")
+    worker_id=saved[-1]["workerId"]
+    decision("agencyWorkerProfile", action="save", id=worker_id, name="Amy West", agencyId=new_provider["id"])
+    decision("target", day=thursday, band="Daily", counts={role:2})
+    decision("target", day=thursday, band="Night", counts={role:2})
+    revision=request(page,"rota")["ledger"]["rev"]
+    request(page,"decision",dict(type="agencyBooking",rev=revision,day=thursday,role=role,kind="Night",
+            parts=[[1230,480]],status="Attended",agency=new_provider["name"],agencyId=new_provider["id"],
+            workerId=worker_id,intervals=[[(thursday+1)*1440+60,(thursday+1)*1440+120]]))
+    navigate(page,f"/checks?week={week}")
+    for label,period in [("Thursday","Daily cover"),("Friday","01:00–02:00")]:
+        group=manager.locator(".checks-day").filter(has=manager.get_by_role("heading",name=label,exact=False))
+        card=group.locator(".issue-card").filter(has_text=period).filter(has_text="Registered Nurse")
+        expect(card.locator(".gap-short")).to_have_text("1 short")
+        card.get_by_role("button",name="Cover details").click()
+        expect(card.locator(".cover-breakdown")).to_contain_text("Agency · Amy West (Éden Care)")
+        expect(card.locator(".cover-breakdown")).not_to_contain_text("Valley Care")
 
 
 if __name__ == "__main__":
