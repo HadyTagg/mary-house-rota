@@ -1,3 +1,4 @@
+import {readAgencyDirectory, agencyNameKey, bookingAgencyId} from "./agency-directory.js";
 import {uiIcon, setButtonLabel} from "./ui-icons.js";
 import {installCardStatuses, plannerCard, trainingCard, cardLine, detailSection, detailTimeline, cardKey, leaveStyles, styleOf} from "./planner-card.js";
 import {weekFromQuery, dayFromDateInput, isoDay, dayOfMinute, weekOfDay, minuteOfDay, wholeMinutesFromHours} from "./rota-time.js";
@@ -285,6 +286,10 @@ function render(keep = false) {
   if (tab!=="payroll") rememberSignedReport();
   window.MaryAccess.replaceWeek(tab === "rota" ? "/manager" : "/" + tab, week);
   mast();
+  if (tab === "agencies") {
+    main.innerHTML=agencyDirectoryView();
+    return;
+  }
   if (tab === "settings") {
     recordTab("settings","settings",null,week*7,week*7+6);
     main.innerHTML = settingsView();
@@ -500,34 +505,38 @@ function agencySummary(b) {
     '</p></div></header><dl>'+row("Status",b.status)+row("Role",roleText(b.role))+row("Shift",b.kind+" · "+cardTime(ranges(b),b.day))+
     (b.intervals ? row("Attended",cardTime(b.intervals,b.day)) : "")+'</dl></section>';
 }
-const agencyNameKey = text => text.trim().toLocaleLowerCase("en-GB").replace(/\s+/g," ");
-function agencyDirectory(history) {
-  const agencies = new Map();
-  for (const worker of history) {
-    const agencyKey = agencyNameKey(worker.agency);
-    if (!agencies.has(agencyKey)) agencies.set(agencyKey,{name:worker.agency,workers:new Map()});
-    if (worker.workerId) agencies.get(agencyKey).workers.set(worker.workerId,worker);
-  }
-  return [...agencies.values()].sort((a,b)=>a.name.localeCompare(b.name,"en-GB",{sensitivity:"base",numeric:true}));
+function sortedAgencies(agencies) {
+  return [...agencies].sort((a,b)=>a.name.localeCompare(b.name,"en-GB",{sensitivity:"base",numeric:true}));
 }
-function agencyWorkerSelect(directory, booking) {
-  const groups = directory.filter(group=>group.workers.size);
-  if (!groups.length) return "";
+function agencyWorkerLabels(team) {
+  const counts=new Map();
+  for (const worker of team) {
+    const key=agencyNameKey(worker.name);
+    counts.set(key,(counts.get(key) ?? 0)+1);
+  }
+  return new Map(team.map(w=>[w.id,counts.get(agencyNameKey(w.name))>1 ? w.name+" · "+w.id.slice(-6) : w.name]));
+}
+function agencyWorkerSelect(agencies, workers, booking) {
+  const groups = new Map(agencies.map(a=>[a.id,[]]));
+  for (const worker of workers) {
+    if (!worker.archived) groups.get(worker.agencyId)?.push(worker);
+  }
+  let found = false;
+  const options = agencies.map(agency=>{
+    const team=groups.get(agency.id).sort(comparePlannerStaff);
+    if (!team.length) return "";
+    const labels=agencyWorkerLabels(team);
+    return '<optgroup label="'+esc(agency.name)+'">'+team.map(worker=>{
+      const selected=booking.workerId===worker.id && bookingAgencyId(booking)===agency.id &&
+        booking.name===worker.name && booking.agency===agency.name;
+      if (selected) found=true;
+      return '<option value="'+esc(worker.id)+'"'+(selected ? " selected" : "")+'>'+esc(labels.get(worker.id))+'</option>';
+    }).join("")+'</optgroup>';
+  }).join("");
+  const booked=booking.workerId && !found ? '<option value="@booked" selected>'+esc(booking.name)+' · As booked</option>' : "";
+  if (!options && !booked) return "";
   return '<label class="field"><span>Worker</span><select id="agencyReturning" data-staff-picker="agency" aria-haspopup="dialog">' +
-    '<option value="">Name pending</option><option value="new">Enter a new worker</option>' +
-    groups.map(group=>{
-      const workers = [...group.workers.values()].sort(comparePlannerStaff);
-      const counts = new Map();
-      for (const worker of workers) {
-        const name = agencyNameKey(worker.name);
-        counts.set(name,(counts.get(name) ?? 0)+1);
-      }
-      return '<optgroup label="'+esc(group.name)+'">'+workers.map(worker=>{
-        const selected = booking.workerId===worker.workerId && agencyNameKey(booking.agency)===agencyNameKey(group.name);
-        const suffix = counts.get(agencyNameKey(worker.name))>1 ? " · "+worker.workerId.slice(-6) : "";
-        return '<option value="'+esc(worker.id)+'"'+(selected ? " selected" : "")+'>'+esc(worker.name+suffix)+'</option>';
-      }).join("")+'</optgroup>';
-    }).join("")+'</select></label>';
+    '<option value="">Name pending</option><option value="new">Enter a new worker</option>'+booked+options+'</select></label>';
 }
 function agencyForm(seed={}) {
   const b=seed, existing=!!b.id;
@@ -538,9 +547,9 @@ function agencyForm(seed={}) {
     return;
   }
   const rolesAvailable=roleList(data).filter(r=>!r.archived || r.id===b.role);
-  const history=agencyBookings();
-  const directory=agencyDirectory(history);
-  const workerSelect=agencyWorkerSelect(directory,b);
+  const directory=readAgencyDirectory(data.ledger);
+  const agencies=sortedAgencies(directory.agencies.filter(a=>!a.archived));
+  const workerSelect=agencyWorkerSelect(agencies,directory.workers,b);
   const status=b.status ?? "Requested";
   const statusInfo={Requested:"Cover stays open until the agency confirms.",Confirmed:"Saving counts this worker towards cover for the booked hours.",
     Attended:"Record the hours worked for staffing cover and Agency hours.", "No-show":"A no-show contributes no cover or attended hours.",
@@ -548,7 +557,7 @@ function agencyForm(seed={}) {
   decisionForm(existing ? "Agency booking" : "Book agency cover",short(day),
     '<div class="agency-form"><section class="agency-section"><h3>'+I("people")+'Agency and worker</h3><div class="agency-team">'+
     field("Agency","agencyName",b.agency,"text",'maxlength="100" list="agencyNames" required')+
-    '<datalist id="agencyNames">'+directory.map(group=>'<option value="'+esc(group.name)+'"></option>').join("")+'</datalist>'+
+    '<datalist id="agencyNames">'+agencies.map(group=>'<option value="'+esc(group.name)+'"></option>').join("")+'</datalist>'+
     workerSelect+
     '<div id="agencyWorkerField"'+(workerSelect ? ' class="agency-new-name" hidden' : '')+'>'+
       field(workerSelect ? "New worker’s name" : "Worker name (if known)","agencyWorker","","text",'maxlength="100"')+'</div>'+
@@ -562,11 +571,14 @@ function agencyForm(seed={}) {
     (existing ? command("Delete booking","deleteagency",b.id,"trash") : ""),
     ()=>{
       const parts=readParts(), day=readDay("agencyDay"), status=$("#agencyStatus").value;
-      const choice=$("#agencyReturning")?.value, returning=history.find(worker=>worker.id===choice);
+      const choice=$("#agencyReturning")?.value;
+      const returning=choice==="@booked" ? {id:b.workerId,name:b.name} : directory.workers.find(w=>w.id===choice);
+      const agency=$("#agencyName").value.trim();
+      const agencyId=existing && agencyNameKey(agency)===agencyNameKey(b.agency) ? bookingAgencyId(b) : agencies.find(a=>agencyNameKey(a.name)===agencyNameKey(agency))?.id;
       const name=returning?.name ?? $("#agencyWorker").value.trim();
       if (choice==="new" && !name) throw Error("Enter the new worker’s name or choose Name pending.");
       const input={type:"agencyBooking",id:b.id,day,parts,kind:$("#agencyKind").value,status,
-        workerId:returning?.workerId,newWorker:choice==="new",role:$("#agencyRole").value,agency:$("#agencyName").value,name,female:$("#agencyFemale").checked};
+        workerId:returning?.id,newWorker:choice==="new",role:$("#agencyRole").value,agency,agencyId,name,female:$("#agencyFemale").checked};
       if (status==="Attended") input.intervals=ranges({day,parts}).flatMap(([lo,hi],i)=>{
         const from=$("#agencyFrom"+i).value, to=$("#agencyTo"+i).value;
         if (!from && !to) return [];
@@ -612,7 +624,8 @@ function agencyForm(seed={}) {
     const option=event.target.selectedOptions[0], choice=option.value;
     $("#agencyWorkerField").hidden=choice!=="new";
     $("#agencyWorker").value="";
-    if (option.closest("optgroup")) $("#agencyName").value=option.parentElement.label;
+    if (choice==="@booked") $("#agencyName").value=b.agency;
+    else if (option.closest("optgroup")) $("#agencyName").value=option.parentElement.label;
     resetEligibility();
   };
   $("#agencyKind").onchange=()=>{showPlan();showActual();};
@@ -1957,6 +1970,18 @@ document.addEventListener("click", async (ev) => {
   const b = ev.target.closest("button");
   if (!b) return;
   const cmd = b.dataset.action;
+  if (cmd==="addAgencyProfile" || b.dataset.agencyprofile || b.dataset.agencyworkernew || b.dataset.agencyworkerprofile) {
+    if (!closePanel()) return;
+    const dir=readAgencyDirectory(data.ledger);
+    if (cmd==="addAgencyProfile") directoryProfile("agencyProfile");
+    else if (b.dataset.agencyworkernew) directoryProfile("agencyWorkerProfile",null,b.dataset.agencyworkernew);
+    else {
+      const isAgency=!!b.dataset.agencyprofile;
+      const record=(isAgency ? dir.agencies : dir.workers).find(r=>r.id===(b.dataset.agencyprofile || b.dataset.agencyworkerprofile));
+      if (record) directoryProfile(isAgency ? "agencyProfile" : "agencyWorkerProfile",record);
+    }
+    return;
+  }
   if (cmd==="quickAgency") {
     const day=readDay("quickDay");
     if (validDay(day) && closePanel()) agencyForm({day});
@@ -2130,6 +2155,12 @@ document.addEventListener("click", async (ev) => {
   }
 });
 document.addEventListener("input", (ev) => {
+  if (ev.target.id==="agencySearch" || ev.target.id==="includeArchivedAgencies") {
+    agencySearch=$("#agencySearch").value;
+    includeArchivedAgencies=$("#includeArchivedAgencies").checked;
+    $("#agencyDirectoryRows").innerHTML=agencyDirectoryRows();
+    return;
+  }
   if (ev.target.id === "search") {
     if (tab === "staff") {
       staffSearch = ev.target.value;
@@ -2524,6 +2555,68 @@ function entrySummary(record) {
   );
 }
 let handoverChoice = "open", payStart = null;
+let agencySearch="", includeArchivedAgencies=false;
+function agencyDirectoryLink() {
+  return '<button class="btn" data-access="/agencies?week='+week+'">'+I("people")+'Agencies</button>';
+}
+function agencyDirectoryView() {
+  return '<div class="intro"><div><h1>Agencies</h1><p class="sub">Agency contacts and workers</p></div>'+
+    button("Add agency","addAgencyProfile","plus","btn primary")+'</div><section class="board pane">'+
+    '<div class="agency-directory-tools"><label class="searchbox">'+I("search")+
+    '<input id="agencySearch" type="search" aria-label="Search agencies and workers" placeholder="Search agencies and workers" value="'+esc(agencySearch)+'"></label>'+
+    '<label class="attendee"><input id="includeArchivedAgencies" type="checkbox"'+(includeArchivedAgencies ? " checked" : "")+'> Include archived</label></div>'+
+    '<div id="agencyDirectoryRows">'+agencyDirectoryRows()+'</div></section>';
+}
+function agencyDirectoryRows() {
+  const dir=readAgencyDirectory(data.ledger), matches=staffSearchMatcher(agencySearch);
+  const teams=new Map(dir.agencies.map(a=>[a.id,[]]));
+  for (const worker of dir.workers) {
+    if (includeArchivedAgencies || !worker.archived) teams.get(worker.agencyId)?.push(worker);
+  }
+  return sortedAgencies(dir.agencies).map(a=>{
+    if (a.archived && !includeArchivedAgencies) return "";
+    const workers=teams.get(a.id).filter(w=>matches(a.name+" "+w.name)).sort(comparePlannerStaff);
+    if (!matches(a.name) && !workers.length) return "";
+    const labels=agencyWorkerLabels(workers);
+    const contact=[a.email,a.phone].filter(Boolean).map(esc).join(" · ");
+    return '<section class="agency-directory-group"><header><div><h2>'+esc(a.name)+(a.archived ? ' <small>Archived</small>' : '')+'</h2>'+
+      (contact ? '<p class="sub">'+contact+'</p>' : '')+'</div><div class="actions">'+
+      command("Edit agency","agencyprofile",a.id,"pencil")+(a.archived ? "" : command("Add worker","agencyworkernew",a.id,"plus"))+'</div></header>'+
+      (workers.length ? '<ul>'+workers.map(w=>'<li><span>'+esc(labels.get(w.id))+(w.archived ? ' <small>Archived</small>' : '')+'</span>'+
+        command("Edit worker","agencyworkerprofile",w.id,"pencil")+'</li>').join("")+'</ul>' : '<p class="sub">No workers listed.</p>')+'</section>';
+  }).join("") || '<p class="no-match">'+(dir.agencies.length ? 'No matching agencies or workers.' : 'No agencies yet.')+'</p>';
+}
+function directoryProfile(type,record,agencyId) {
+  const isAgency=type==="agencyProfile", label=isAgency ? "agency" : "worker";
+  const dir=readAgencyDirectory(data.ledger), rev=data.ledger.rev;
+  const agencies=sortedAgencies(dir.agencies.filter(a=>!a.archived || a.id===record?.agencyId));
+  const change=(action)=>({type,id:record?.id,rev,action});
+  const controls=record ? '<div class="agency-profile-actions">'+
+    command(record.archived ? "Restore "+label : "Archive "+label,"agencyprofileaction",record.archived ? "restore" : "archive",record.archived ? "refresh" : "archive")+
+    command("Delete "+label,"agencyprofileaction","delete","trash")+'</div>' : "";
+  decisionForm((record ? "Edit " : "Add ")+label,"Agency directory",
+    '<div class="agency-form">'+field(isAgency ? "Agency name" : "Worker name","profileName",record?.name,"text",'maxlength="100" required')+
+    (isAgency ? "" : select("Agency","profileAgency",agencies.map(a=>[a.id,a.name+(a.archived ? " · Archived" : "")]),record?.agencyId ?? agencyId))+
+    field("Email address (optional)","profileEmail",record?.email,"email",'maxlength="254"')+
+    field("Telephone number (optional)","profilePhone",record?.phone,"tel",'maxlength="50"')+
+    '<label class="field">Notes (optional)<textarea id="profileNotes" maxlength="2000" rows="3">'+esc(record?.notes)+'</textarea></label>'+controls+'</div>',
+    ()=>({...change("save"),name:$("#profileName").value,email:$("#profileEmail").value,phone:$("#profilePhone").value,
+      notes:$("#profileNotes").value,agencyId:$("#profileAgency")?.value}),decisionActions("Save "+label,"check"));
+  for (const control of drawer.querySelectorAll("[data-agencyprofileaction]")) control.onclick=()=>{
+    const action=control.dataset.agencyprofileaction;
+    if (!closePanel()) return;
+    const title=control.textContent.trim();
+    const count=isAgency && dir.workers.filter(w=>w.agencyId===record.id).length;
+    let effect;
+    if (action==="delete") effect="This removes the "+label+" from the directory"+
+      (count ? " together with "+countLabel(count,"linked worker","linked workers") : "")+". Existing bookings keep their recorded details.";
+    else if (action==="archive") effect="This hides the "+label+(isAgency ? " and its workers" : "")+" from new booking choices. Existing bookings keep their recorded details.";
+    else effect="This restores the "+label+" to the directory.";
+    decisionForm(title+"?",esc(record.name),'<p>'+esc(effect)+'</p>',()=>change(action),
+      button("Cancel","close","x")+button(title,"commitDecision",action==="delete" ? "trash" : "check",action==="delete" ? "btn danger" : "btn primary"));
+  };
+}
+
 function settingsView() {
   const start = payStart ?? nextPayrollStart(data.ledger,week,periodWeeks);
   const link = '<button class="btn" data-access="/accounts?week='+week+'">' + I("people") + 'Manage accounts</button>';
@@ -2540,6 +2633,7 @@ function settingsView() {
       item("Payroll period", periodLabel(start,start+periodWeeks), button("Edit payroll period", "editPeriod", "cal")) +
       item("Friday Long day weekend hours", hours(fridayLongMinutes(data,week*7+4))+" h of weekend credit for a full Friday Long day.", button("Edit weekend hours", "weekendSettings", "clock"))) +
     group("Staff administration",
+      item("Agency directory","Manage agencies, contacts and agency workers.",agencyDirectoryLink())+
       item("Staff roles", "Create, rename or archive rota roles.", button("Manage roles", "manageRoles", "people")) +
       item("Accounts", "Manage sign-ins, passwords and access levels.", link)) + '</div>';
 }
@@ -3089,6 +3183,17 @@ document.addEventListener("click", async (ev) => {
           rememberDecision(null);
           drawer.querySelectorAll("[data-retry-lock]").forEach(el=>{el.disabled=false;delete el.dataset.retryLock;});
           setButtonLabel(b, b.dataset.confirmIcon, b.dataset.confirmLabel);
+          if (error.status===409 && ["agencyProfile","agencyWorkerProfile"].includes(input.type)) {
+            await reload();
+            closePanel(true);
+            render(true);
+            const dir=readAgencyDirectory(data.ledger);
+            const records=input.type==="agencyProfile" ? dir.agencies : dir.workers;
+            const entry=records.find(r=>r.id===input.id);
+            if (entry || !input.id) directoryProfile(input.type,entry,input.agencyId);
+            toast(input.id && !entry ? "This entry has already been deleted." : "The rota changed. Review the current details before saving.");
+            return;
+          }
           if (error.status===409 && input.type==="deleteAgencyBooking") {
             await reload();
             closePanel(true);
@@ -3421,7 +3526,7 @@ function staffList() {
     '</summary><div class="head-menu-panel"><label><input type="checkbox" id="staffArchiveFilter" ' +
     (showArchived ? "checked" : "") + '> Include archived staff</label></div></details></div>' +
     button("Add staff member", "addStaff", "plus", "btn primary head-action") +
-    '</header><div id="staffRows">' + staffRows() + '</div></div>';
+    '</header>'+agencyDirectoryLink()+'<div id="staffRows">' + staffRows() + '</div></div>';
 }
 function staffRows() {
   const matchesQuery = staffSearchMatcher(staffSearch);

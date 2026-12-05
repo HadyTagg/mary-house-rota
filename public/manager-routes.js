@@ -5,6 +5,7 @@ export const managerTabs = Object.freeze({
   "/overview": "overview",
   "/checks": "checks",
   "/leave": "leave",
+  "/agencies": "agencies",
   "/staff": "staff",
   "/payroll": "payroll",
   "/training": "training",

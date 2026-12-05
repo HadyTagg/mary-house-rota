@@ -131,3 +131,15 @@ In **Week planner**, choose **Add shift → Book agency cover**, or choose **Sta
 - To remove a booking entirely, open its agency card, select **Delete booking** and confirm. Republish the week to share the change with staff.
 - Publishing shows confirmed and attended duties under their booked roles. The agency name and eligibility details stay in the manager workspace. Book agency cover afresh when copying employee shifts to another week.
 - Under **Payroll → All staff → Agency hours**, use the recorded attendance for invoice reconciliation. Employee payroll and contracted hours exclude agency bookings. Signing the period freezes its agency hours alongside the employee handover.
+
+### Agency directory
+
+In the manager workspace, open **Staff → Agencies**. The same directory is available under **Settings → Agency directory**.
+
+- Choose **Add agency** to enter an agency name. Its email address, telephone number and notes are optional. Choose **Add worker** beside the agency to create a worker before their first booking. Workers can also have their own contact details and notes.
+- Choose **Edit agency** or **Edit worker** to update a profile. To transfer a worker, change the agency on their profile. The next booking uses their new agency. Previous shifts retain the name and agency recorded when booked.
+- **Archive** hides the profile from new booking choices. Archiving an agency also hides its workers. Tick **Include archived** to find and restore a profile. Workers archived individually remain archived when their agency is restored.
+- **Delete worker** permanently removes the worker from the directory. **Delete agency** also removes its linked worker profiles after confirmation. Transfer any workers you want to keep before deleting their agency. Existing shifts, issued rotas and signed payroll retain their recorded details.
+- Existing named bookings populate the directory automatically. A worker who previously booked through multiple agencies starts under the agency from their latest dated booking. Managers can update that association in **Edit worker**.
+
+Contact details and directory notes are visible only in the manager workspace.

@@ -10,7 +10,7 @@ const plain = (s) =>
 const uiIcons = plain(local("ui-icons.js"));
 const routes = plain(local("manager-routes.js"));
 const time = plain(local("rota-time.js"));
-const core = ["rota-time.js", "core.js", "workforce.js","audit-model.js"].map((n) => plain(local(n))).join("\n");
+const core = ["rota-time.js", "agency-directory.js", "core.js", "workforce.js","audit-model.js"].map((n) => plain(local(n))).join("\n");
 const planner = ["team-directory.js","published-planner.js"].map(n=>plain(local(n))).join("\n");
 const inline = (s) =>
   "<script>" + s.replace(/<\/script/gi, "<\\/script") + "</script>";

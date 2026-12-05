@@ -1,3 +1,4 @@
+import {readAgencyDirectory, manageAgencyProfile, resolveAgencyBooking} from "./agency-directory.js";
 import {latestEffective, dateLabel, clock, londonDay, validDay, validWeek, dayOfMinute, lastDutyDay, dutyDates, weekOfDay, dayOfWeek, minuteOfDay} from "./rota-time.js";
 export {epoch, dateAt, dateLabel, clock, londonDay, validDay, validWeek} from "./rota-time.js";
 import {
@@ -1982,16 +1983,13 @@ function saveAgencyBooking(data,input) {
       return pair;
     });
   }
-  if (name) {
-    const key=s=>s.trim().toLocaleLowerCase("en-GB").replace(/\s+/g," ");
-    const selected=input.workerId && bookings.find(x=>x.workerId===input.workerId);
-    if (input.workerId && (!selected || key(selected.name)!==key(name))) throw Error("Select the returning worker again.");
-    const returning=selected || (!input.newWorker && bookings.find(x=>x.workerId && key(x.agency)===key(agency) && key(x.name)===key(name)));
-    b.workerId=returning?.workerId ?? "worker-"+crypto.randomUUID();
+  const directory=resolveAgencyBooking(data.ledger,input,b,old);
+  if (b.workerId) {
     if (agencyOnDuty(b) && bookings.some(other=>other.id!==b.id && other.workerId===b.workerId &&
         agencyCover(other).some(a=>agencyCover(b).some(c=>overlaps(a,c)))))
       throw Error("This agency worker is already covering another booking during these hours.");
   }
+  data.ledger.agencyDirectory=directory;
   data.ledger.agencyBookings=old ? bookings.map(x=>x.id===old.id ? b : x) : [...bookings,b];
 }
 
@@ -2013,6 +2011,11 @@ export function applyDecision(data, input, actor, stamp) {
   const reason = String(input.reason || "")
     .trim()
     .slice(0, 500);
+  if (input.type==="agencyProfile" || input.type==="agencyWorkerProfile") {
+    manageAgencyProfile(l,input);
+    l.rev++;
+    return;
+  }
   if (input.type==="agencyBooking") {
     saveAgencyBooking(data,input);
     l.rev++;
@@ -2023,6 +2026,7 @@ export function applyDecision(data, input, actor, stamp) {
     const booking=bookings.find(b=>b.id===input.id);
     if (!booking) throw Error("This agency booking no longer exists.");
     requireOpenPeriod(agencyBookingLock(l,booking));
+    l.agencyDirectory=readAgencyDirectory(l);
     l.agencyBookings=bookings.filter(b=>b.id!==booking.id);
     l.rev++;
     return;

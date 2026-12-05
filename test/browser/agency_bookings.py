@@ -116,8 +116,8 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     expect(manager.get_by_role("rowheader",name="Open cover")).to_have_count(0)
     assert len(request(page, "rota")["ledger"]["agencyBookings"]) == 2
 
-    # One worker can return through another agency. Repeated bookings should
-    # appear once per agency, while genuinely separate namesakes stay selectable.
+    # Covering through another agency preserves the worker’s home agency.
+    # Distinct workers with the same name remain individually selectable.
     history = request(page, "rota")["ledger"]["agencyBookings"]
     casey = history[0]["workerId"]
     for agency_name, name, identity in [
@@ -125,6 +125,7 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
         ("Valley Care","Zoe Adams",{}),
         ("Éden Care","Casey Field",{"workerId":casey}),
         ("éden CARE","Casey Field",{"workerId":casey}),
+        ("Éden Care","Casey Field",{"newWorker":True}),
         ("Éden Care","Casey Field",{"newWorker":True}),
     ]:
         revision = request(page,"rota")["ledger"]["rev"]
@@ -135,6 +136,7 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     worker = manager.locator("#agencyReturning")
     worker.click()
     expect(picker.get_by_role("heading",level=3)).to_have_text(["Demo Nursing Agency","Éden Care","Valley Care"])
+    expect(picker.get_by_role("region",name="Demo Nursing Agency").get_by_role("button")).to_have_text("Casey Field")
     valley = picker.get_by_role("region",name="Valley Care")
     expect(valley.get_by_role("button")).to_have_text(["Zoe Adams","Amy Wright"])
     search.fill("eden FIELD")

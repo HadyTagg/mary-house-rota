@@ -1,8 +1,9 @@
+import {readAgencyDirectory} from "./agency-directory.js";
 import {dayOfMinute, lastDutyDay, rotaDateInput} from "./rota-time.js";
 import {sessionContext,clockMinutes,affectedDutyRanges,attendanceChangeRanges,payrollLocked,ranges,validDay,validWeek,copySourceShifts,absenceDuties,leaveTypes,payrollPeriods,trainingImpactDays,trainingBookingDays,trainingFinish} from "./core.js";
 import {bookingRowShift,roleList,spanFor,individualLeaveTiming,sicknessTiming,attendanceBeforeSickness} from "./workforce.js";
 // Build audit records from committed domain objects. Unlisted fields never leave this projection.
-const fields = "departure duties absenceDay context actualDay roleDay id person day week start end from to weeks title name role sex email payRef archived contract pattern once days kinds limit maxShifts maxConsecutive selectedDaysOnly firm kind parts credit status category minutes attended paid attendedInterval unpaidIntervals sickInterval fullAttendance review weekMinutes keepShifts duration mode people version length minimum roles band nurse senior support chef counts times female rows shift creditShift leave worked span cutoff absence intervals extraPaid eligible".split(" ");
+const fields = "departure duties absenceDay context actualDay roleDay agencyId id person day week start end from to weeks title name role sex email payRef archived contract pattern once days kinds limit maxShifts maxConsecutive selectedDaysOnly firm kind parts credit status category minutes attended paid attendedInterval unpaidIntervals sickInterval fullAttendance review weekMinutes keepShifts duration mode people version length minimum roles band nurse senior support chef counts times female rows shift creditShift leave worked span cutoff absence intervals extraPaid eligible".split(" ");
 function pickAudit(obj) {
   if (obj==null || typeof obj!=="object") return obj;
   if (Array.isArray(obj)) return obj.map(pickAudit);
@@ -352,6 +353,9 @@ export function auditSnapshot(d) {
         mergeAuditSpans([[first,last ?? first],...civilSpan(value.absence?.span),...(absenceDuties(null,value) || []).flatMap(civilSpan),...(value.intervals||[]).flatMap(civilSpan)]),
       value:pickAudit(value),privateNotes:value.notes, shiftNote:type==="shift" ? l.shiftNotes?.[id] : undefined, absenceReason:value.absenceReason,privateReason:value.reason,privateExtraReason:type==="outcome" ? value.extraReason || undefined : undefined});
   };
+  const directory=readAgencyDirectory(l);
+  for (const a of directory.agencies) add("agency",a.id,{name:a.name,archived:a.archived,version:a.version});
+  for (const w of directory.workers) add("agency worker",w.id,{name:w.name,agencyId:w.agencyId,archived:w.archived,version:w.version});
   for(const b of l.agencyBookings ?? [])add("agency booking",b.id,{...b,title:b.agency},null,b.day,lastDutyDay(ranges(b).at(-1)[1]));
   for(const s of d.shifts)add("shift",s.id,s,s.person,s.day);
   for(const p of d.people)add("profile",p.id,{...p,...l.profiles?.[p.id],contract:l.contracts[p.id],archived:!!l.archivedStaff?.[p.id]},p.id);

@@ -2534,3 +2534,23 @@ button.metric-alert:hover { border-color: #bb935d; background: #fbefd9; }
     box-shadow: inset 3px 0 var(--brand-sky);
   }
 }
+
+.agency-directory-tools, .agency-directory-group header, .agency-directory-group li, .agency-profile-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.agency-directory-tools { margin-bottom: 16px; }
+.agency-directory-tools .searchbox { width: min(100%, 21rem); }
+.agency-directory-tools input[type="search"] { width: 100%; }
+.agency-directory-group { border: 1px solid var(--line); border-radius: var(--button-radius); margin: 12px 0; overflow: hidden; overflow-wrap: anywhere; }
+.agency-directory-group header, .agency-directory-group li { justify-content: space-between; padding: 10px 14px; }
+.agency-directory-group header { background: var(--sky-pale); border-inline-start: 3px solid var(--brand-sky); }
+.agency-directory-group h2, .agency-directory-group p { margin: 0; }
+.agency-directory-group h2 { font-size: var(--text-subheading); }
+.agency-directory-group ul { list-style: none; margin: 0; padding: 0; }
+.agency-directory-group li + li { border-top: 1px solid var(--line); }
+.agency-directory-group > p { padding: 10px 14px; }
+.agency-directory-group small { color: var(--muted); }
+.agency-profile-actions { padding-top: 12px; border-top: 1px solid var(--line); }
