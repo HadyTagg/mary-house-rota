@@ -25,7 +25,13 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
         expect(manager.locator("#drawer")).to_contain_text(name+"?")
         commit(manager)
 
-    directory_page()
+    navigate(page, f"/manager?week={week}")
+    act(manager, "add")
+    act(manager, "quickAgency")
+    expect(manager.locator("#drawer")).to_contain_text("No active agencies")
+    expect(manager.locator("#drawer").get_by_role("button", name="Save booking")).to_have_count(0)
+    manager.locator("#drawer").get_by_role("button", name="Agencies", exact=True).click()
+    expect(manager.get_by_role("heading", name="Agencies", exact=True)).to_be_visible()
     first, second, name = "Fir Nursing", "Willow Cover", "Robin Grey"
     for agency in [first, second]:
         action("Add agency")
@@ -47,11 +53,12 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     navigate(page, f"/manager?week={week}")
     act(manager, "add")
     act(manager, "quickAgency")
+    expect(manager.locator("#agencyProvider option")).to_have_text(["Choose an agency", first, second])
     manager.locator("#agencyReturning").click()
     picker = manager.get_by_role("dialog", name="Choose an agency worker")
     picker.get_by_role("searchbox").fill("Grey")
     picker.get_by_role("button", name=name, exact=True).click()
-    expect(manager.locator("#agencyName")).to_have_value(first)
+    expect(manager.locator("#agencyProvider option:checked")).to_have_text(first)
     manager.locator("#agencyRole").select_option("Registered nurse")
     manager.locator("#agencyStatus").select_option("Confirmed")
     commit(manager)
@@ -94,7 +101,7 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     navigate(page, f"/manager?week={week}")
     manager.locator(f'[data-agencyedit="{booked["id"]}"]').click()
     expect(manager.locator("#agencyReturning")).to_have_value("@booked")
-    expect(manager.locator("#agencyName")).to_have_value(first)
+    expect(manager.locator("#agencyProvider option:checked")).to_have_text(first+" · As booked")
     manager.locator("#agencyStatus").select_option("No-show")
     commit(manager)
     assert request(page, "rota")["ledger"]["agencyBookings"][-1] == {**booked, "status":"No-show"}

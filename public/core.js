@@ -1965,7 +1965,8 @@ function saveAgencyBooking(data,input) {
   if (!roleList(data).some(r=>r.id===role && (!r.archived || old?.role===role)))
     throw Error("Choose an available role.");
   const agency=String(input.agency ?? "").trim(), name=String(input.name ?? "").trim();
-  if (!agency || agency.length>100 || name.length>100) throw Error("Enter the agency and keep names within 100 characters.");
+  if (!agency) throw Error("Choose an agency.");
+  if (agency.length>100 || name.length>100) throw Error("Keep agency and worker names within 100 characters.");
   if (!Array.isArray(parts) || parts.length!==(kind==="Split" ? 2 : 1)) throw Error("Enter the hours for each shift interval.");
   shiftCredit(parts);
   const b={id:old?.id ?? "agency-"+crypto.randomUUID(),agency,name,day,kind,role,parts,status,female:input.female===true};

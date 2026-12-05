@@ -123,7 +123,7 @@ Standalone preview history is demonstration data in browser storage. Clearing th
 
 ### Agency bookings trial
 
-In **Week planner**, choose **Add shift → Book agency cover**, or choose **Staffing checks → Add cover → Book agency cover** to start with a gap’s role and hours. A gap with a pending agency request offers **Review agency request**. Choose the agency, role and shift type. Select a returning worker when you know who is coming, or leave the name pending. Each booking reserves one place.
+In **Week planner**, choose **Add shift → Book agency cover**, or choose **Staffing checks → Add cover → Book agency cover** to start with a gap’s role and hours. A gap with a pending agency request offers **Review agency request**. Choose an active agency from the list, then the role and shift type. Add new agencies under **Staff → Agencies**. Select a returning worker when you know who is coming, or leave the name pending. Each booking reserves one place.
 
 - **Requested** keeps the gap open. Select the marked gap to follow up with the agency.
 - **Confirmed** means the agency has committed a qualified worker. It counts only for the booked intervals. Tick the female staffing option only if the agency confirms eligibility.

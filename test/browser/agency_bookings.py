@@ -9,6 +9,7 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     week = next_future_week()
     day = week * 7
     role = "Registered nurse"
+    decision("agencyProfile", action="save", name="Demo Nursing Agency")
     decision("target", day=day, band="Late", counts={role: 1})
     navigate(page, f"/manager?week={week}")
     expect(manager.locator(".scroller [data-gap]")).to_have_count(0)
@@ -21,13 +22,13 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     expect(manager.locator("#agencyRole")).to_have_value(role)
     expect(manager.locator("#agencyDay")).to_have_value(iso(day))
     expect(manager.locator("#agencyKind")).to_have_value("Late")
-    manager.locator("#agencyName").fill("Demo Nursing Agency")
+    manager.locator("select#agencyProvider").select_option(label="Demo Nursing Agency")
     commit(manager)
     expect(gap).to_have_text("Review agency request")
     gap.click()
-    expect(manager.locator("#agencyName")).to_have_value("Demo Nursing Agency")
+    expect(manager.locator("#agencyProvider option:checked")).to_have_text("Demo Nursing Agency")
     manager.get_by_role("button", name="Book another agency worker").click()
-    expect(manager.locator("#agencyName")).to_have_value("")
+    expect(manager.locator("#agencyProvider")).to_have_value("")
     expect(manager.locator("#agencyRole")).to_have_value(role)
     act(manager, "close")
     gap.click()
@@ -80,7 +81,7 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     search = picker.get_by_role("searchbox")
     search.fill("nursing field")
     search.press("Enter")
-    expect(manager.locator("#agencyName")).to_have_value("Demo Nursing Agency")
+    expect(manager.locator("#agencyProvider option:checked")).to_have_text("Demo Nursing Agency")
     manager.locator("#agencyStatus").select_option("Confirmed")
     commit(manager)
     expect(manager.locator("#content [data-agencyedit]")).to_have_count(2)
@@ -92,7 +93,7 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     female_gap = female_issue.locator("[data-gap]")
     female_gap.click()
     manager.get_by_role("button", name="Book agency cover").click()
-    manager.locator("#agencyName").fill("Demo Nursing Agency")
+    manager.locator("select#agencyProvider").select_option(label="Demo Nursing Agency")
     expect(manager.locator("#agencyFemale")).to_be_checked()
     commit(manager)
     expect(female_gap).to_have_text("Review agency request")
@@ -125,6 +126,8 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     # Distinct workers with the same name remain individually selectable.
     history = request(page, "rota")["ledger"]["agencyBookings"]
     casey = history[0]["workerId"]
+    for agency_name in ["Valley Care", "Éden Care"]:
+        decision("agencyProfile", action="save", name=agency_name)
     for agency_name, name, identity in [
         ("Valley Care","Amy Wright",{}),
         ("Valley Care","Zoe Adams",{}),
@@ -155,7 +158,7 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     worker.click()
     search.fill("wright")
     search.press("Enter")
-    expect(manager.locator("#agencyName")).to_have_value("Valley Care")
+    expect(manager.locator("#agencyProvider option:checked")).to_have_text("Valley Care")
     manager.locator("#agencyRole").select_option(role)
     commit(manager)
     saved = request(page,"rota")["ledger"]["agencyBookings"]

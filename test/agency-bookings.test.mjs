@@ -4,9 +4,10 @@ import {demoRota} from "../seed.mjs";
 import {agencyRequestsForGap,applyDecision,payReport,shiftStaffingOverview,staffing} from "../public/core.js";
 import {hasUnpublishedChanges,publishedWeek} from "../public/published-planner.js";
 
-function fixture() {
+function fixture({withAgency=true}={}) {
   const data=demoRota(), role="Registered nurse";
   const decide=(type,fields)=>applyDecision(data,{...fields,type,rev:data.ledger.rev},"manager","2026-12-01T09:00:00Z");
+  if (withAgency) decide("agencyProfile",{action:"save",name:"Trial agency"});
   const book=fields=>{
     decide("agencyBooking",{agency:"Trial agency",role,day:7,kind:"Late",parts:[[840,1260]],status:"Requested",...fields});
     return data.ledger.agencyBookings.find(b=>b.id===fields.id) ?? data.ledger.agencyBookings.at(-1);
@@ -48,6 +49,7 @@ test("Returning workers count once on Daily cover and cannot be double booked ac
   const later=book({kind:"Split",parts:[[750,780],[840,960]],status:"Confirmed",name:"casey field"});
   assert.equal(later.workerId,early.workerId);
   assert.equal(staffing(data,1).find(g=>g.day===7 && g.band==="Daily").have,1);
+  decide("agencyProfile",{action:"save",name:"Another agency"});
   assert.throws(()=>book({name:early.name,workerId:early.workerId,agency:"Another agency",role:"Chef",status:"Confirmed"}),/already covering/);
   assert.throws(()=>book({...later,parts:[[800,900],[850,960]]}),/second interval/);
   book({...early,status:"Cancelled"});
@@ -110,7 +112,7 @@ test("An agency booking that crosses into signed payroll is protected from delet
 });
 
 test("Managed workers transfer without changing bookings, issued rotas, or signed hours",()=>{
-  const {data,decide,book}=fixture();
+  const {data,decide,book}=fixture({withAgency:false});
   const profile=(type,fields)=>decide(type,{action:"save",...fields});
   const dir=()=>data.ledger.agencyDirectory;
   profile("agencyProfile",{name:"Acorn",email:"cover@example.org",phone:"+44 1234",notes:"Manager contact"});
@@ -163,4 +165,27 @@ test("Legacy directory survives booking deletion and does not recreate deleted p
   assert.throws(()=>book({name:saved.name,workerId:saved.workerId,day:8}),/active returning/);
   assert.throws(()=>decide("agencyProfile",{action:"save",name:" trial AGENCY "}),/already exists/);
   assert.throws(()=>decide("agencyProfile",{action:"save",name:"New agency",email:"wrong"}),/email/);
+});
+
+test("Only directory agencies can be booked, and old bookings retain the agency recorded at the time",()=>{
+  const {data,decide,book}=fixture({withAgency:false});
+  const untouched=structuredClone(data.ledger);
+  assert.throws(()=>book({agency:"Unlisted agency",name:"Robin Dane"}),/Staff → Agencies/);
+  assert.deepEqual(data.ledger,untouched);
+  decide("agencyProfile",{action:"save",name:"Meadow"});
+  const [provider]=data.ledger.agencyDirectory.agencies;
+  const booking=book({agency:"meadow"});
+  assert.equal(booking.agency,"Meadow");
+  assert.equal(booking.agencyId,provider.id);
+  assert.throws(()=>book({agency:"Meadow",agencyId:"missing"}),/existing agency/);
+  decide("agencyProfile",{id:provider.id,action:"save",name:"Meadow Care"});
+  assert.throws(()=>book({agency:"Meadow"}),/existing agency/);
+  decide("agencyProfile",{id:provider.id,action:"archive"});
+  assert.throws(()=>book({agency:"Meadow Care",agencyId:provider.id}),/archived/);
+  assert.equal(book({...booking,status:"Confirmed"}).agency,"Meadow");
+  decide("agencyProfile",{id:provider.id,action:"delete"});
+  decide("agencyProfile",{action:"save",name:"Meadow"});
+  assert.equal(book({...booking,status:"No-show"}).agencyId,provider.id);
+  assert.notEqual(book({agency:"Meadow"}).agencyId,provider.id);
+  assert.equal(data.ledger.agencyDirectory.agencies.length,1);
 });

@@ -58,19 +58,18 @@ export function manageAgencyProfile(ledger,input) {
 // Stage changes until the booking passes its remaining checks, including double booking.
 export function resolveAgencyBooking(ledger,input,booking,old) {
   const dir=readAgencyDirectory(ledger);
-  let {agencies,workers}=dir;
+  const {agencies}=dir;
+  let workers=dir.workers;
   const sameAgency=old && agencyNameKey(old.agency)===agencyNameKey(booking.agency) &&
     (!input.agencyId || input.agencyId===bookingAgencyId(old));
-  if (sameAgency) booking.agencyId=bookingAgencyId(old);
-  else {
-    let agency=input.agencyId ? agencies.find(a=>a.id===input.agencyId) :
+  if (sameAgency) {
+    booking.agencyId=bookingAgencyId(old);
+    booking.agency=old.agency;
+  } else {
+    const agency=input.agencyId ? agencies.find(a=>a.id===input.agencyId) :
       agencies.find(a=>agencyNameKey(a.name)===agencyNameKey(booking.agency));
-    if (input.agencyId && !agency) throw Error("This agency was deleted. Choose another agency.");
-    if (agency?.archived) throw Error("This agency is archived. Restore it or choose an active agency.");
-    if (!agency) {
-      agency={id:"provider-"+crypto.randomUUID(),name:booking.agency,archived:false};
-      agencies=[...agencies,agency];
-    }
+    if (!agency) throw Error("Choose an existing agency. Add new agencies in Staff → Agencies.");
+    if (agency.archived) throw Error("This agency is archived. Restore it or choose an active agency.");
     booking.agencyId=agency.id;
     booking.agency=agency.name;
   }
