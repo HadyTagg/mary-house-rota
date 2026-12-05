@@ -17,7 +17,7 @@ def run(page, v, signer, other, reader, staff, navigate, request, decision):
         choice = v.locator(f'[data-quick="{kind}"]')
         expect(choice.locator("strong")).to_have_text(kind)
         expect(choice.locator("small")).to_have_text("Outside agreement")
-    expect(v.locator('[data-quick="Late"] strong')).to_have_text("Add late")
+    expect(v.locator('[data-quick="Late"] strong')).to_have_text("Late")
     early = v.locator('[data-quick="Early"]')
     expect(early.locator("span")).to_have_text("07:30–14:30")
     expect(early).to_have_accessible_name("Early 07:30–14:30 Outside agreement")

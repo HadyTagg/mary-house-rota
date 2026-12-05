@@ -26,6 +26,12 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
         act(manager,"close")
     late_button.click()
     manager.locator("[data-withdraw]").click()
+    expect(manager.locator(".removal-gaps")).to_contain_text("0 of 1")
+    expect(manager.locator(".removal-form")).to_contain_text("Care hours removed · 7 h")
+    expect(manager.locator(".removal-form")).not_to_contain_text("Total hours removed")
+    expect(manager.locator(".removal-form")).not_to_contain_text("Republish")
+    manager.locator("#withdrawReason").fill("  ")
+    expect(manager.get_by_role("button",name="Delete shift",exact=True)).to_be_disabled()
     manager.locator("#withdrawReason").fill("Fictional change to the Late rota")
     commit(manager)
 
