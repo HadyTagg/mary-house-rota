@@ -5,7 +5,7 @@ import {
   templates, shiftKinds, shiftName,
   ranges, departureRanges, absenceDuties, absentRanges, addedWork,
   overlaps, clipIntervals, learningActivities, trainingRelease, checkRestoredWork, checkWeeklyTimeOff, confirmedDuties, coverRanges, timingUnresolved,
-  clock, dateLabel, dutyTime,
+  clock, dateLabel, dutyTime, attendanceFacts,
   hours, quarter, intervalMinutes, clockMinutes, absenceReasonFields,
   weekendCredit, checkReservedCapacity,
   leaveTypes, roleOn, validDay, validWeek, requireOpenDates, requireOpenPeriod, requireOpenEffective, attendanceLock,
@@ -574,13 +574,71 @@ export function bookingLockedPeriod(data,person,rows) {
     if (period) return period;
   }
 }
+// One editable record per payroll week keeps later weeks independent of sign-off.
+export function sicknessWeeks(from,to) {
+  if (!validDay(from) || !validDay(to) || to<from || to-from>=366) return [];
+  const weeks=[];
+  for (let day=from;day<=to;) {
+    const week=weekOfDay(day), last=Math.min(to,week*7+6);
+    weeks.push({week,from:day,to:last});
+    day=last+1;
+  }
+  return weeks;
+}
+export function sickPeriodOn(data,person,from,to=from) {
+  return data.ledger.bookings?.find(b=>b.sickMinutes!=null && b.person===person &&
+    b.rows[0].day<=to && b.rows.at(-1).day>=from);
+}
+function setSicknessPeriod(d,input,person,old,actor,stamp) {
+  const l=d.ledger, others=(l.bookings ?? []).filter(b=>b!==old);
+  if (old) requireOpenPeriod(bookingLockedPeriod(d,person,old.rows));
+  if (!input.sicknessPeriod && old && Array.isArray(input.rows) && !input.rows.length) {
+    l.bookings=others;
+    return;
+  }
+  const {from,to,credits}=input.sicknessPeriod ?? {};
+  const weeks=sicknessWeeks(from,to);
+  if (!weeks.length) throw Error("Choose sickness dates in order, up to 366 days at a time.");
+  if (!Array.isArray(credits) || credits.length!==weeks.length || input.week!=null || input.rows!=null ||
+      weeks.some(({week,from,to},i)=>credits[i]?.week!==week ||
+        !inRange(credits[i].minutes,(to-from+1)*1440) || credits[i].minutes%15))
+    throw Error("Enter sick hours for each week in quarter hours. Enter 0 for an absence with no sick hours.");
+  if (!old && isArchived(d,person)) throw Error("Restore the staff member before recording new sickness.");
+  requireOpenDates(l,from,to);
+  const inPeriod=day=>day>=from && day<=to;
+  const span=[from*1440,(to+1)*1440];
+  for (const shift of d.shifts) {
+    if (shift.person!==person || shift.status!=="Confirmed") continue;
+    const actual=l.actuals.find(a=>a.id===shift.id);
+    const duty=confirmedDuties(d,shift,actual).concat(coverRanges(shift,actual),absentRanges(shift,actual));
+    const clash=duty.find(r=>overlaps(r,span));
+    if (clash) throw Error("A confirmed shift covers "+dateLabel(Math.max(from,dayOfMinute(clash[0])))+". Record sickness on that shift and select the unrostered dates separately.");
+  }
+  for (const session of d.sessions) {
+    const record=l.attendance[session.id+"-"+person];
+    const booked=session.people.includes(person) && inPeriod(session.day);
+    const attended=record && attendanceFacts(session,record);
+    if (booked || (attended && inPeriod(attended.day) && (attended.minutes || attended.sickInterval)))
+      throw Error("Training on "+dateLabel(booked ? session.day : attended.day)+" overlaps these dates. Review the session in Training.");
+  }
+  const conflict=others.filter(b=>b.person===person).flatMap(b=>b.rows).find(r=>inPeriod(r.day));
+  if (conflict) throw Error("Leave is already recorded on "+dateLabel(conflict.day)+". Amend that booking or choose different dates.");
+  const recorded=l.actuals.find(a=>a.person===person && inPeriod(a.day) && !d.shifts.some(s=>s.id===a.id) &&
+    (a.minutes>0 || a.absence || leaveTypes.includes(a.category)));
+  if (recorded) throw Error("Recorded hours already exist on "+dateLabel(recorded.day)+". Review them before recording sickness.");
+  const reason=absenceReasonFields(input,old);
+  const bookings=weeks.map(({from,to},i)=>({
+    id:i===0 && old ? old.id : "B"+(l.rev+1)+"-s"+i,person,category:"Sick leave",sickMinutes:credits[i].minutes,
+    rows:Array.from({length:to-from+1},(_,offset)=>({day:from+offset})),...reason,actor,stamp
+  }));
+  l.bookings=others.concat(bookings);
+}
 function setBooking(d, input, actor, stamp) {
   const l = d.ledger,
     bookings = l.bookings || [],
     old = bookings.find((b) => b.id === input.id);
   if (input.id && !old) throw Error("Booking no longer exists.");
   const weekly = input.week != null;
-  if (!weekly && !old && !input.rows?.length) throw Error("Choose at least one date.");
   const person = old?.person ?? input.person,
     category = old?.category ?? input.category;
   if (
@@ -588,6 +646,12 @@ function setBooking(d, input, actor, stamp) {
     !leaveTypes.includes(category)
   )
     throw Error("Select a person and absence category.");
+  if (input.sicknessPeriod || old?.sickMinutes!=null) {
+    if (category!=="Sick leave" || (old && old.sickMinutes==null))
+      throw Error("Open the original booking to change this absence.");
+    return setSicknessPeriod(d,input,person,old,actor,stamp);
+  }
+  if (!weekly && !old && !input.rows?.length) throw Error("Choose at least one date.");
   let requested = input.rows;
   if (weekly) {
     if (category === "Sick leave" || !validWeek(input.week) || !inRange(input.weekMinutes,10080) ||
@@ -635,6 +699,7 @@ function setBooking(d, input, actor, stamp) {
       rows.push({day, weekMarker:true, leave:0});
       continue;
     }
+    if (sickPeriodOn(d,person,day)) throw Error("Sickness without a shift already covers "+dateLabel(day)+". Amend it in Leave.");
     if (!weekly && category !== "Sick leave" && others.some(b => b.person === person && b.week === weekOfDay(day)))
       throw Error("A whole-week leave booking covers this date. Amend the original booking.");
     const onLeaveDate=s=>s.person===person && s.status==="Confirmed" &&

@@ -9,7 +9,7 @@ import {
   agreementConflicts, agreementWorkloads,
   segments, absenceCredit, reconciledAbsenceCredit, absenceOutcome, sicknessTiming,
   bookingFor, pairedAttendance, recordedWorkAfterLeave, attendanceBeforeSickness,
-  workforceDecision,
+  workforceDecision, sickPeriodOn,
 } from "./workforce.js";
 export const roles = [
   "Registered nurse",
@@ -1017,7 +1017,19 @@ export function checkWeeklyTimeOff(data,shift,day,inPeriod) {
   const booking=weeklyTimeOff(data,shift.person,day);
   if (booking) throw timeOffConflict(data,shift,booking.category,booking.id,week*7,week*7+6);
 }
+function checkUnrosteredSickness(data,shift,intervals,inPeriod) {
+  for (const [start,end] of intervals) {
+    const booking=sickPeriodOn(data,shift.person,dayOfMinute(start),lastDutyDay(end));
+    if (!booking) continue;
+    const first=Math.max(dayOfMinute(start),booking.rows[0].day), last=Math.min(lastDutyDay(end),booking.rows.at(-1).day);
+    if (inPeriod && !inPeriod(shift.day) && !booking.rows.some(r=>r.day>=first && r.day<=last && inPeriod(r.day))) continue;
+    const conflict=timeOffConflict(data,shift,booking.category,booking.id,first,last);
+    conflict.message="Sick leave already covers "+dateLabel(first)+". Amend the sickness dates in Leave before recording work on this date.";
+    throw conflict;
+  }
+}
 function checkTimeOff(data,shift,intervals,dutyStart,inPeriod) {
+  checkUnrosteredSickness(data,shift,intervals,inPeriod);
   checkWeeklyTimeOff(data,shift,dayOfMinute(dutyStart),inPeriod);
   for (const record of standaloneTimeOff(data,shift.person)) {
     if (inPeriod && !inPeriod(shift.day) && !inPeriod(record.day)) continue;
@@ -1125,6 +1137,7 @@ export function validate(data, a, {checkTrainingCapacity=true, agreementOverride
     bookedTimeOff(r.absence?.category ?? r.category));
   if (away) throw Error("Amend the booked leave before allocating a shift on this date.");
   if (a.status === "Confirmed") {
+    checkUnrosteredSickness(data,a,rs);
     if (
       data.shifts.some(
         (s) =>
@@ -1488,6 +1501,7 @@ function trainingAdjustedWork(data,entries,person,trainingSlots,legacyPartial) {
 // is a separate training absence on the course date.
 function standaloneSickIntervals(data, person, day, interval, entries) {
   let remaining=[interval];
+  if (sickPeriodOn(data,person,day)) return [];
   if (data.ledger.bookings?.some(b=>b.person===person && b.week===weekOfDay(day) && !b.keepShifts)) return [];
   for (const r of standaloneTimeOff(data,person)) remaining=addedWork(remaining,[timeOffRange(r)]);
   for (const shift of data.shifts) {
@@ -1575,15 +1589,20 @@ function hoursReport(data,weeks,entries,start,planner,detailPerson) {
     const rows = Array.from({ length: weeks }, () =>
       Object.fromEntries(payColumns.map((k) => [k, 0])),
     );
+    const details=detailPerson===p.id ? [] : null;
     for (const b of data.ledger.bookings || []) {
-      if (b.person === p.id && b.week != null && rows[b.week - start])
-        rows[b.week - start][b.category] += b.weekMinutes;
+      if (b.person!==p.id) continue;
+      const periodSick=b.sickMinutes!=null;
+      const week=periodSick ? weekOfDay(b.rows[0].day) : b.week;
+      if (week==null || !rows[week-start]) continue;
+      rows[week-start][b.category]+=periodSick ? b.sickMinutes : b.weekMinutes;
+      if (periodSick && details) details.push({sickBooking:b.id,day:b.rows[0].day,lastDay:b.rows.at(-1).day,
+        category:b.category,minutes:b.sickMinutes});
     }
     const {adjustments,beforeSickness,beforeUnpaid}=trainingHourAdjustments(data,p.id,entries,planner,(day,category,minutes)=>{
       const row=rows[weekOfDay(day)-start];
       if (row) row[category]+=minutes;
     });
-    const details=detailPerson===p.id ? [] : null;
     const credits=new Map((data.ledger.payCredits ?? []).filter(c=>c.person===p.id && rows[weekOfDay(c.day)-start])
       .map(c=>[JSON.stringify([c.id,c.day]),c]));
     for (const entry of outcomes) {
@@ -2347,6 +2366,8 @@ export function applyDecision(data, input, actor, stamp) {
     const sameSchedule=prior && day===prior.day && context===prior.context &&
       (timed ? start===prior.start && end===prior.end : prior.start==null) && duration===prior.credit;
     const changedBookings=sameSchedule ? people.filter(id=>!prior.people.includes(id)) : people;
+    if (changedBookings.some(id=>sickPeriodOn(data,id,day)))
+      throw Error("An attendee is off sick on "+dateLabel(day)+". Amend the sickness dates in Leave before booking training.");
     if (timed && changedBookings.length) {
       const slot = [day * 1440 + start, day * 1440 + end];
       const activities=learningActivities(data);
@@ -2452,6 +2473,8 @@ export function applyDecision(data, input, actor, stamp) {
     requireOpenPeriod(trainingLockedPeriods(data,s,input.person,input)[0]);
     if (payrollLocked(l, day))
       throw Error("This handover is locked.");
+    if ((attended || sickInterval) && sickPeriodOn(data,input.person,day))
+      throw Error("Sick leave already covers this date. Review it in Leave before recording training hours.");
     const worked=attendedInterval ?? (attended && selectedEvent.start!=null ? [selectedEvent.start,selectedEvent.end] : null);
     const activities=learningActivities(data);
     for (const interval of [worked,sickInterval,...(unpaidIntervals ?? [])].filter(Boolean)) {
@@ -2542,6 +2565,8 @@ export function applyDecision(data, input, actor, stamp) {
       throw Error("Check the hours and give a reason.");
     const day=previous?.day ?? source.day;
     requireOpenPeriod(attendanceLock(data,day,source,{current:previous}));
+    if (!source && previous && input.minutes>0 && sickPeriodOn(data,previous.person,day))
+      throw Error("Sick leave already covers this date. Amend the sickness in Leave before recording other hours.");
     if (input.leaveComponent===true) {
       if (source || !previous?.absence || previous.pairedLeave || !leaveTypes.includes(input.category))
         throw Error("Open the original leave record to correct these hours.");
@@ -2569,6 +2594,7 @@ export function applyDecision(data, input, actor, stamp) {
       }
       checkProtectedCapacity(data,source,next,addedWork(worked,coverRanges(source,previous)));
     } else if (source && next.duties) {
+      checkUnrosteredSickness(data,source,next.duties);
       checkProtectedCapacity(data,source,next,next.duties);
     }
     // Older clients submitted pay and attendance together. A current attendance edit leaves pay alone.
