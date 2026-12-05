@@ -70,6 +70,13 @@ export function shiftKinds(ledger, day) {
 export function namedShiftKinds(ledger, day) {
   return shiftKinds(ledger,day).filter(id => id !== "Custom" && id !== "Split");
 }
+export function activeShiftKinds(ledger, day) {
+  return shiftKinds(ledger,day).filter(id => !ledger.shiftTypes?.[id]?.archived);
+}
+function checkBookableKind(ledger,kind,day,prior) {
+  if (ledger.shiftTypes?.[kind]?.archived && prior?.kind !== kind)
+    throw Error(shiftName(ledger,kind,day)+" has been deleted. Choose another shift type.");
+}
 function knownShift(ledger, kind) {
   return typeof kind === "string" && (Object.hasOwn(templates,kind) || Object.hasOwn(ledger?.shiftTypes ?? {},kind));
 }
@@ -88,7 +95,7 @@ export function shiftTemplates(data, day) {
 }
 function saveShiftType(ledger, input, stamp) {
   const creating = input.id == null;
-  if (!creating && !knownShift(ledger,input.id)) throw Error("Choose an existing shift type.");
+  if (!creating && (!knownShift(ledger,input.id) || ledger.shiftTypes?.[input.id]?.archived)) throw Error("Choose an existing shift type.");
   const name = typeof input.name === "string" ? input.name.trim().replace(/\s+/g," ") : "";
   if (!name || name.length > 40) throw Error("Enter a shift name of up to 40 characters.");
   const reserved = ["Daily", "Daily cover", "Training", "Unavailable", "Times unconfirmed", ...leaveTypes];
@@ -99,7 +106,7 @@ function saveShiftType(ledger, input, stamp) {
   const until = history.find(change=>change.day>from)?.day ?? Infinity;
   const sameName = other => other.localeCompare(name,"en-GB",{sensitivity:"base"}) === 0;
   // Test every name that overlaps this change, including already scheduled renames.
-  const collision = shiftKinds(ledger).some(id => id !== input.id &&
+  const collision = shiftKinds(ledger).some(id => id !== input.id && (shiftBands.includes(id) || !ledger.shiftTypes?.[id]?.archived) &&
     (sameName(shiftName(ledger,id,from)) || ledger.shiftNameChanges?.[id]?.some(change =>
       from < change.day && change.day < until && sameName(change.name))));
   if (reserved.some(sameName) || collision)
@@ -1046,6 +1053,7 @@ export function validate(data, a, {checkTrainingCapacity=true, agreementOverride
   if (a.reason != null && (typeof a.reason !== "string" || a.reason.length > 500))
     throw Error("Keep the reason within 500 characters.");
   const prior = data.shifts.find((s) => s.id === a.id);
+  checkBookableKind(data.ledger,a.kind,a.day,prior);
   requireOpenPeriod(shiftLockedPeriod(data,prior) || shiftLockedPeriod(data,a));
   if (isArchived(data,a.person) && (!prior || prior.person !== a.person || prior.day !== a.day))
     throw Error("Restore the archived staff member before allocating a new shift.");
@@ -2008,6 +2016,7 @@ function saveAgencyBooking(data,input) {
   const {day,kind,role,parts,status}=input;
   if (!validDay(day) || !knownShift(data.ledger,kind) || !agencyStatuses.includes(status))
     throw Error("Choose a valid date, shift type and booking status.");
+  checkBookableKind(data.ledger,kind,day,old);
   if (!roleList(data).some(r=>r.id===role && (!r.archived || old?.role===role)))
     throw Error("Choose an available role.");
   const agency=String(input.agency ?? "").trim(), name=String(input.name ?? "").trim();
@@ -2081,8 +2090,10 @@ export function applyDecision(data, input, actor, stamp) {
   if(input.type==="copyWeek"){
     if(!validWeek(input.week)||!validWeek(input.to)||input.week===input.to)throw Error("Select a different destination week.");
     requireOpenDates(l,input.to*7,input.to*7+6);
-    const source=copySourceShifts(data,input.week);
-    if(!source.length)throw Error("No allocated shifts in the source week.");
+    const allocated=copySourceShifts(data,input.week);
+    if (!allocated.length) throw Error("No allocated shifts in the source week.");
+    const source=allocated.filter(s=>!l.shiftTypes?.[s.kind]?.archived);
+    if (!source.length) throw Error("All shifts in this week use deleted shift types.");
     const next={...data,shifts:data.shifts.slice(),ledger:structuredClone(l)};
     for(const original of source){
       const shift={...original,id:crypto.randomUUID(),day:original.day+(input.to-input.week)*7,credit:shiftCredit(original.parts),rev:1,reason:""};
@@ -2160,6 +2171,13 @@ export function applyDecision(data, input, actor, stamp) {
     l.payrollWindow = {start:input.start,length:input.length};
     l.rev++; return;
   }
+  if (input.type === "deleteShiftType") {
+    if (!knownShift(l,input.id) || l.shiftTypes?.[input.id]?.archived) throw Error("Choose an active shift type.");
+    const types = l.shiftTypes ??= {};
+    types[input.id] = {...types[input.id], archived:true};
+    l.rev++;
+    return;
+  }
   if (input.type === "shiftType") {
     saveShiftType(l,input,stamp);
     l.rev++;
@@ -2171,6 +2189,10 @@ export function applyDecision(data, input, actor, stamp) {
     if (!validDay(input.day)) throw Error("Choose an effective date.");
     const current = shiftTemplates(data,input.day);
     for (const kind of kinds) {
+      if (l.shiftTypes?.[kind]?.archived && (!shiftBands.includes(kind) || !Object.hasOwn(input.times ?? {},kind))) {
+        times[kind] = current[kind].slice(0,2);
+        continue;
+      }
       // Older clients submit only the four original defaults.
       const pair = !Object.hasOwn(templates,kind) && !Object.hasOwn(input.times ?? {},kind)
         ? current[kind].slice(0,2) : input.times?.[kind];

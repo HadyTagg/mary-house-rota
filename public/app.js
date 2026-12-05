@@ -39,20 +39,28 @@ import {
   ranges,
   roles,
   groups,
-  shiftKinds, namedShiftKinds, shiftName,
+  shiftKinds, activeShiftKinds, namedShiftKinds, shiftName, copySourceShifts,
   clock,
   minutes,
   dateAt,
   dateLabel, validDay,
   hours,
-  overviewBands, shiftStaffingOverview, activeStaffing, londonDay, quarter, fridayLongMinutes, gapOnDay, femaleTargetFor, matchesStaffingGap,
+  shiftBands, overviewBands, shiftStaffingOverview, activeStaffing, londonDay, quarter, fridayLongMinutes, gapOnDay, femaleTargetFor, matchesStaffingGap,
   targetFor, nextStaffingTargetDay, limitingCoverInterval, hasStaffingTargetOnDay,
   affected,
   validate,
 } from "./core.js";
 const I = uiIcon;
 const shiftLabel = (id,day=week*7) => shiftName(data.ledger,id,day);
-const shiftChoices = day => shiftKinds(data.ledger,day).map(id => [id,shiftLabel(id,day)]);
+function bookingChoices(day, bookedKind) {
+  const kinds = activeShiftKinds(data.ledger,day);
+  if (bookedKind && !kinds.includes(bookedKind)) kinds.push(bookedKind);
+  return kinds.map(id => [id,shiftLabel(id,day)]);
+}
+function noShiftTypes() {
+  panel("No shift types available","Rota planning","<p>Create a shift type to book cover.</p>",
+    button("Create shift type","newShiftType","plus","btn primary"));
+}
 function refreshShiftLabels(select,day) {
   if (validDay(day)) for (const option of select.options) option.textContent = shiftLabel(option.value,day);
 }
@@ -523,7 +531,10 @@ function agencyWorkerLabels(team) {
 }
 function agencyForm(seed={}) {
   const b=seed, existing=!!b.id;
-  const day=b.day ?? week*7, kind=b.kind ?? "Early";
+  const day=b.day ?? week*7;
+  const choices=bookingChoices(day,existing ? b.kind : null);
+  if (!choices.length) return noShiftTypes();
+  const kind=choices.some(([id])=>id===b.kind) ? b.kind : choices[0][0];
   const lock=existing && agencyBookingLock(data.ledger,b);
   if (lock) {
     panel("Agency booking",short(day),lockBanner(lock)+agencySummary(b),button("Close","close","x"));
@@ -555,7 +566,7 @@ function agencyForm(seed={}) {
     '<p class="sub" id="agencyWorkerHint" hidden>No active workers for this agency. Leave the name pending or add a worker in Staff → Agencies.</p>'+
     '</section><section class="agency-section"><h3>'+I("cal")+'Shift details</h3>'+
     select("Booked role","agencyRole",[["","Choose a role"],...rolesAvailable.map(r=>[r.id,r.name])],b.role || role)+
-    '<div class="pair">'+dateField("Shift date","agencyDay",day)+select("Shift type","agencyKind",shiftChoices(day),kind)+'</div>'+
+    '<div class="pair">'+dateField("Shift date","agencyDay",day)+select("Shift type","agencyKind",choices,kind)+'</div>'+
     '<div id="agencyPlan"></div></section><div class="agency-status">'+
     select("Booking status","agencyStatus",agencyStatuses.map(s=>[s,s]),status)+
     '<div class="agency-status-hint">'+I("shield")+'<p id="agencyStatusInfo" aria-live="polite"></p></div><div id="agencyActual"></div>'+
@@ -615,7 +626,7 @@ function agencyForm(seed={}) {
   $("#agencyProvider").required=true;
   $("#agencyRole").required=true;
   $("#agencyStatus").setAttribute("aria-describedby","agencyStatusInfo");
-  showPlan(b.parts); showActual(b.intervals);
+  showPlan(kind==="Split" && b.parts?.length!==2 ? undefined : b.parts); showActual(b.intervals);
   $("#agencyDay").addEventListener("input",()=>{
     const day=readDay("agencyDay");
     refreshShiftLabels($("#agencyKind"),day);
@@ -1450,7 +1461,7 @@ function editorForm(focus = true) {
       select(
         "Shift type",
         "kind",
-        shiftChoices(a.day),
+        bookingChoices(a.day,original?.kind),
         a.kind,
       ) +
       times + (a.kind==="Split" ? splitDateChoice("secondDayOffset",a.secondDayOffset) : "") +
@@ -1585,6 +1596,8 @@ function impact() {
 }
 function quickShift(person, day = week * 7) {
   if (!closePanel()) return;
+  const kinds = activeShiftKinds(data.ledger,day);
+  if (!kinds.length) return noShiftTypes();
   if (!activeStaff().length) return agencyForm({day});
   active = "quick";
   const people = activeStaff().filter((p) => p.eligible);
@@ -1604,27 +1617,26 @@ function quickShift(person, day = week * 7) {
       selected, {choices:[["","Choose a staff member"]],label:p=>pickerRoleLabel(p,day)},
     ) +
       dateField("Shift date", "quickDay", day) +
-      '<p class="sub">Choose a shift to add it to the working rota.</p><div class="quick-shifts" id="quickOptions"></div>' +
+      '<p class="sub">'+(kinds.some(id=>id!=="Custom" && id!=="Split") ? "Choose a shift to add it to the working rota." : "Choose a staff member, then open Other shift options to enter the times.")+'</p><div class="quick-shifts" id="quickOptions"></div>' +
       '<div id="error" class="err" role="alert"></div>',
     button("Book agency cover","quickAgency","people")+button("Other shift options", "quickDetails", "sliders"),
   );
   const candidate = (kind) => {
-    const [s, e, credit] = shiftTemplates(data, readDay("quickDay"))[kind];
+    const [s, e] = shiftTemplates(data, readDay("quickDay"))[kind];
+    const parts = kind === "Split" ? [[s,e],[960,1080]] : [[s,e]];
     return {
       id: null,
       rev: 0,
       person: $("#quickPerson").value,
       day: readDay("quickDay"),
-      kind,
-      parts: [[s, e]],
-      credit,
+      kind, parts, credit:shiftCredit(parts),
       status: "Confirmed",
       reason: "",
     };
   };
   function options() {
     $("#error").textContent = "";
-    $("#quickOptions").innerHTML = namedShiftKinds(data.ledger)
+    $("#quickOptions").innerHTML = kinds.filter(id=>id!=="Custom" && id!=="Split")
       .map((kind) => {
         const a = candidate(kind);
         let conflict = "", reviewRestriction = false,
@@ -1683,7 +1695,7 @@ function quickShift(person, day = week * 7) {
     if (b && !b.disabled) save(candidate(b.dataset.quick));
   };
   drawer.querySelector('[data-action="quickDetails"]').onclick = () => {
-    editor(candidate("Custom"));
+    editor(candidate(kinds.includes("Custom") ? "Custom" : kinds[0]));
   };
   options();
   if (!selected) $("#quickPerson").focus();
@@ -1693,15 +1705,11 @@ function quickShift(person, day = week * 7) {
       ?.focus({ preventScroll: true });
 }
 
-function newShift(person, day, patch = {}, candidates) {
-  const [s, e, c] = shiftTemplates(data,day ?? week*7).Early;
+function newShift(person, day, patch, candidates) {
   editor({
     id: null,
     person: person || activeStaff()[0]?.id,
     day: day ?? week * 7,
-    kind: "Early",
-    parts: [[s, e]],
-    credit: c,
     reason: "",
     status: "Confirmed",
     rev: 0,
@@ -2140,7 +2148,9 @@ document.addEventListener("click", async (ev) => {
       panel("Staffing gap",context,lockBanner(lock)+'<div class="cover-breakdown">'+countedCover(gap,coverage.details)+'</div>');
       return;
     }
-    const agencySeed={day:gap.day,role:gap.role ?? gap.roles[0],female:gap.check==="female",kind:gap.band==="Daily" ? "Custom" : gap.band,
+    const kinds=activeShiftKinds(data.ledger,gap.day);
+    const kind=[gap.band,"Custom",...kinds.filter(id=>id.startsWith("shift-")),...kinds].find(id=>kinds.includes(id));
+    const agencySeed={day:gap.day,role:gap.role ?? gap.roles[0],female:gap.check==="female",kind,
       parts:gap.band==="Daily" ? [[480,960]] : [[gap.start,gap.end%1440]]};
     const requested=agencyRequestsForGap(data,gap);
     if (requested.length && !b.dataset.staffonly) {
@@ -2155,19 +2165,21 @@ document.addEventListener("click", async (ev) => {
         esc(b.dataset.gap)+'" data-gapweek="'+coverage.week+'"'+(b.dataset.gapday!==undefined ? ' data-gapday="'+gap.day+'"' : '')+'>'+I("people")+'Choose staff cover instead</button></div>');
       return;
     }
+    if (!kind) return noShiftTypes();
+    if (kind==="Split") { quickShift(undefined,gap.day); return; }
     const offerAgency=()=>drawer.querySelector(".drawer-main").insertAdjacentHTML("afterbegin",
       command("Book agency cover","agencynew",JSON.stringify(agencySeed),"people"));
     if (gap.band==="Daily") {
       const counted=coverage.details.find(s=>s.band==="Daily" && s.day===gap.day && s.role===gap.role)?.counted ?? [];
       const candidates=activeStaff().filter(p=>p.eligible && !counted.includes(p.id) &&
         matchesStaffingGap(data,gap,p.id,roleOn(data,p,gap.day)));
-      if (candidates.length) newShift(candidates[0].id,gap.day,{kind:"Custom",parts:[[480,960]],credit:480},candidates);
+      if (candidates.length) newShift(candidates[0].id,gap.day,{kind,parts:[[480,960]],credit:480},candidates);
       else panel("Add shift",context,"<p>No additional eligible staff member has this role.</p>");
       offerAgency();
       return;
     }
     const parts = [[gap.start,gap.end % 1440]];
-    const patch = {kind:gap.band, parts, credit:shiftCredit(parts)};
+    const patch = {kind, parts, credit:shiftCredit(parts)};
     const training = floorTraining(data);
     const available = activeStaff().filter(p => {
       const role = roleOn(data,p,gap.day);
@@ -2529,18 +2541,27 @@ function retainDatedEdits(dateId, edits, render) {
 function manageShiftTypes() {
   const today = londonDay();
   const values = shiftTemplates(data,today);
-  const rows = shiftKinds(data.ledger,today).map(id => {
+  const rows = activeShiftKinds(data.ledger,today).map(id => {
     const [start,end] = values[id];
     const caption = id === "Split" ? "Two work intervals" : id === "Custom" ? "Individual shift times" :
       clock(start)+"–"+clock(end)+(end < start ? " · Next day" : "");
     const next = data.ledger.shiftNameChanges?.[id]?.find(c=>c.day>today);
     const upcoming = next ? "<small>From "+dateLabel(next.day)+" · "+esc(next.name)+"</small>" : "";
     return '<li><span class="shift-type-icon">'+I(styleOf(id)[1])+'</span><div><strong>'+esc(shiftLabel(id,today))+
-      '</strong><small>'+caption+'</small>'+upcoming+'</div><button class="btn" data-editshifttype="'+esc(id)+
-      '" aria-label="Rename '+esc(shiftLabel(id,today))+'">'+I("pencil")+'Rename</button></li>';
+      '</strong><small>'+caption+'</small>'+upcoming+'</div><div class="shift-type-actions"><button class="btn" data-editshifttype="'+esc(id)+
+      '" aria-label="Rename '+esc(shiftLabel(id,today))+'">'+I("pencil")+'Rename</button>'+
+      '<button class="iconbtn" data-deleteshifttype="'+esc(id)+'" aria-label="Delete '+esc(shiftLabel(id,today))+'" title="Delete shift type">'+
+      I("trash")+'</button></div></li>';
   }).join("");
-  panel("Shift types","Rota planning",'<ul class="shift-type-list">'+rows+'</ul>',
+  panel("Shift types","Rota planning",rows ? '<ul class="shift-type-list">'+rows+'</ul>' : '<p>No shift types available.</p>',
     button("Create shift type","newShiftType","plus","btn primary"));
+}
+function confirmShiftTypeDeletion(id) {
+  const name=shiftLabel(id,londonDay());
+  decisionForm("Delete "+esc(name)+"?", "Shift types",
+    "<p>This removes the type from new staff and agency bookings. Existing bookings, including future shifts, keep their names, hours and staffing cover.</p>"+
+    (shiftBands.includes(id) ? "<p>You can still manage this staffing target and its hours in Settings.</p>" : ""),
+    ()=>({type:"deleteShiftType",id}),decisionActions("Delete shift type","trash","btn danger"));
 }
 function shiftTypeForm(id) {
   const creating = id == null, today = londonDay();
@@ -2568,10 +2589,10 @@ function shiftTypeForm(id) {
 }
 function shiftSettings(day = week*7, edits = new Map()) {
   const values = shiftTemplates(data,day);
-  const kinds = namedShiftKinds(data.ledger);
+  const kinds = namedShiftKinds(data.ledger).filter(id=>shiftBands.includes(id) || !data.ledger.shiftTypes?.[id]?.archived);
   decisionForm("Shift settings", "Default shift times",
     dateField("Effective from","settingsDay",day) +
-    kinds.map((k,i) => '<fieldset><legend>'+esc(shiftLabel(k,day))+'</legend><div class="pair">' +
+    kinds.map((k,i) => '<fieldset><legend>'+esc(shiftLabel(k,day))+(data.ledger.shiftTypes?.[k]?.archived ? ' staffing window' : '')+'</legend><div class="pair">' +
       field("Start","setStart"+i,clock(values[k][0]),"time") +
       field("Finish","setEnd"+i,clock(values[k][1]),"time") + '</div></fieldset>').join("") +
     '<p class="sub">New shifts use these times from the selected date. Existing shifts keep their booked times.</p>',
@@ -3136,8 +3157,10 @@ document.addEventListener("click", async (ev) => {
     while ((locked=lockedPeriod(data.ledger,firstDestination*7))) {
       firstDestination=locked.weeks;
     }
+    const omitted=copySourceShifts(data,week).filter(s=>data.ledger.shiftTypes?.[s.kind]?.archived).length;
     decisionForm("Copy allocated shifts",weekTitle(),dateField("Destination week","copyTo",firstDestination*7)+
-      "<p>Copy the planned employee shifts. Book agency cover separately for the destination week. Leave, sickness and training are entered separately.</p>",
+      "<p>Copy the planned employee shifts. Book agency cover separately for the destination week. Leave, sickness and training are entered separately.</p>"+
+      (omitted ? "<p>"+countLabel(omitted,"shift uses","shifts use")+" a deleted type and will be skipped.</p>" : ""),
       ()=>({type:"copyWeek",week,to:weekOfDay(readDay("copyTo"))}), decisionActions("Copy week", "copy"));
     return;
   }
@@ -3439,8 +3462,8 @@ document.addEventListener("click", async (ev) => {
         toast("Staffing targets saved");
         return;
       }
-      if (input.type === "shiftType") {
-        closePanel(true); render(true); manageShiftTypes(); toast("Shift type saved"); return;
+      if (["shiftType","deleteShiftType"].includes(input.type)) {
+        closePanel(true); render(true); manageShiftTypes(); toast(input.type==="deleteShiftType" ? "Shift type deleted" : "Shift type saved"); return;
       }
       if (input.type === "role") {
         formChanged = false; render(true); manageRoles(); toast("Role saved"); return;
@@ -4013,7 +4036,7 @@ function agreementForm(id, key) {
       '</div><p class="sub" id="agreeScopeHelp"></p></div></fieldset>' +
       '<details class="agreement-section"' + (hasShiftRule ? ' open' : '') + '><summary>Shift types and times</summary>' +
       '<fieldset><legend>Agreed shift types</legend><div class="actions">' +
-      ticks("ak", shiftChoices(a?.from ?? week*7), a && !agreementAllowsAllKinds(a) ? a.kinds : kinds) +
+      ticks("ak", kinds.map(id=>[id,shiftLabel(id,a?.from ?? week*7)+(data.ledger.shiftTypes?.[id]?.archived ? " · Deleted" : "")]), a && !agreementAllowsAllKinds(a) ? a.kinds : kinds) +
       '</div></fieldset><div class="pair">' +
       field("Earliest start", "agreeStart", optTime("start"), "time") +
       field("Latest finish", "agreeEnd", optTime("end"), "time") +
@@ -4747,6 +4770,7 @@ document.addEventListener("click", (ev) => {
     agreements: () => agreementList(k.agreements),
     deleteagreement: () => confirmAgreementDeletion(k.deleteagreement),
     agreement: () => agreementForm(...k.agreement.split(",")),
+    deleteshifttype: () => confirmShiftTypeDeletion(k.deleteshifttype),
     editshifttype: () => shiftTypeForm(k.editshifttype),
     editrole: () => editRole(k.editrole),
     sickness: () => {
