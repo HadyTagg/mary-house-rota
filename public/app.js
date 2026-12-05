@@ -4576,10 +4576,13 @@ function leaveActions(entry) {
   }
   return entry.booking ? command("View booking","booking",entry.booking,"cal") : command("View recorded leave","recordedleave",entry.actual,"cal");
 }
+function leaveSymbol(category) {
+  const icon = {"Annual leave":"sun", "Compassionate leave":"heart", "Maternity leave":"sprout"}[category] ?? "cal";
+  return '<span class="leave-symbol leave-symbol-'+icon+'" aria-hidden="true">'+I(icon)+'</span>';
+}
 function leaveListItem(entry, personView=false) {
   const title = personView ? entry.category : entry.name;
-  const icon = entry.category==="Annual leave" ? "sun" : entry.category==="Maternity leave" ? "sprout" : "heart";
-  return '<article class="listitem leave-item" aria-label="'+esc(entry.name+" · "+entry.category)+'"><span class="leave-symbol">'+I(icon)+'</span><div class="leave-identity"><strong>'+esc(title)+
+  return '<article class="listitem leave-item" aria-label="'+esc(entry.name+" · "+entry.category)+'">'+leaveSymbol(entry.category)+'<div class="leave-identity"><strong>'+esc(title)+
     '</strong>'+(!personView ? '<span>'+esc(entry.category)+'</span>' : '')+'</div><div class="leave-when">'+
     leaveDates(entry,personView || leaveScope==="all")+
     (entry.actual ? '<small>'+(entry.shift ? "Recorded against shift" : "Recorded hours")+'</small>' : '')+
@@ -4617,7 +4620,7 @@ function leaveWindow() {
   return managementHeader("Leave","Book leave","teamLeave","leave",leaveScope,leaveStaff)+
     '<section class="leave-rollup" aria-label="Leave hours"><div class="leave-total"><span>Total leave</span><strong>'+hours(total)+
     ' h</strong><small>'+scopeTitle(leaveScope)+'</small></div><dl class="leave-breakdown">'+
-    [...totals].map(([category,minutes])=>'<div><dt>'+esc(category)+'</dt><dd>'+hours(minutes)+' h</dd></div>').join("")+
+    [...totals].map(([category,minutes])=>'<div><dt>'+leaveSymbol(category)+esc(category)+'</dt><dd>'+hours(minutes)+' h</dd></div>').join("")+
     '</dl></section>'+(locked ? lockBanner(locked) : '')+
     (entries.length ? '<div class="leave-list"><h3>Leave records <span>'+entries.length+'</span></h3>'+
       entries.map(e=>leaveListItem(e)).join("")+'</div>' :
