@@ -55,11 +55,10 @@ export function manageAgencyProfile(ledger,input) {
   ledger.agencyDirectory={...dir,[list]:old ? records.map(r=>r.id===old.id ? record : r) : [...records,record]};
 }
 
-// Stage changes until the booking passes its remaining checks, including double booking.
+// Resolve current selections against the directory and keep the original identity on historic bookings.
 export function resolveAgencyBooking(ledger,input,booking,old) {
   const dir=readAgencyDirectory(ledger);
-  const {agencies}=dir;
-  let workers=dir.workers;
+  const {agencies,workers}=dir;
   const sameAgency=old && agencyNameKey(old.agency)===agencyNameKey(booking.agency) &&
     (!input.agencyId || input.agencyId===bookingAgencyId(old));
   if (sameAgency) {
@@ -73,26 +72,20 @@ export function resolveAgencyBooking(ledger,input,booking,old) {
     booking.agencyId=agency.id;
     booking.agency=agency.name;
   }
-  if (booking.name) {
-    if (sameAgency && old.workerId && input.workerId===old.workerId && booking.name===old.name) {
-      booking.workerId=old.workerId;
-    } else {
-      const parent=agencies.find(a=>a.id===booking.agencyId);
-      if (!parent || parent.archived) throw Error("Choose an active agency to assign a different worker.");
-      let worker=input.workerId ? workers.find(w=>w.id===input.workerId) :
-        !input.newWorker && workers.find(w=>w.agencyId===parent.id && agencyNameKey(w.name)===agencyNameKey(booking.name) && !w.archived);
-      if (input.workerId && (!worker || worker.archived || !agencies.some(a=>a.id===worker.agencyId && !a.archived)))
-        throw Error("Choose an active returning worker.");
-      if (worker && agencyNameKey(worker.name)!==agencyNameKey(booking.name)) throw Error("Select the returning worker again.");
-      if (!worker) {
-        if (!input.newWorker && workers.some(w=>w.agencyId===parent.id && w.archived && agencyNameKey(w.name)===agencyNameKey(booking.name)))
-          throw Error("A worker with this name is archived. Restore their profile or add a separate worker in the agency directory.");
-        worker={id:"worker-"+crypto.randomUUID(),name:booking.name,agencyId:parent.id,archived:false};
-        workers=[...workers,worker];
-      }
-      booking.workerId=worker.id;
-      booking.name=worker.name;
-    }
+  if (input.newWorker) throw Error("Add agency workers in Staff → Agencies.");
+  if (!input.workerId && !booking.name) return dir;
+
+  // A correction can retain a worker who has since transferred, been renamed, or left.
+  if (sameAgency && old.name && input.workerId===old.workerId && booking.name===old.name) {
+    if (old.workerId) booking.workerId=old.workerId;
+    return dir;
   }
-  return {agencies,workers};
+  const worker=workers.find(w=>w.id===input.workerId && w.agencyId===booking.agencyId && !w.archived);
+  if (!worker || !agencies.some(a=>a.id===booking.agencyId && !a.archived))
+    throw Error("Select an active worker from this agency or leave the name pending.");
+  if (booking.name && agencyNameKey(worker.name)!==agencyNameKey(booking.name))
+    throw Error("The worker’s name has changed. Select the worker again.");
+  booking.workerId=worker.id;
+  booking.name=worker.name;
+  return dir;
 }

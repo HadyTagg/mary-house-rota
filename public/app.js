@@ -516,28 +516,6 @@ function agencyWorkerLabels(team) {
   }
   return new Map(team.map(w=>[w.id,counts.get(agencyNameKey(w.name))>1 ? w.name+" · "+w.id.slice(-6) : w.name]));
 }
-function agencyWorkerSelect(agencies, workers, booking) {
-  const groups = new Map(agencies.map(a=>[a.id,[]]));
-  for (const worker of workers) {
-    if (!worker.archived) groups.get(worker.agencyId)?.push(worker);
-  }
-  let found = false;
-  const options = agencies.map(agency=>{
-    const team=groups.get(agency.id).sort(comparePlannerStaff);
-    if (!team.length) return "";
-    const labels=agencyWorkerLabels(team);
-    return '<optgroup label="'+esc(agency.name)+'">'+team.map(worker=>{
-      const selected=booking.workerId===worker.id && bookingAgencyId(booking)===agency.id &&
-        booking.name===worker.name && booking.agency===agency.name;
-      if (selected) found=true;
-      return '<option value="'+esc(worker.id)+'"'+(selected ? " selected" : "")+'>'+esc(labels.get(worker.id))+'</option>';
-    }).join("")+'</optgroup>';
-  }).join("");
-  const booked=booking.workerId && !found ? '<option value="@booked" selected>'+esc(booking.name)+' · As booked</option>' : "";
-  if (!options && !booked) return "";
-  return '<label class="field"><span>Worker</span><select id="agencyReturning" data-staff-picker="agency" aria-haspopup="dialog">' +
-    '<option value="">Name pending</option><option value="new">Enter a new worker</option>'+booked+options+'</select></label>';
-}
 function agencyForm(seed={}) {
   const b=seed, existing=!!b.id;
   const day=b.day ?? week*7, kind=b.kind ?? "Early";
@@ -561,7 +539,6 @@ function agencyForm(seed={}) {
   const providerOptions=[["","Choose an agency"]];
   if (keepSnapshot) providerOptions.push(["@booked",b.agency+" · As booked"]);
   providerOptions.push(...agencies.map(a=>[a.id,a.name]));
-  const workerSelect=agencyWorkerSelect(agencies,directory.workers,b);
   const status=b.status ?? "Requested";
   const statusInfo={Requested:"Cover stays open until the agency confirms.",Confirmed:"Saving counts this worker towards cover for the booked hours.",
     Attended:"Record the hours worked for staffing cover and Agency hours.", "No-show":"A no-show contributes no cover or attended hours.",
@@ -569,10 +546,9 @@ function agencyForm(seed={}) {
   decisionForm(existing ? "Agency booking" : "Book agency cover",short(day),
     '<div class="agency-form"><section class="agency-section"><h3>'+I("people")+'Agency and worker</h3><div class="agency-team">'+
     select("Agency","agencyProvider",providerOptions,bookedValue)+
-    workerSelect+
-    '<div id="agencyWorkerField"'+(workerSelect ? ' class="agency-new-name" hidden' : '')+'>'+
-      field(workerSelect ? "New worker’s name" : "Worker name (if known)","agencyWorker","","text",'maxlength="100"')+'</div>'+
-    '</div></section><section class="agency-section"><h3>'+I("cal")+'Shift details</h3>'+
+    '<label class="field"><span>Worker</span><select id="agencyReturning" data-staff-picker="agency" aria-haspopup="dialog"></select></label></div>'+
+    '<p class="sub" id="agencyWorkerHint" hidden>No active workers for this agency. Leave the name pending or add a worker in Staff → Agencies.</p>'+
+    '</section><section class="agency-section"><h3>'+I("cal")+'Shift details</h3>'+
     select("Booked role","agencyRole",[["","Choose a role"],...rolesAvailable.map(r=>[r.id,r.name])],b.role || role)+
     '<div class="pair">'+dateField("Shift date","agencyDay",day)+select("Shift type","agencyKind",Object.keys(templates).map(k=>[k,k]),kind)+'</div>'+
     '<div id="agencyPlan"></div></section><div class="agency-status">'+
@@ -582,15 +558,13 @@ function agencyForm(seed={}) {
     (existing ? command("Delete booking","deleteagency",b.id,"trash") : ""),
     ()=>{
       const parts=readParts(), day=readDay("agencyDay"), status=$("#agencyStatus").value;
-      const choice=$("#agencyReturning")?.value;
+      const choice=$("#agencyReturning").value;
       const returning=choice==="@booked" ? {id:b.workerId,name:b.name} : directory.workers.find(w=>w.id===choice);
       const selection=$("#agencyProvider").value;
       const provider=selection==="@booked" ? {id:bookedId,name:b.agency} : agencies.find(a=>a.id===selection);
       if (!provider) throw Error("Choose an agency.");
-      const name=returning?.name ?? $("#agencyWorker").value.trim();
-      if (choice==="new" && !name) throw Error("Enter the new worker’s name or choose Name pending.");
       const input={type:"agencyBooking",id:b.id,day,parts,kind:$("#agencyKind").value,status,
-        workerId:returning?.id,newWorker:choice==="new",role:$("#agencyRole").value,agency:provider.name,agencyId:provider.id,name,female:$("#agencyFemale").checked};
+        workerId:returning?.id,name:returning?.name ?? "",role:$("#agencyRole").value,agency:provider.name,agencyId:provider.id,female:$("#agencyFemale").checked};
       if (status==="Attended") input.intervals=ranges({day,parts}).flatMap(([lo,hi],i)=>{
         const from=$("#agencyFrom"+i).value, to=$("#agencyTo"+i).value;
         if (!from && !to) return [];
@@ -629,17 +603,35 @@ function agencyForm(seed={}) {
     drawer.querySelector(".eyebrow").textContent=validDay(day) ? short(day) : "";
   });
   const resetEligibility=()=>{if ($("#agencyStatus").value!=="Requested") $("#agencyFemale").checked=false;};
-  $("#agencyProvider").onchange=resetEligibility;
-  $("#agencyWorker").oninput=resetEligibility;
-  $("#agencyRole").onchange=resetEligibility;
-  if ($("#agencyReturning")) $("#agencyReturning").onchange=event=>{
-    const option=event.target.selectedOptions[0], choice=option.value;
-    $("#agencyWorkerField").hidden=choice!=="new";
-    $("#agencyWorker").value="";
-    if (choice==="@booked") $("#agencyProvider").value=bookedValue;
-    else if (option.closest("optgroup")) $("#agencyProvider").value=directory.workers.find(w=>w.id===choice).agencyId;
-    resetEligibility();
+  const showWorkers=(initial=false)=>{
+    const selection=$("#agencyProvider").value;
+    const agency=agencies.find(a=>a.id===(selection==="@booked" ? bookedId : selection));
+    const team=agency ? directory.workers.filter(w=>w.agencyId===agency.id && !w.archived).sort(comparePlannerStaff) : [];
+    const labels=agencyWorkerLabels(team);
+    const picker=$("#agencyReturning");
+    picker.replaceChildren(new Option("Name pending",""));
+    let savedWorker="";
+    if (existing && b.name && selection===bookedValue) {
+      savedWorker=b.workerId;
+      if (!team.some(w=>w.id===b.workerId && w.name===b.name)) {
+        savedWorker="@booked";
+        picker.add(new Option(b.name+" · As booked",savedWorker));
+      }
+    }
+    if (team.length) {
+      const group=document.createElement("optgroup");
+      group.label=agency.name;
+      for (const w of team) group.append(new Option(labels.get(w.id),w.id));
+      picker.append(group);
+    }
+    picker.value=initial ? savedWorker : "";
+    picker.disabled=picker.options.length===1;
+    $("#agencyWorkerHint").hidden=!agency || !!team.length || !!savedWorker;
   };
+  showWorkers(true);
+  $("#agencyProvider").onchange=()=>{showWorkers();resetEligibility();};
+  $("#agencyReturning").onchange=resetEligibility;
+  $("#agencyRole").onchange=resetEligibility;
   $("#agencyKind").onchange=()=>{showPlan();showActual();};
   let previousStatus=status;
   $("#agencyStatus").onchange=()=>{

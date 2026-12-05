@@ -12,10 +12,14 @@ function fixture({withAgency=true}={}) {
     decide("agencyBooking",{agency:"Trial agency",role,day:7,kind:"Late",parts:[[840,1260]],status:"Requested",...fields});
     return data.ledger.agencyBookings.find(b=>b.id===fields.id) ?? data.ledger.agencyBookings.at(-1);
   };
-  return {data,role,decide,book};
+  const addWorker=(name,agencyId=data.ledger.agencyDirectory.agencies[0].id)=>{
+    decide("agencyWorkerProfile",{action:"save",name,agencyId});
+    return data.ledger.agencyDirectory.workers.at(-1).id;
+  };
+  return {data,role,decide,book,addWorker};
 }
 test("An agency request, partial confirmation and actual attendance update the same gap, publication and payroll",()=>{
-  const {data,role,decide,book}=fixture();
+  const {data,role,decide,book,addWorker}=fixture();
   const original=payReport(data,4);
   decide("target",{day:7,band:"Late",counts:{[role]:1},female:{minimum:1,roles:[role]}});
   const gaps=()=>staffing(data,1).filter(g=>g.day===7 && g.band==="Late");
@@ -30,7 +34,7 @@ test("An agency request, partial confirmation and actual attendance update the s
   const snapshot=publishedWeek(data,1);
   assert.match(JSON.stringify(snapshot),/Agency · Name pending/);
   assert.doesNotMatch(JSON.stringify(snapshot),/Trial agency/);
-  const named=book({...confirmed,name:"Casey Field",female:true});
+  const named=book({...confirmed,workerId:addWorker("Casey Field"),female:true});
   assert.equal(data.ledger.agencyBookings.length,1);
   assert.deepEqual(publishedWeek(data,1),snapshot);
   assert.equal(hasUnpublishedChanges(data,1),true);
@@ -43,14 +47,18 @@ test("An agency request, partial confirmation and actual attendance update the s
   assert.throws(()=>book({...attended,status:"No-show"}),/locked/);
 });
 test("Returning workers count once on Daily cover and cannot be double booked across roles or providers",()=>{
-  const {data,role,decide,book}=fixture();
+  const {data,role,decide,book,addWorker}=fixture();
   decide("target",{day:7,band:"Daily",counts:{[role]:2}});
-  const early=book({kind:"Early",parts:[[450,720]],status:"Confirmed",name:"Casey Field"});
-  const later=book({kind:"Split",parts:[[750,780],[840,960]],status:"Confirmed",name:"casey field"});
+  const workerId=addWorker("Casey Field");
+  const early=book({workerId,kind:"Early",parts:[[450,720]],status:"Confirmed",name:"Casey Field"});
+  const later=book({workerId,kind:"Split",parts:[[750,780],[840,960]],status:"Confirmed",name:"casey field"});
   assert.equal(later.workerId,early.workerId);
   assert.equal(staffing(data,1).find(g=>g.day===7 && g.band==="Daily").have,1);
   decide("agencyProfile",{action:"save",name:"Another agency"});
-  assert.throws(()=>book({name:early.name,workerId:early.workerId,agency:"Another agency",role:"Chef",status:"Confirmed"}),/already covering/);
+  const throughOtherAgency={workerId,agency:"Another agency",role:"Chef",status:"Confirmed"};
+  assert.throws(()=>book(throughOtherAgency),/from this agency/);
+  decide("agencyWorkerProfile",{action:"save",id:workerId,name:early.name,agencyId:data.ledger.agencyDirectory.agencies[1].id});
+  assert.throws(()=>book(throughOtherAgency),/already covering/);
   assert.throws(()=>book({...later,parts:[[800,900],[850,960]]}),/second interval/);
   book({...early,status:"Cancelled"});
   book({...later,status:"No-show"});
@@ -84,11 +92,12 @@ test("Every shift type can fill a configured role, including a role with no perm
 });
 
 test("Deleting an agency booking removes only that booking and its cover, keeping the issued week until republication",()=>{
-  const {data,role,decide,book}=fixture();
+  const {data,role,decide,book,addWorker}=fixture();
   decide("target",{day:7,band:"Late",counts:{[role]:1}});
-  const keep=book({day:8,status:"Confirmed",name:"Casey Field"});
+  const workerId=addWorker("Casey Field");
+  const keep=book({day:8,status:"Confirmed",workerId});
   for (const status of ["Requested","Confirmed","Attended","No-show","Cancelled"]) {
-    const booking=book({name:"Casey Field",status,intervals:[[7*1440+900,7*1440+1170]]});
+    const booking=book({workerId,status,intervals:[[7*1440+900,7*1440+1170]]});
     const fields={id:booking.id};
     decide("publish",{week:1,reason:"Review cover"});
     const issued=publishedWeek(data,1);
@@ -133,8 +142,8 @@ test("Managed workers transfer without changing bookings, issued rotas, or signe
   const next=book({agencyId:b.id,agency:b.name,workerId:worker.id,name:"Alex Reed",day:35,status:"Confirmed"});
   assert.equal(next.workerId,first.workerId);
   decide("agencyWorkerProfile",{id:worker.id,action:"archive"});
-  assert.throws(()=>book({agencyId:b.id,agency:b.name,workerId:worker.id,name:"Alex Reed",day:36}),/active returning/);
-  assert.throws(()=>book({agencyId:b.id,agency:b.name,name:"Alex Reed",day:36}),/archived/);
+  assert.throws(()=>book({agencyId:b.id,agency:b.name,workerId:worker.id,name:"Alex Reed",day:36}),/active worker/);
+  assert.throws(()=>book({agencyId:b.id,agency:b.name,name:"Alex Reed",day:36}),/active worker/);
   decide("agencyWorkerProfile",{id:worker.id,action:"restore"});
   decide("agencyProfile",{id:b.id,action:"archive"});
   assert.throws(()=>book({agencyId:b.id,agency:b.name,day:36}),/archived/);
@@ -149,8 +158,8 @@ test("Managed workers transfer without changing bookings, issued rotas, or signe
 });
 
 test("Legacy directory survives booking deletion and does not recreate deleted profiles",()=>{
-  const {data,book,decide}=fixture();
-  const saved=book({name:"Taylor Dunn"});
+  const {data,book,decide,addWorker}=fixture();
+  const saved=book({workerId:addWorker("Taylor Dunn")});
   delete saved.agencyId;
   delete data.ledger.agencyDirectory;
   decide("deleteAgencyBooking",{id:saved.id});
@@ -162,7 +171,7 @@ test("Legacy directory survives booking deletion and does not recreate deleted p
   assert.equal(dir().workers.length,0);
   book({...restored,status:"Confirmed"});
   assert.equal(dir().workers.length,0);
-  assert.throws(()=>book({name:saved.name,workerId:saved.workerId,day:8}),/active returning/);
+  assert.throws(()=>book({name:saved.name,workerId:saved.workerId,day:8}),/active worker/);
   assert.throws(()=>decide("agencyProfile",{action:"save",name:" trial AGENCY "}),/already exists/);
   assert.throws(()=>decide("agencyProfile",{action:"save",name:"New agency",email:"wrong"}),/email/);
 });
@@ -188,4 +197,37 @@ test("Only directory agencies can be booked, and old bookings retain the agency 
   assert.equal(book({...booking,status:"No-show"}).agencyId,provider.id);
   assert.notEqual(book({agency:"Meadow"}).agencyId,provider.id);
   assert.equal(data.ledger.agencyDirectory.agencies.length,1);
+});
+
+test("Worker selection is scoped to the agency, supports namesakes, and never creates directory entries",()=>{
+  const {data,book,decide,addWorker}=fixture();
+  const first=addWorker("Alex Morgan"), second=addWorker("Alex Morgan");
+  decide("agencyProfile",{action:"save",name:"Other agency"});
+  const other=addWorker("Alex Morgan",data.ledger.agencyDirectory.agencies[1].id);
+  const before=structuredClone(data.ledger);
+  for (const fields of [{name:"New name"},{name:"Alex Morgan"},{workerId:other},{workerId:"missing"},
+    {name:"Alex Morgan",newWorker:true},{workerId:first,name:"Someone else"}])
+    assert.throws(()=>book(fields),/worker/i);
+  assert.deepEqual(data.ledger,before);
+  const original=book({workerId:second});
+  assert.equal(original.workerId,second);
+  assert.equal(original.name,"Alex Morgan");
+  const pending=book({id:original.id,agency:"Other agency"});
+  assert.equal(pending.name,"");
+  assert.equal(pending.workerId,undefined);
+  assert.equal(data.ledger.agencyBookings.length,1);
+  const named=book({...pending,workerId:other});
+  assert.equal(named.name,"Alex Morgan");
+  assert.equal(named.workerId,other);
+  assert.deepEqual(data.ledger.agencyDirectory,before.agencyDirectory);
+});
+
+test("A historical worker recorded by name alone can be retained or cleared on their booking",()=>{
+  const {data,book}=fixture();
+  const original=book({});
+  original.name="Historic worker";
+  assert.equal(book({...original,status:"Confirmed"}).name,original.name);
+  assert.throws(()=>book({name:original.name}),/from this agency/);
+  assert.equal(book({id:original.id}).name,"");
+  assert.deepEqual(data.ledger.agencyDirectory.workers,[]);
 });

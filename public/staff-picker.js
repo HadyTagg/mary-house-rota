@@ -37,7 +37,7 @@ export function installStaffPickers() {
     const multiple = select.multiple;
     const chosen = new Set(Array.from(select.selectedOptions, option=>option.value));
     const title = multiple ? "Choose attendees" : agency ? "Choose an agency worker" : "Choose a staff member";
-    const searchLabel = agency ? "Search by worker or agency" : "Find staff by name or ID";
+    const searchLabel = agency ? "Find a worker by name" : "Find staff by name or ID";
     const dialog = document.createElement("dialog");
     dialog.className = "staff-picker";
     dialog.setAttribute("aria-labelledby", "staffPickerTitle");
