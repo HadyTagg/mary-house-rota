@@ -3328,11 +3328,9 @@ summary.summary-head:focus-visible { outline: 3px solid var(--brand-sky); outlin
   .training-session > .btn { justify-self: start; }
 }
 
-#attendanceFilterHint { grid-column: 1/-1; margin: 0; color: var(--muted); }
 @media screen and (min-width: 761px) {
   .booking-filters:has(#trainingStatus) { display: grid; grid-template-columns: repeat(3,auto); row-gap: 4px; }
   .booking-filters .field:has(#trainingStatus) { width: max(12rem,15vw); max-width: 14rem; }
-  #attendanceFilterHint { text-align: end; }
 }
 @media screen and (max-width: 760px) {
   .booking-filters .field:has(#trainingStatus) { grid-column: 1/-1; }
