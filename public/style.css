@@ -2300,7 +2300,10 @@ button.metric-alert:hover { border-color: #bb935d; background: #fbefd9; }
 .cover-status.short { background: #ffebdf; color: #833c15; border-color: #e8bf9f; }
 .cover-status:hover { border-color: currentColor; }
 .cover-short { color: #833c15; background: #fff6ef; }
+.cover-met { color: #27572d; background: #f0f7ee; }
+.cover-met svg { width: 1em; height: 1em; margin-right: 0.2em; vertical-align: -0.15em; }
 .cover-target { color: var(--muted); }
+.drawer-main .target-next { margin: -4px 0 12px; }
 .cover-detail + .cover-detail { margin-top: 18px; }
 .cover-detail h3 { margin: 0; }
 .cover-detail p { display: flex; justify-content: space-between; gap: 8px; margin: 0; padding: 5px 0; border-bottom: 1px solid var(--line); }

@@ -44,7 +44,7 @@ import {
   dateLabel,
   hours,
   overviewBands, shiftStaffingOverview, activeStaffing, londonDay, quarter, fridayLongMinutes, gapOnDay, femaleTargetFor, matchesStaffingGap,
-  targetFor,
+  targetFor, nextStaffingTargetDay, limitingCoverInterval,
   affected,
   validate,
 } from "./core.js";
@@ -103,13 +103,38 @@ function toast(s) {
 }
 const api = window.MaryAccess.call;
 async function reload() {
-  data = await api("rota");
+  useLoadedRota(await api("rota"));
+}
+function useLoadedRota(rota) {
+  data = rota;
   publicationStatusByWeek.clear();
   if (data.ledger.payrollWindow) {
     payStart = data.ledger.payrollWindow.start;
     periodWeeks = data.ledger.payrollWindow.length;
   }
   weekMemo = null;
+}
+async function renderNavigatedWeek() {
+  render();
+  if (tab !== "overview" && tab !== "checks") return;
+  const box = $("#content");
+  box.inert = true;
+  box.setAttribute("aria-busy", "true");
+  try {
+    const latest = await api("rota");
+    // A later navigation or save can replace this view before the read returns.
+    if (box.isConnected && latest.ledger.rev > data.ledger.rev) {
+      const weekControl = document.activeElement.closest("#prev,#next,#jumpWeek")?.id;
+      useLoadedRota(latest);
+      render(true);
+      if (weekControl) $("#"+weekControl)?.focus({preventScroll:true});
+    }
+  } catch {
+    if (box.isConnected) box.insertAdjacentHTML("afterbegin", '<p class="impact warn" role="status">Showing the last loaded staffing figures. Select this tab again to retry the connection.</p>');
+  } finally {
+    box.inert = false;
+    box.removeAttribute("aria-busy");
+  }
 }
 installRoleReordering(main, async (role, target, position) => {
   if (!collapsed.has(role) || !closePanel()) return;
@@ -707,8 +732,8 @@ function sortedOverviewRoles(ids) {
     .sort((a, b) => Number(a.id === null) - Number(b.id === null) ||
       a.name.localeCompare(b.name, "en-GB", {sensitivity:"base"}));
 }
-function coverRange(intervals, key) {
-  const values = intervals.map(interval => interval[key]);
+function availableRange(intervals) {
+  const values = intervals.map(interval => interval.have);
   const low = Math.min(...values), high = Math.max(...values);
   return low === high ? String(low) : low + "–" + high;
 }
@@ -768,25 +793,25 @@ function overviewView() {
     const visible = new Set(overviewRolesFor(band, shifts));
     if (shifts.some(shift => shift.get(null)?.some(s => s.need))) visible.add(null);
     const status = shifts.map((shift, i) => {
-      const spans = [...shift.values()].flat();
-      const shortfall = spans.some(s => s.have < s.need);
-      const checked = spans.some(s => s.need > 0);
-      if (daily && !checked) return '<td>No target</td>';
-      const label = shortfall ? "Short" : checked ? "Met" : "No target";
+      const limit = limitingCoverInterval([...shift.values()].flat());
+      const label = !limit ? "No target" : limit.have < limit.need ? "Short" : "Met";
       return coverStatusCell(band, i, label);
     }).join("");
     const rows = sortedOverviewRoles(visible).map(({id:role, name}) => '<tr><th scope="row">'+esc(name)+'</th>'+
       shifts.map(shift => {
         const spans = shift.get(role);
         if (!spans?.length || (role === null && !spans.some(s => s.need))) return '<td>—</td>';
-        const shortage = spans.some(s => s.have < s.need);
-        return '<td class="'+(shortage ? 'cover-short' : '')+'">'+(shortage ? '<span aria-label="Below target">↓ </span>' : '')+
-          '<strong>'+coverRange(spans, "have")+'</strong>'+
-          (spans.some(s => s.need) ? ' <span class="cover-target">/ '+coverRange(spans, "need")+'</span>' : '')+'</td>';
+        const limit = limitingCoverInterval(spans);
+        if (!limit) return '<td title="Available staff · No target"><strong>'+availableRange(spans)+'</strong></td>';
+        const shortfall = limit.have < limit.need;
+        const status = shortfall ? "Below target" : "Target met";
+        return '<td class="'+(shortfall ? 'cover-short' : 'cover-met')+'" title="'+status+'" aria-label="'+status+', '+limit.have+' available, '+limit.need+' required">'+
+          (shortfall ? '<span aria-hidden="true">↓ </span>' : I("check"))+
+          '<strong>'+limit.have+'</strong> <span class="cover-target">/ '+limit.need+'</span></td>';
       }).join("")+'</tr>').join("");
     return '<tbody><tr class="cover-band"><th scope="rowgroup">'+(daily ? "Daily cover" : band)+'</th>'+status+'</tr>'+rows+'</tbody>';
   }).join("");
-  return '<section class="shift-overview"><h2>Shift overview</h2><p>Available staff / target. Ranges show changes during a shift. Select a status to see the breakdown by role.</p>'+
+  return '<section class="shift-overview"><h2>Shift overview</h2><p>Available staff / target at the point where cover is tightest. Select a status for times and all staffing targets.</p>'+
     '<div class="cover-scroll" role="region" aria-label="Weekly staffing by shift" tabindex="0"><table aria-label="Shift staffing overview">'+
     '<thead><tr><th scope="col">Shift and role</th>'+days.map(d=>'<th scope="col">'+short(d)+'</th>').join("")+
     '</tr></thead>'+sections+'</table></div></section>';
@@ -797,18 +822,20 @@ function showCoverBreakdown(band, index) {
   const sections = [];
   for (const {id:role, name} of sortedOverviewRoles(shift.keys())) {
     const spans = shift.get(role);
-    if (!spans.some(s => s.need || (role !== null && s.have))) continue;
     const hidden = role !== null && !visible.has(role);
-    if (hidden && !spans.some(s => s.have < s.need)) continue;
+    const limit = limitingCoverInterval(spans);
+    if (!limit && (hidden || role === null)) continue;
     sections.push('<section class="cover-detail"><h3>'+esc(name)+'</h3>'+
-      (hidden ? '<p class="sub">Shortfall in a role outside your selection</p>' : '')+
+      (hidden ? '<p class="sub">'+(limit.have < limit.need ? 'Shortfall in a role outside your selection' : 'Target met in a role outside your selection')+'</p>' : '')+
       spans.map(s => '<p><span>'+(band === "Daily" ? "Available / daily target" : short(dayOfMinute(s.start))+' · '+clock(s.start)+'–'+
         (dayOfMinute(s.end) !== dayOfMinute(s.start) ? short(dayOfMinute(s.end))+' ' : '')+clock(s.end))+
         (s.need && s.roles?.length ? '<br><small>Counting roles: '+sortedOverviewRoles(s.roles).map(r=>esc(r.name)).join(", ")+'</small>' : "")+'</span>'+
         '<strong class="'+(s.have < s.need ? 'cover-short' : '')+'">'+s.have+
         (s.need ? ' / '+s.need+(s.have < s.need ? ' ↓' : ' ✓') : ' · No target')+'</strong></p>').join("")+'</section>');
   }
-  panel(band === "Daily" ? "Daily cover" : band+" shift", long(week*7+index), sections.join("") || '<p>No cover or targets to show for the selected roles.</p>');
+  const day = week*7+index;
+  panel(band === "Daily" ? "Daily cover" : band+" shift", long(day), sections.join("") || '<p>No staffing targets apply and no roles are selected for this section.</p>',
+    '<button class="btn" data-action="rules" data-target-band="'+band+'" data-target-day="'+day+'">'+I("shield")+'Edit staffing targets</button>');
 }
 function checks() {
   return (
@@ -985,12 +1012,12 @@ function closePanel(force = false) {
 let formChanged = false;
 const dirty = () =>
   formChanged || $("#overrideFirm")?.checked || (draft && JSON.stringify(draft) !== savedDraft);
-drawer.addEventListener("input", () => {
+function markEditedForm(e) {
+  if (e.target.matches("#targetDay,#targetBand")) return;
   if (drawer.querySelector("#decisionError")) formChanged = true;
-});
-drawer.addEventListener("change", (e) => {
-  if (e.isTrusted && drawer.querySelector("#decisionError")) formChanged = true;
-});
+}
+drawer.addEventListener("input", markEditedForm);
+drawer.addEventListener("change", e => { if (e.isTrusted) markEditedForm(e); });
 window.addEventListener("beforeunload", (e) => {
   if (dirty() && !window.MaryAccess.ending) {
     e.preventDefault();
@@ -1675,11 +1702,11 @@ function dayPanel(d) {
   );
   recordRead("day",null,d,d);
 }
-function rulePanel() {
+function rulePanel(day, band) {
   if (!closePanel()) return;
   active = "rules";
   targetDrafts = new Map();
-  targetForm();
+  targetForm(day, band);
 }
 async function reloadSavedShift(shift) {
   try {
@@ -1885,7 +1912,7 @@ document.addEventListener("click", async (ev) => {
   if (cmd === "shiftSettings") { if (closePanel()) shiftSettings(); return; }
   if (cmd === "overviewRoles" && closePanel()) { overviewRoleSettings(); return; }
   if (cmd === "rules") {
-    rulePanel();
+    rulePanel(b.dataset.targetDay === undefined ? undefined : Number(b.dataset.targetDay), b.dataset.targetBand);
     return;
   }
   if (
@@ -1916,7 +1943,7 @@ document.addEventListener("click", async (ev) => {
       }
     }
     gridScroll = [0, 0];
-    render();
+    renderNavigatedWeek();
     if (cmd === "next" || cmd === "prev") $("#" + cmd).focus({preventScroll:true});
     return;
   }
@@ -1970,7 +1997,7 @@ document.addEventListener("change", (ev) => {
     week = chosen;
     weekMemo = null;
     gridScroll = [0, 0];
-    render();
+    renderNavigatedWeek();
     $("#jumpWeek").focus({preventScroll:true});
     return;
   }
@@ -2224,6 +2251,16 @@ function targetForm(day = week * 7, band = "Early") {
     (r) => !r.archived || female.roles.includes(r.id) || targetFor(data, day, band, r.id) > 0 ||
       edits.has("need:"+r.id) || edits.has("femaleRoles:"+r.id),
   );
+  function targetField(label, id, role, value, attr="") {
+    const next = nextStaffingTargetDay(data,day,band,role);
+    const attrs = 'min="0" max="100" step="1" '+attr;
+    if (next === undefined) return field(label,id,value,"number",attrs);
+    const nextRule = role === null ? femaleTargetFor(data,next,band) : null;
+    const need = nextRule ? nextRule.minimum : targetFor(data,next,band,role);
+    const then = need ? need+(nextRule ? ' · '+nextRule.roles.map(id=>esc(roleText(id))).join(", ") : '') : 'Off (0)';
+    return field(label,id,value,"number",attrs+' aria-describedby="'+id+'Next"')+
+      '<p class="sub target-next" id="'+id+'Next">From '+dateLabel(next,{weekday:"short",day:"numeric",month:"short",year:"numeric"})+' · '+then+'</p>';
+  }
   decisionForm(
     "Staffing targets",
     "Effective date",
@@ -2237,24 +2274,24 @@ function targetForm(day = week * 7, band = "Early") {
         ]),
         band,
       ) +
+      '<p class="sub">Targets apply every day from this date until the next saved setting for that target. Zero switches a target off.</p>'+
       (band === "Daily" ? "" : '<fieldset><legend>Female staffing</legend>' +
-        field("Minimum female staff","femaleMinimum",female.minimum,"number",'min="0" max="100" step="1"') +
-        '<p class="sub">A target of zero switches off this check. Each available person whose profile records Female counts once.</p>' +
+        targetField("Minimum female staff","femaleMinimum",null,female.minimum) +
+        '<p class="sub">Each available person whose profile records Female counts once across the selected roles.</p>' +
         '<fieldset><legend>Roles that count</legend>' +
         ticks("femaleRoles",list.map(r => [r.id,r.name + (r.archived ? " · Archived" : "")]),female.roles) + '</fieldset></fieldset>') +
       '<fieldset><legend>Role targets</legend>' +
       list
         .map((r, i) =>
-          field(
-            r.name + (r.archived ? " · Archived" : ""),
-            "need" + i,
+          targetField(
+            esc(r.name) + (r.archived ? " · Archived" : ""),
+            "need" + i, r.id,
             targetFor(data, day, band, r.id),
-            "number",
-            'min="0" max="100" step="1" data-setting="need:'+esc(r.id)+'"',
+            'data-setting="need:'+esc(r.id)+'"',
           ),
         )
         .join("") +
-      '</fieldset><p class="sub">Targets apply from the selected date. Daily cover counts distinct people with confirmed working time.</p>',
+      '</fieldset>'+(band === "Daily" ? '<p class="sub">Daily cover counts distinct people with confirmed working time.</p>' : ''),
     () => {
       if (!edits.size) throw Error("Change a staffing target before saving.");
       return {
@@ -2267,7 +2304,7 @@ function targetForm(day = week * 7, band = "Early") {
           list.flatMap((r,i)=>edits.has("need:"+r.id) ? [[r.id,$("#need"+i).valueAsNumber]] : []),
         ),
       };
-    },
+    }, decisionActions("Save "+(band === "Daily" ? "daily cover" : band)+" targets","check"),
   );
   retainDatedEdits("targetDay",edits,next=>targetForm(next,band));
 }

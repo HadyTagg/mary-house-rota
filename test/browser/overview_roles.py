@@ -1,4 +1,5 @@
 """Per-section role selections, daily counts and hidden shortages across managers."""
+import re
 from playwright.sync_api import expect, sync_playwright
 from findings import act, commit, disposable_server, launch_browser
 from review13 import with_accounts
@@ -24,7 +25,8 @@ def run(page, manager, second, other, reader, staff, navigate, request, decision
     for band in ["Early","Late","Night","Daily cover"]:
         expect(section(other,band).locator('th[scope="row"]')).to_have_text(["Chef","Registered Nurse","Support Worker"])
     section(other,"Daily cover").locator('[data-cover-index="2"]').click()
-    expect(other.locator("#drawer .cover-detail h3")).to_have_text(["Chef","Registered Nurse"])
+    expect(other.locator("#drawer .cover-detail h3")).to_have_text(["Chef","Registered Nurse","Support Worker"])
+    expect(other.locator(".cover-detail").filter(has_text="Support Worker")).to_contain_text("0 · No target")
     act(other,"close")
     navigate(page, "/settings?week=1")
     act(manager, "overviewRoles")
@@ -55,6 +57,12 @@ def run(page, manager, second, other, reader, staff, navigate, request, decision
     expect(chef.locator("td").nth(2)).to_have_text("1 / 1")
     expect(chef.locator("td").nth(3)).to_have_text("↓ 0 / 1")
     expect(chef.locator("td").nth(5)).to_have_text("1")
+    daily.locator('[data-cover-index="2"]').click()
+    expect(other.locator(".cover-detail").filter(has_text="Registered Nurse")).to_contain_text("Target met in a role outside your selection")
+    act(other,"close")
+    daily.locator('[data-cover-index="5"]').click()
+    expect(other.locator(".cover-detail").filter(has_text="Chef")).to_contain_text("1 · No target")
+    act(other,"close")
     daily.locator('[data-cover-index="4"]').click()
     for role in ["Chef","Registered Nurse"]:
         expect(other.locator("#drawer section").filter(has=other.get_by_role("heading",name=role))).to_contain_text("0 / 1")
@@ -103,6 +111,58 @@ def run(page, manager, second, other, reader, staff, navigate, request, decision
     expect(other.locator(".cover-detail").filter(has=other.get_by_role("heading",name="Registered Nurse"))).to_contain_text("0 / 2")
     print("PASS Night overview reflects the saved targets on each side of midnight",flush=True)
     print("PASS independent role selections, daily rows and targets, hidden shortages, shared settings and empty selections",flush=True)
+
+    # Reproduce the previous downloadable fixture: a saved zero the day after a one-nurse target.
+    role = "Registered nurse"
+    decision("overviewRoles",rolesByBand={"Early":[role]})
+    decision("target",day=28,band="Early",counts={role:1})
+    decision("target",day=29,band="Early",counts={role:0})
+    navigate(page,"/overview?week=4")
+    early = section(manager,"Early")
+    statuses = early.locator(".cover-band td button")
+    expect(statuses).to_have_text(["Short"]+["No target"]*6)
+    statuses.nth(0).click()
+    manager.locator("#drawer").get_by_role("button",name="Edit staffing targets").click()
+    expect(manager.get_by_role("spinbutton",name="Registered Nurse",exact=True)).to_have_accessible_description(re.compile(r"From Tue,? 29 Dec 2026 · Off \(0\)"))
+    act(manager,"close")
+    statuses.nth(1).click()
+    manager.locator("#drawer").get_by_role("button",name="Edit staffing targets").click()
+    expect(manager.locator("#targetDay")).to_have_value("2026-12-29")
+    expect(manager.locator("#targetBand")).to_have_value("Early")
+    manager.get_by_role("spinbutton",name="Registered Nurse",exact=True).fill("1")
+    act(manager,"commitDecision")
+    expect(manager.locator("#toast")).to_have_text("Staffing targets saved")
+    act(manager,"close")
+    expect(statuses).to_have_text(["Short"]*7)
+    manager.locator('.tab[data-action="rota"]').click()
+    for day in [30,32]:
+        manager.locator(f'[data-new="MH001,{day}"]').click()
+        manager.locator('[data-quick="Early"]').click()
+        expect(manager.locator("#drawer")).to_be_hidden()
+    manager.locator('.tab[data-action="overview"]').click()
+    expect(statuses).to_have_text(["Short","Short","Met","Short","Met","Short","Short"])
+    expect(early.locator("td.cover-met")).to_have_count(2)
+    expect(early.locator("td.cover-short")).to_have_count(5)
+    manager.locator('.tab[data-action="checks"]').click()
+    gaps = manager.locator(".issue-card").filter(has_text="Registered Nurse needed").filter(has_text="Early")
+    expect(gaps).to_have_count(5)
+    for date in ["Mon 28 Dec","Tue 29 Dec","Thu 31 Dec","Sat 2 Jan","Sun 3 Jan"]:
+        expect(gaps.filter(has_text=date)).to_contain_text("0 of 1")
+    print("PASS all seven weekday statuses, dated zero correction, planner allocations and matching staffing gaps",flush=True)
+    request(second,"shift",dict(person="MH002",day=34,kind="Early",parts=[[450,870]]))
+    manager.locator('.tab[data-action="overview"]').click()
+    expect(statuses).to_have_text(["Short","Short","Met","Short","Met","Short","Met"])
+    manager.locator('.tab[data-action="checks"]').click()
+    expect(gaps).to_have_count(4)
+    print("PASS another manager's Sunday allocation appears on tab entry without a page reload",flush=True)
+    page.route("**/api/rota",lambda route: route.abort())
+    manager.locator('.tab[data-action="overview"]').click()
+    expect(manager.get_by_role("status").filter(has_text="last loaded staffing figures")).to_be_visible()
+    expect(statuses.last).to_be_enabled()
+    page.unroute("**/api/rota")
+    manager.locator('.tab[data-action="overview"]').click()
+    expect(manager.get_by_text("Showing the last loaded staffing figures.",exact=False)).to_have_count(0)
+    expect(statuses.last).to_have_text("Met")
 
 
 if __name__ == "__main__":

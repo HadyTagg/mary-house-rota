@@ -453,15 +453,22 @@ const targetKeys = {
   "Support worker": "support",
   Chef: "chef",
 };
+function recordedRoleTarget(entry, role) {
+  return entry.counts?.[role] ?? entry[targetKeys[role]];
+}
 export function targetFor(data, day, band, role) {
-  const key = targetKeys[role];
   const latest = latestEffective(data.ledger?.targets, day, "day", entry =>
-    entry.band === band && Number.isInteger(entry.counts?.[role] ?? entry[key]));
-  return (
-    latest?.counts?.[role] ?? latest?.[key] ??
-    data.minima.find((b) => b.name === band && b.role === role)?.need ??
-    0
-  );
+    entry.band === band && Number.isInteger(recordedRoleTarget(entry,role)));
+  return latest ? recordedRoleTarget(latest,role) :
+    data.minima.find(b => b.name === band && b.role === role)?.need ?? 0;
+}
+export function nextStaffingTargetDay(data, day, band, role) {
+  let next;
+  for (const entry of data.ledger.targets ?? []) {
+    if (entry.band !== band || entry.day <= day || (next !== undefined && next <= entry.day)) continue;
+    if (role === null ? entry.female : Number.isInteger(recordedRoleTarget(entry,role))) next = entry.day;
+  }
+  return next;
 }
 export function femaleTargetFor(data, day, band) {
   const latest = latestEffective(data.ledger.targets, day, "day", entry => entry.female && entry.band === band);
@@ -847,6 +854,16 @@ export function shiftStaffingOverview(data, week) {
     else intervals.push(interval);
   });
   return overview;
+}
+// Compare people and their applicable target in the same interval. A night can
+// have a different minimum on each side of midnight.
+export function limitingCoverInterval(spans) {
+  let limiting;
+  for (const span of spans) {
+    if (!span.need) continue;
+    if (!limiting || span.have - span.need < limiting.have - limiting.need) limiting = span;
+  }
+  return limiting;
 }
 export function activeStaffing(data,week,describeGap,today=londonDay()) {
   if ((week+1)*7 < today) return [];

@@ -2,7 +2,46 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {savedOverviewRoles} from "../public/workforce.js";
 import {demoRota, seed} from "../seed.mjs";
-import {applyDecision, gapShiftDay, shiftStaffingOverview, staffing} from "../public/core.js";
+import {applyDecision, gapShiftDay, limitingCoverInterval, nextStaffingTargetDay, shiftStaffingOverview, staffing, targetFor} from "../public/core.js";
+
+test("one RN target applies on every day, with only complete cover meeting the target", () => {
+  const data = demoRota(), role = "Registered nurse";
+  applyDecision(data,{type:"target",rev:data.ledger.rev,day:7,band:"Early",counts:{[role]:1}},"manager","2026-12-05T12:00:00Z");
+  for (const [day,kind,parts] of [[7,"Early",[[450,870]]],[8,"Custom",[[450,840]]],
+    [9,"Split",[[450,600],[630,870]]],[13,"Long day",[[450,1260]]]]) {
+    data.shifts.push({id:"d"+day,person:"MH001",day,kind,parts,status:"Confirmed"});
+  }
+  const overview = shiftStaffingOverview(data,1);
+  const counts = overview.Early.map(roles=>limitingCoverInterval(roles.get(role)));
+  assert.deepEqual(counts.map(s=>[s.have,s.need]),[[1,1],[0,1],[0,1],[0,1],[0,1],[0,1],[1,1]]);
+  assert.deepEqual(counts.slice(1,3).map(s=>[s.start%1440,s.end%1440]),[[840,870],[600,630]]);
+  assert.deepEqual(staffing(data,1).map(s=>s.day), [8,9,10,11,12]);
+  assert.equal(limitingCoverInterval(overview.Late[0].get(role)),undefined);
+  assert.ok(shiftStaffingOverview(data,2).Early.every(roles=>limitingCoverInterval(roles.get(role)).need===1));
+});
+
+test("summaries pair a headcount with its own active target across an overnight change", () => {
+  const data=demoRota(), role="Registered nurse", night=6;
+  data.ledger.targets=[{day:7,band:"Night",counts:{[role]:1}}];
+  data.shifts.push({id:"cover", day:7, person:"MH001",kind:"Night",parts:[[0,480]],status:"Confirmed"});
+  const nightCover=()=>shiftStaffingOverview(data,0).Night[night].get(role);
+  assert.deepEqual(nightCover().map(s=>[s.have,s.need]),[[0,0],[1,1]]);
+  assert.deepEqual(limitingCoverInterval(nightCover()),{start:7*1440,end:7*1440+480,have:1,need:1});
+  data.ledger.targets.push({day:6,band:"Night",counts:{[role]:1}}, {day:7,band:"Night",counts:{[role]:3}});
+  const worst=limitingCoverInterval(nightCover());
+  assert.deepEqual([worst.have,worst.need],[1,3]);
+});
+
+test("the next scheduled setting is specific to the role, band and date, including a saved zero", () => {
+  const data=demoRota(), role="Registered nurse";
+  data.ledger.targets=[{day:8,band:"Early",counts:{[role]:2}}, {day:7,band:"Early",counts:{Chef:2}},
+    {day:8,band:"Early",nurse:0}, {day:6,band:"Night",counts:{[role]:5}},
+    {day:7,band:"Early",female:{minimum:1,roles:[role]}}];
+  assert.equal(nextStaffingTargetDay(data,0,"Early",role),8);
+  assert.equal(targetFor(data,8,"Early",role),0);
+  assert.equal(nextStaffingTargetDay(data,8,"Early",role),undefined);
+  assert.equal(nextStaffingTargetDay(data,0,"Early",null),7);
+});
 
 test("weekly overview has the same short intervals as staffing checks for every shift and role", () => {
   const data=seed();
