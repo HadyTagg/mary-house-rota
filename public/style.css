@@ -3208,3 +3208,13 @@ button.audit-latest:hover { border-color: var(--brand-sky); background: #f8fcff;
   .training-total dt { display: flex; align-items: center; gap: .55rem; }
   .training-total dt svg { position: static; transform: none; width: 1.8rem; height: 1.8rem; padding: .4rem; }
 }
+
+#attendanceFilterHint { grid-column: 1/-1; margin: 0; color: var(--muted); }
+@media screen and (min-width: 761px) {
+  .booking-filters:has(#trainingStatus) { display: grid; grid-template-columns: repeat(3,auto); row-gap: 4px; }
+  .booking-filters .field:has(#trainingStatus) { width: max(12rem,15vw); max-width: 14rem; }
+  #attendanceFilterHint { text-align: end; }
+}
+@media screen and (max-width: 760px) {
+  .booking-filters .field:has(#trainingStatus) { grid-column: 1/-1; }
+}

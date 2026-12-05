@@ -1108,7 +1108,12 @@ function checks() {
     conflicts.map(agreementWarning).join("")+'</section>' : "")+'</div>';
 }
 let trainingScope = "week", trainingPerson = "", trainingStatus = "all";
-const attendanceFilters = [["all","Any attendance"],["pending","Awaiting attendance"],["review","Review required"],["recorded","Recorded attendance"]];
+const attendanceFilters = [
+  ["all","All sessions","Shows every session for the selected staff and dates."],
+  ["pending","Attendance to record","At least one booked attendee still needs an attendance record."],
+  ["review","Attendance to review","A booking changed after attendance was recorded. Check the affected record."],
+  ["recorded","Attendance recorded","At least one attendee has a recorded outcome, including absence."]
+];
 function chosenPeriod() {
   const signed = payrollPeriods(data.ledger).find(p => handoverChoice === p.weeks + "/" + p.version);
   const opened = handoverChoice.startsWith("unlocked/") && reopenedPeriod(data.ledger,Number(handoverChoice.slice(9)));
@@ -1152,15 +1157,17 @@ function managementHeader(title, label, action, prefix, scope, person) {
   const staff = staffSelect(prefix+"Staff", data.people, person || (search ? "@matches" : ""), {choices, picker:{matchQuery:search}});
   const selection = getPerson(person)?.name || showMatches || "All staff";
   const isTraining = prefix==="training";
+  const attendance = isTraining && attendanceFilters.find(([id])=>id===trainingStatus);
   const summary = selection + " · " + bookingScopes.find(([id])=>id===scope)[1] +
-    (isTraining && trainingStatus!=="all" ? " · "+attendanceFilters.find(([id])=>id===trainingStatus)[1] : "");
+    (isTraining && trainingStatus!=="all" ? " · "+attendance[1] : "");
   const add = scope==="week" && payrollLocked(data.ledger,week*7) ? "" : button(label, action, "plus", "btn primary");
   return '<div class="pane">'+tabTitleBar(title, add)+'<div class="tab-filters">' +
     '<button class="btn booking-filter-toggle" aria-controls="bookingFilters" aria-label="Filters, ' + esc(summary) + '" aria-expanded="' +
     (expandedBookingFilters === prefix) + '">' + I("filter") + esc(summary) + '</button>' +
     '<div class="head-fields booking-filters" id="bookingFilters">' + staff +
     select(isTraining ? "Dates" : "Show",prefix+"Scope",bookingScopes,scope) +
-    (isTraining ? select("Attendance","trainingStatus",attendanceFilters,trainingStatus) : "") + '</div></div>';
+    (isTraining ? select("Attendance status","trainingStatus",attendanceFilters.map(([id,name])=>[id,name]),trainingStatus,false,"attendanceFilterHint")+
+      '<p class="sub" id="attendanceFilterHint">'+esc(attendance[2])+'</p>' : "") + '</div></div>';
 }
 document.addEventListener("click", event => {
   const reset = event.target.closest('[data-action="clearTrainingFilters"],[data-action="allTrainingDates"]');
@@ -1459,10 +1466,10 @@ function alphabeticalSelect(label, id, options, value) {
     a === "" ? -1 : b === "" ? 1 : nameA.localeCompare(nameB, "en-GB", {sensitivity:"base", numeric:true}));
   return select(label, id, ordered, value);
 }
-function select(label, id, options, value, staffPicker = false) {
+function select(label, id, options, value, staffPicker = false, describedBy = "") {
   return (
     '<label class="field"><span>' + label + '</span><select id="' +
-    id + '"' + (staffPicker ? ' data-staff-picker aria-haspopup="dialog"' : '') +
+    id + '"' + (describedBy ? ' aria-describedby="'+esc(describedBy)+'"' : "") + (staffPicker ? ' data-staff-picker aria-haspopup="dialog"' : '') +
     (staffPicker?.matchQuery != null ? ' data-match-query="' + esc(staffPicker.matchQuery) + '"' : '') +
     (staffPicker?.searchLabel ? ' data-search-label="' + esc(staffPicker.searchLabel) + '"' : '') + '>' +
     options
