@@ -4516,7 +4516,8 @@ function leaveEntries(personIds, isInView) {
       (personIds && !personIds.has(b.person))
     )
       continue;
-    const rows = datedLeaveRows(b,records)
+    const allRows = datedLeaveRows(b,records);
+    const rows = allRows
       .filter((r) => isInView(r.day))
       .slice()
       .sort((a, b) => a.day - b.day);
@@ -4524,7 +4525,7 @@ function leaveEntries(personIds, isInView) {
       entries.push({
         name: getPerson(b.person).name, category:b.category, week:b.week, weekMinutes:b.weekMinutes,
         rows,
-        booking: b.id,
+        booking: b.id, partial: rows.length < allRows.length,
         locked: bookingLockedPeriod(data,b.person,b.rows),
       });
   }
@@ -4555,16 +4556,36 @@ function recordedLeaveEntry(attendance) {
     locked:attendanceLock(data,record.day,shift,{current:attendance}),
   };
 }
-function leaveDateSummary(entry) {
-  return entry.week != null ? short(entry.week*7)+" – "+short(entry.week*7+6)+" · "+hours(entry.weekMinutes)+" h for the week" :
-    entry.rows.map(r=>short(r.day)+" · "+hours(quarter(r.leave))+" h").join("<br>");
+function leaveMinutes(entry) {
+  return entry.weekMinutes ?? entry.rows.reduce((sum,row)=>sum+quarter(row.leave),0);
+}
+function leaveDates(entry, showYear=false) {
+  const dayText = day => showYear ? short(day)+" "+dateAt(day).getUTCFullYear() : short(day);
+  if (entry.week != null) return '<span>'+dayText(entry.week*7)+' – '+dayText(entry.week*7+6)+' · '+hours(entry.weekMinutes)+' h for the week</span>';
+  const byDay = new Map();
+  for (const row of entry.rows) byDay.set(row.day,(byDay.get(row.day) ?? 0)+quarter(row.leave));
+  const days = [...byDay.keys()].sort((a,b)=>a-b);
+  if (days.length===1) return dayText(days[0])+" · "+hours(byDay.get(days[0]))+" h";
+  return '<details class="leave-days"><summary>'+dayText(days[0])+' – '+dayText(days.at(-1))+' · '+
+    countLabel(days.length,"date","dates")+' · '+hours(leaveMinutes(entry))+' h</summary><ul>'+days.map(day=>'<li><span>'+dayText(day)+'</span><b>'+
+      hours(byDay.get(day))+' h</b></li>').join("")+'</ul></details>';
 }
 function leaveActions(entry) {
   if (entry.booking && !entry.locked) {
-    return command("Amend booking", "booking", entry.booking, "pencil")+command("Cancel booking", "cancelbooking", entry.booking, "unavailable");
+    return command("Amend booking","booking",entry.booking,"pencil")+command("Cancel booking","cancelbooking",entry.booking,"unavailable");
   }
-  const view=entry.booking ? command("View booking", "booking", entry.booking, "cal") : command("View recorded leave", "recordedleave", entry.actual, "cal");
-  return (entry.locked ? "Signed off · "+periodLabel(entry.locked.start ?? 0,entry.locked.weeks) : "")+view;
+  return entry.booking ? command("View booking","booking",entry.booking,"cal") : command("View recorded leave","recordedleave",entry.actual,"cal");
+}
+function leaveListItem(entry, personView=false) {
+  const title = personView ? entry.category : entry.name;
+  const icon = entry.category==="Annual leave" ? "sun" : entry.category==="Maternity leave" ? "sprout" : "heart";
+  return '<article class="listitem leave-item" aria-label="'+esc(entry.name+" · "+entry.category)+'"><span class="leave-symbol">'+I(icon)+'</span><div class="leave-identity"><strong>'+esc(title)+
+    '</strong>'+(!personView ? '<span>'+esc(entry.category)+'</span>' : '')+'</div><div class="leave-when">'+
+    leaveDates(entry,personView || leaveScope==="all")+
+    (entry.actual ? '<small>'+(entry.shift ? "Recorded against shift" : "Recorded hours")+'</small>' : '')+
+    (entry.partial ? '<small>Part of a longer booking</small>' : '')+
+    (entry.locked ? '<small class="leave-locked">'+I("lock")+'Signed off</small>' : '')+
+    '</div><div class="actions">'+leaveActions(entry)+'</div></article>';
 }
 function openRecordedLeave(key) {
   const attendance=workedEntries(data).get(key) ?? (key.startsWith("legacy:") && data.ledger.actuals[Number(key.slice(7))]);
@@ -4579,42 +4600,30 @@ function openRecordedLeave(key) {
     else if (!sickBooking) correction=command("Amend recorded leave", "editleave", record.id, "pencil");
   }
   panel(esc(entry.category),esc(entry.name)+" · "+short(entry.rows[0].day),
-    '<div class="recorded-leave"><strong>'+hours(quarter(entry.rows[0].leave))+' h recorded leave</strong>'+
+    '<div class="directory-form leave-form"><section class="leave-impact recorded-leave"><strong>' +hours(quarter(entry.rows[0].leave))+' h recorded leave</strong>'+
     (shift ? '<p>'+esc(shiftLabel(shift.kind,shift.day))+'</p>' : "")+
-    (duties.length ? '<p>Leave taken · '+cardTime(duties,entry.rows[0].day)+'</p>' : "")+'</div>'+
+    (duties.length ? '<p>Leave taken · '+cardTime(duties,entry.rows[0].day)+'</p>' : "")+'</section>'+
     noteDisplay(record.absenceReason,"Absence reason · managers only")+
-    (entry.locked ? lockBanner(entry.locked) : sickBooking ? command("View linked sickness", "booking", sickBooking.id, "cal") : ""),
+    (entry.locked ? lockBanner(entry.locked) : sickBooking ? command("View linked sickness", "booking", sickBooking.id, "cal") : "")+'</div>',
     correction+(!entry.locked && record.id && !sickBooking ? command("Correct worked hours on planner", "shiftattendance", record.id, "clock") : ""));
 }
 function leaveWindow() {
   const filter=bookingStaffFilter("leave",leaveStaff);
   const entries=leaveEntries(filter.ids,day=>inScope(day,leaveScope));
-  const totals = new Map(leaveTypes.filter(type => type !== "Sick leave").map(type => [type, 0]));
-  for (const entry of entries) {
-    const minutes = entry.weekMinutes ?? entry.rows.reduce((sum, row) => sum + quarter(row.leave), 0);
-    totals.set(entry.category, totals.get(entry.category) + minutes);
-  }
-  const total = [...totals.values()].reduce((sum, minutes) => sum + minutes, 0);
-  return (
-    managementHeader("Leave","Book leave","teamLeave","leave",leaveScope,leaveStaff) +
-    '<div class="leave-total"><strong>' + hours(total) + " h</strong> leave · " + scopeTitle(leaveScope) +
-    '<dl class="leave-breakdown">' + [...totals].map(([category, minutes]) =>
-      "<div><dt>" + esc(category) + "</dt><dd>" + hours(minutes) + " h</dd></div>"
-    ).join("") + "</dl></div>" +
-    (entries
-      .map(
-        (e) =>
-          '<div class="listitem flex"><div><strong>' +
-          esc(e.name) +
-          '</strong><div class="sub">' +
-          leaveDateSummary(e) +
-          "</div><small>" + esc(e.category) +
-          '</small></div><div class="actions">' + leaveActions(e) +
-          "</div></div>",
-      )
-      .join("") || "<p>No leave matches this selection.</p>") +
-    "</div>"
-  );
+  const totals = new Map(leaveTypes.filter(type=>type!=="Sick leave").map(type=>[type,0]));
+  for (const entry of entries) totals.set(entry.category,totals.get(entry.category)+leaveMinutes(entry));
+  const total = [...totals.values()].reduce((sum,minutes)=>sum+minutes,0);
+  const locked = leaveScope==="week" && lockedPeriod(data.ledger,week*7);
+  return managementHeader("Leave","Book leave","teamLeave","leave",leaveScope,leaveStaff)+
+    '<section class="leave-rollup" aria-label="Leave hours"><div class="leave-total"><span>Total leave</span><strong>'+hours(total)+
+    ' h</strong><small>'+scopeTitle(leaveScope)+'</small></div><dl class="leave-breakdown">'+
+    [...totals].map(([category,minutes])=>'<div><dt>'+esc(category)+'</dt><dd>'+hours(minutes)+' h</dd></div>').join("")+
+    '</dl></section>'+(locked ? lockBanner(locked) : '')+
+    (entries.length ? '<div class="leave-list"><h3>Leave records <span>'+entries.length+'</span></h3>'+
+      entries.map(e=>leaveListItem(e)).join("")+'</div>' :
+      '<div class="leave-empty">'+I("cal")+'<div><strong>No leave in this view</strong><p>'+
+      (leaveScope==="all" && !filter.ids ? 'Booked leave and leave recorded against shifts will appear here.' :
+        'Try another staff member or change the date range.')+'</p></div></div>')+'</div>';
 }
 function teamLeave() {
   if (!closePanel()) return;
@@ -4622,30 +4631,24 @@ function teamLeave() {
     leaveForm(leaveStaff);
     return;
   }
-  panel(
-    "Book leave",
-    "Leave",
-    staffSelect(
-      "chooseLeaveStaff",
-      activeStaff(), "", {choices:[["","Choose a staff member"]]},
-    ),
-  );
-  $("#chooseLeaveStaff").onchange = (e) => {
-    if (e.target.value) leaveForm(e.target.value);
-  };
+  panel("Book leave","Leave",'<div class="directory-form leave-form"><section class="directory-section">'+
+    staffSelect("chooseLeaveStaff",activeStaff(),"",{choices:[["","Choose a staff member"]]})+
+    '<p class="sub">For sickness, open the shift on the planner or record attendance in Training.</p></section></div>',
+    button("Cancel","close","x"));
+  $("#chooseLeaveStaff").onchange = e=>{ if (e.target.value) leaveForm(e.target.value); };
   $("#chooseLeaveStaff").focus();
 }
-
 function leaveHome(id) {
   const entries=leaveEntries(new Set([id]),()=>true);
-  panel("Leave",esc(getPerson(id).name),
-    command("Book leave", "newleave", id, "cal")+entries.map(e=>
-      '<div class="listitem"><strong>'+esc(e.category)+'</strong><div class="sub">'+leaveDateSummary(e)+
-      '</div><div class="actions">'+leaveActions(e)+'</div></div>').join(""));
+  panel("Leave",esc(getPerson(id).name),'<div class="leave-history">'+(entries.map(e=>leaveListItem(e,true)).join("") ||
+    '<p>No leave recorded for this staff member.</p>')+'</div>',
+    isArchived(data,id) ? "" : command("Book leave","newleave",id,"plus"));
 }
 function leaveForm(id, booking, shift) {
   if (tab!=="leave") openRecordWorkspace("leave",shift?.day ?? booking?.rows[0]?.day ?? week*7,id);
-  const contextFor=s=>leaveBookingContext(s,data.ledger.actuals.find(a=>a.id===s.id),
+  const personShifts=data.shifts.filter(s=>s.person===id && s.status==="Confirmed");
+  const actuals=new Map(data.ledger.actuals.map(a=>[a.id,a]));
+  const contextFor=s=>leaveBookingContext(s,actuals.get(s.id),
     booking?.category ?? $("#leaveType")?.value ?? "Annual leave",data.ledger.bookings || [],booking);
   const originalFor=s=>contextFor(s).original;
   const onDate=(s,day)=>s.person===id && s.status==="Confirmed" && leaveDutyOn(s,originalFor(s),day).length>0;
@@ -4659,7 +4662,7 @@ function leaveForm(id, booking, shift) {
         row.useDutyTimes=linked && onDate(linked,row.day);
         continue;
       }
-      const matches=data.shifts.filter(s=>onDate(s,row.day));
+      const matches=personShifts.filter(s=>onDate(s,row.day));
       if (matches.length===1) {
         row.useDutyTimes=true;
         if (booking.category==="Annual leave") { row.creditShift=matches[0].id; row.choice="work"; }
@@ -4672,22 +4675,24 @@ function leaveForm(id, booking, shift) {
   decisionForm(
     booking ? "Amend "+booking.category.toLowerCase() : "Book leave",
     esc(getPerson(id).name),
+    '<div class="directory-form leave-form"><section class="directory-section leave-setup">'+
     (booking ? "" : alphabeticalSelect("Leave type","leaveType",leaveTypes.filter(t=>t!=="Sick leave").map(t=>[t,t]),"Annual leave")) +
-    (booking ? "" : select("Book by","leaveDateMode",[["week","Whole week"],["dates","Individual dates or range"]],shift ? "dates" : "week")) +
-    '<div id="leaveDateRange">'+ (booking
-      ? dateField("Add another date", "extraLeaveDay", initial) + '<button class="btn" id="appendLeaveDay">' + I("plus") + 'Add date</button>'
-      : '<div class="pair">' + dateField("From", "leaveFrom", initial) + dateField("Through", "leaveTo", initial) + '</div>') +
-    '</div><div id="leaveWeekRange">'+
+    (booking ? "" : select("Booking period","leaveDateMode",[["week","Whole week"],["dates","Individual dates or range"]],shift ? "dates" : "week")) +
+    '<div id="leaveDateRange" class="leave-period">'+ (booking
+      ? '<div class="leave-add-date">'+dateField("Add another date", "extraLeaveDay", initial) + '<button class="btn" id="appendLeaveDay">' + I("plus") + 'Add date</button></div>'
+      : '<div class="pair">' + dateField("From", "leaveFrom", initial) + dateField("To", "leaveTo", initial) + '</div>') +
+    '</div><div class="leave-period" id="leaveWeekRange">'+
       dateField("Week containing", "leaveWeekStart", weekOfDay(initial)*7) +
       '<p class="week-leave-range" id="leaveWeekSummary"></p>' +
       field("Leave hours for the week","weekHours","","number",'min="0" max="168" step="0.25"') +
       '<p class="sub" id="contractHint"></p><div id="weekShiftOptions" hidden>'+
       '<p id="weekShiftSummary"></p><label class="attendee" id="keepShiftsField"><input type="checkbox" id="keepWeekShifts"> Keep existing shifts on the rota</label></div></div>' +
-      '<div id="leaveRows"></div>' + absenceReasonField(booking?.absenceReason) +
-      (booking ? command("Cancel booking", "cancelbooking", booking.id, "unavailable") : ""),
+      '</section><div id="leaveRows"></div><div class="leave-private">' + absenceReasonField(booking?.absenceReason) + '</div>' +
+      (booking ? command("Cancel booking", "cancelbooking", booking.id, "unavailable") : "")+'</div>',
     () => ({type:"booking",id:booking?.id,person:id,category:category(),absenceReason:$("#absenceReason").value,
       ...(weekly() ? {week:weekOfDay(readDay("leaveWeekStart")),weekMinutes:enteredMinutes("weekHours"),
         keepShifts:category()==="Annual leave" && $("#keepWeekShifts").checked} : {rows:collect()})}),
+    decisionActions(booking ? "Save changes" : "Book leave","check"),
   );
   const collect = () => {
     const rows = displayed.flatMap((r, i) => {
@@ -4737,7 +4742,7 @@ function leaveForm(id, booking, shift) {
     return other ? annualTimeOffWithSickness(a,other,pay.duties) : pay;
   }
   function rowsForDay(day) {
-    const assignments=data.shifts.filter(s=>onDate(s,day));
+    const assignments=personShifts.filter(s=>onDate(s,day));
     if (!assignments.length) return [{day,shift:null}];
     return assignments.filter(s=>!displayed.some(r=>(r.shift || r.creditShift)===s.id))
       .map(s=>({day,shift:s.id,useDutyTimes:true,skip:shift && s.id!==shift.id}));
@@ -4761,7 +4766,7 @@ function leaveForm(id, booking, shift) {
     const kept = category()==="Annual leave" && $("#keepWeekShifts").checked;
     $("#weekShiftOptions").hidden = false;
     $("#keepShiftsField").hidden = category()!=="Annual leave" || (!shifts.length && !booking);
-    $("#weekShiftSummary").textContent = kept ? "The existing shifts and leave hours will both count towards payroll." :
+    $("#weekShiftSummary").textContent = !shifts.length ? "0 booked shifts this week." : kept ? "The existing shifts and leave hours will both count towards payroll." :
       countLabel(shifts.length,"booked shift","booked shifts")+" will be marked as time off.";
   }
   const redraw = () => {
@@ -4772,8 +4777,8 @@ function leaveForm(id, booking, shift) {
       rememberRows();
       displayed = [];
       const span = [readDay("leaveFrom"),readDay("leaveTo")];
-      if (!span || !span.every(Number.isInteger) || span[1]<span[0] || span[1]-span[0]>=366) {
-        $("#leaveRows").textContent = "Select a valid leave period.";
+      if (!span.every(Number.isInteger) || span[1]<span[0] || span[1]-span[0]>=366) {
+        $("#leaveRows").textContent = !span.every(Number.isInteger) ? "Enter both dates to see the leave hours." : span[1]<span[0] ? "The end date must be on or after the start date." : "Choose a range of up to 366 days.";
         return;
       }
       for (let day=span[0];day<=span[1];day++) displayed.push(...rowsForDay(day));
@@ -4789,18 +4794,12 @@ function leaveForm(id, booking, shift) {
           return (
             '<fieldset><legend><label><input type="checkbox" id="inc' +
             i +
-            '" ' +
-            (r.skip ? "" : "checked") +
-            "> " +
-            long(r.day) +
-            "</label></legend>" +
-            (a
-              ? "<p>" +
-                esc(shiftLabel(a.kind,a.day)) +
-                " · " +
-                duty.map(dutyTime).join(" / ") +
-                "</p>" + (sick ? '<p class="sub">Sick leave already recorded · '+cardTime(absentRanges(a,sick),a.day)+'</p>' : '') +
-                (category()==="Annual leave" ? select("How should leave apply to this existing shift?","leaveChoice"+i,
+            '" '+(a ? 'aria-describedby="leaveDuty'+i+'" ' : '')+
+            (r.skip ? "" : "checked") + "> " + long(r.day) + '</label></legend>' +
+            (a ? '<p class="leave-duty" id="leaveDuty'+i+'">'+esc(shiftLabel(a.kind,a.day))+" · "+duty.map(dutyTime).join(" / ")+'</p>' : '')+
+            '<div class="leave-day-body">'+(a
+              ? (sick ? '<p class="sub">Sick leave already recorded · '+cardTime(absentRanges(a,sick),a.day)+'</p>' : '') +
+                (category()==="Annual leave" ? select("What happens to this shift?","leaveChoice"+i,
                   [["","Choose what happens to the shift"],["off","Take time off for the leave hours"],["work","Leave hours only · keep existing shift"]],
                   r.choice ?? (r.creditShift ? "work" : booking && r.key ? "off" : "")) : "") +
                 '<p class="sub" id="leaveEffect'+i+'"></p><div class="pair" id="leaveTimes'+i+'">' +
@@ -4823,7 +4822,7 @@ function leaveForm(id, booking, shift) {
               "lh" + i,
               r.leave != null ? hours(quarter(r.leave)) : a ? hours(quarter(intervalMinutes(duty))) : "",
             ) +
-            "</fieldset>"
+            "</div></fieldset>"
           );
         })
         .join("") ||
@@ -4835,6 +4834,11 @@ function leaveForm(id, booking, shift) {
         const el = $("#" + prefix + i);
         if (el) el[el.type === "checkbox" ? "checked" : "value"] = value;
       }
+      const include=$("#inc"+i);
+      const body=include.closest("fieldset").querySelector(".leave-day-body");
+      const showIncluded=()=>{ body.hidden=!include.checked; };
+      include.onchange=showIncluded;
+      showIncluded();
       const a = assignmentFor(r);
       if (!a) return;
       const choice = $("#leaveChoice"+i);
@@ -4845,7 +4849,7 @@ function leaveForm(id, booking, shift) {
         if (mode === "off") recalc();
         else $("#leaveEffect"+i).textContent = mode==="work"
           ? "Adds annual leave hours to payroll and keeps the recorded work and sickness times."
-          : "Choose before saving this date.";
+          : "Choose how to apply the leave before saving.";
       };
       const recalc = () => {
         const effect=$("#leaveEffect"+i);
@@ -4914,8 +4918,8 @@ function openBooking(b) {
   const period = bookingLockedPeriod(data,b.person,b.rows);
   if (period) {
     const rows=datedLeaveRows(b,workedEntries(data));
-    panel(esc(b.category),esc(getPerson(b.person).name),'<p>'+leaveDateSummary({...b,rows})+'</p>'+
-      noteDisplay(b.absenceReason,"Absence reason · managers only")+lockBanner(period));
+    panel(esc(b.category),esc(getPerson(b.person).name),'<div class="directory-form leave-form"><div class="leave-impact">'+leaveDates({...b,rows},true)+'</div>'+
+      noteDisplay(b.absenceReason,"Absence reason · managers only")+lockBanner(period)+'</div>');
     return;
   }
   if (b.category === "Sick leave")
@@ -4927,15 +4931,16 @@ function openBooking(b) {
 }
 function cancelBooking(b) {
   if (bookingLockedPeriod(data,b.person,b.rows)) return openBooking(b);
+  const rows=datedLeaveRows(b,workedEntries(data));
+  const restoresWork=b.rows.some(r=>r.shift);
+  const effect=restoresWork ? "Cancelling the booking restores the previous attendance for each shift booked off." :
+    b.week!=null ? "Cancelling clears the full week of leave from the planner and removes the weekly leave hours from payroll." :
+    "Only the leave credit is removed.";
   decisionForm(
-    "Cancel " + b.category.toLowerCase(),
-    esc(getPerson(b.person).name),
-    (b.week != null ? "<p>Cancel "+hours(b.weekMinutes)+" hours of leave for "+short(b.week*7)+" – "+short(b.week*7+6)+
-      " and restore the shifts booked off?</p>" : "<p>Remove " +
-      datedLeaveRows(b,workedEntries(data))
-        .map((r) => short(r.day) + " (" + hours(quarter(r.leave)) + " h)")
-        .join(", ") +
-      " and restore the previous attendance records?</p>"),
+    "Cancel "+b.category.toLowerCase()+"?",esc(getPerson(b.person).name),
+    '<div class="directory-form leave-form"><section class="leave-impact"><h3>'+I("cal")+'Leave to remove</h3>'+
+    (b.week==null && rows.length===1 ? short(rows[0].day)+' ('+hours(quarter(rows[0].leave))+' h)' : leaveDates({...b,rows},true))+
+    '</section><p>'+effect+'</p></div>',
     () => ({ type: "booking", id: b.id, rows: [] }),
     decisionActions("Cancel booking", "unavailable", "btn danger", "Keep booking"),
   );

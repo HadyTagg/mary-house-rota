@@ -3099,3 +3099,121 @@ button.audit-latest:hover { border-color: var(--brand-sky); background: #f8fcff;
   .payScroll [data-personpay] small { display: block; }
   .pay-period-title, .pay-status { margin-inline-end: .8rem; }
 }
+
+/* Leave uses the same title bar, staff picker and drawer controls as the other manager tabs. */
+.leave-rollup {
+  display: grid;
+  grid-template-columns: minmax(12rem, 1fr) minmax(0, 2fr);
+  align-items: stretch;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+  background: white;
+}
+.pane .leave-rollup .leave-total {
+  display: grid;
+  align-content: center;
+  gap: 2px;
+  margin: 0;
+  padding: 12px 18px;
+  border: 0;
+  border-radius: 0;
+  background: var(--navy-surface);
+  color: var(--text-inverse);
+}
+.leave-rollup .leave-total > span { font-weight: var(--weight-semibold); font-size: var(--text-compact); }
+.leave-rollup .leave-total > strong { font-size: var(--text-panel); line-height: var(--leading-heading); }
+.leave-rollup .leave-total small { color: var(--text-inverse-muted); }
+.leave-rollup .leave-breakdown {
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  gap: 0;
+  align-items: center;
+  margin: 0;
+}
+.leave-rollup .leave-breakdown > div { display: grid; gap: 3px; padding: 4px clamp(8px,1.5vw,20px); }
+.leave-rollup .leave-breakdown > div + div { border-inline-start: 1px solid var(--line); }
+.leave-rollup dt, .leave-item .leave-identity > span { font-size: var(--text-compact); color: var(--muted); }
+.leave-rollup dd, .leave-when { font-variant-numeric: tabular-nums; }
+.leave-list { margin-block-start: 16px; }
+.leave-list h3 { display: flex; align-items: center; gap: 8px; font-size: var(--text-body); margin: 0; padding-block-end: 8px; }
+.leave-list h3 span { background: var(--sky-pale); border-radius: 1em; padding: 2px 8px; font-size: var(--text-caption); color: var(--action); }
+.leave-item.listitem {
+  display: grid;
+  grid-template-columns: auto minmax(9rem,1fr) minmax(10rem,1.2fr) auto;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 12px 2px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 0;
+}
+.leave-item > *, .leave-form > *, .leave-form .pair > * { min-width: 0; }
+.leave-identity, .leave-when { display: grid; gap: 2px; overflow-wrap: anywhere; }
+.leave-symbol, .leave-empty > svg {
+  color: var(--action);
+  background: var(--sky-pale);
+  border-radius: var(--button-radius);
+  padding: 8px;
+}
+.leave-symbol { display: grid; place-items: center; }
+.leave-item .actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
+.leave-when { font-size: var(--text-compact); }
+.leave-days summary { color: var(--action); cursor: pointer; font-weight: var(--weight-semibold); }
+.leave-days ul { list-style: none; margin: 6px 0 0; padding: 4px 10px; border-inline-start: 2px solid var(--brand-sky); background: var(--canvas); }
+.leave-days li { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; }
+.leave-when small { color: var(--muted); }
+.leave-locked svg { margin-right: 4px; vertical-align: text-bottom; }
+.leave-empty { display: flex; align-items: center; gap: 12px; padding: 20px 2px; }
+.leave-empty > svg { box-sizing: content-box; flex: none; }
+.pane .leave-empty p, .leave-form p { margin: 0; }
+.leave-empty p { color: var(--muted); font-size: var(--text-compact); }
+.leave-form .pair { align-items: end; margin: 0; }
+.leave-period, .leave-day-body, #leaveRows:not(:empty), .leave-impact { display: grid; gap: 10px; }
+.leave-form #leaveRows:empty { display: none; }
+.leave-form .leave-add-date { display: flex; gap: 8px; align-items: end; }
+.leave-add-date .field { flex: 1; }
+.leave-form .week-leave-range { font-size: var(--text-compact); color: var(--action); }
+.leave-form #weekShiftOptions, .leave-impact {
+  padding: 12px 14px;
+  border-inline-start: 3px solid var(--brand-sky);
+  background: var(--sky-pale);
+  border-radius: var(--button-radius);
+}
+.leave-impact h3 { display: flex; align-items: center; gap: 8px; font-size: var(--text-body); margin: 0; }
+.leave-form #weekShiftOptions .attendee { margin: 8px 0 0; }
+.leave-form fieldset { min-width: 0; margin: 0; padding: 8px 12px 12px; border: 1px solid var(--line); border-radius: var(--button-radius); }
+.leave-form fieldset:has(.leave-day-body[hidden]) { padding-block-end: 3px; }
+.leave-form legend label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+.leave-form .leave-private { padding-block-start: 12px; border-top: 1px solid var(--line); }
+.leave-private .sub { margin-top: 4px; }
+.leave-form [readonly] { background: var(--canvas); }
+.leave-form > [data-cancelbooking] { justify-self: start; }
+@media (max-width: 840px) {
+  .leave-item.listitem { grid-template-columns: auto minmax(0,1fr) auto; }
+  .leave-when { grid-column: 2; }
+  .leave-item .actions { grid-column: 3; grid-row: 1 / span 2; }
+  .leave-item .leave-symbol { grid-row: 1 / span 2; }
+}
+@media (max-width: 585px) {
+  .leave-rollup { grid-template-columns: minmax(0,1fr); }
+  .pane .leave-rollup .leave-total { grid-template-columns: 1fr auto; align-items: center; gap: 1px 12px; padding: 10px 12px; }
+  .leave-rollup .leave-total > strong { grid-column: 2; grid-row: 1 / span 2; }
+  .leave-rollup .leave-total small { grid-column: 1; }
+  .leave-rollup .leave-breakdown { align-items: stretch; padding-block: 7px; }
+  .leave-rollup .leave-breakdown > div { display: flex; flex-direction: column; justify-content: space-between; padding: 1px 8px; }
+  .leave-rollup dt { font-size: var(--text-caption); }
+  .leave-item.listitem { grid-template-columns: auto minmax(0,1fr); }
+  .leave-item .actions { grid-column: 1 / -1; grid-row: auto; }
+}
+.leave-history .leave-item { grid-template-columns: auto minmax(0,1fr); }
+.leave-history .leave-item .actions { grid-row: auto; grid-column: 1 / -1; }
+.leave-history .leave-item .leave-when { grid-column: 2; }
+.leave-item .btn[data-cancelbooking]:not(:hover, :focus-visible) {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+  box-shadow: none;
+}
+.leave-form .leave-duty { color: var(--muted); font-size: var(--text-compact); }
+.leave-duty + .leave-day-body:not([hidden]) { margin-top: 8px; }
