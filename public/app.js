@@ -494,12 +494,18 @@ function agencyHours(periodBookings) {
     periodBookings.map(b=>'<p>'+esc([short(b.day),b.agency,b.name || "Name pending",roleText(b.role),b.kind,b.status].join(" · "))+
       (b.intervals ? ' · '+hours(intervalMinutes(b.intervals))+' h' : '')+'</p>').join("")+'</details>';
 }
+function agencySummary(b) {
+  const row=(label,value)=>'<div><dt>'+label+'</dt><dd>'+esc(value)+'</dd></div>';
+  return '<section class="agency-summary"><header>'+I("people")+'<div><h3>'+esc(b.agency)+'</h3><p>'+esc(b.name || "Worker name pending")+
+    '</p></div></header><dl>'+row("Status",b.status)+row("Role",roleText(b.role))+row("Shift",b.kind+" · "+cardTime(ranges(b),b.day))+
+    (b.intervals ? row("Attended",cardTime(b.intervals,b.day)) : "")+'</dl></section>';
+}
 function agencyForm(seed={}) {
   const b=seed, existing=!!b.id;
   const day=b.day ?? week*7, kind=b.kind ?? "Early";
   const lock=existing && agencyBookingLock(data.ledger,b);
   if (lock) {
-    panel("Agency booking",short(day),lockBanner(lock)+cardLine(b.agency+" · "+(b.name || "Name pending"))+cardLine(roleText(b.role)+" · "+b.kind+" · "+b.status)+cardLine(cardTime(b.intervals ?? ranges(b),b.day)));
+    panel("Agency booking",short(day),lockBanner(lock)+agencySummary(b),button("Close","close","x"));
     return;
   }
   const rolesAvailable=roleList(data).filter(r=>!r.archived || r.id===b.role);
@@ -507,10 +513,11 @@ function agencyForm(seed={}) {
   const workersById=new Map(history.filter(x=>x.workerId).map(x=>[x.workerId,x]));
   const suggestions=(id,values)=>'<datalist id="'+id+'">'+[...new Set(values.filter(Boolean))].sort().map(v=>'<option value="'+esc(v)+'"></option>').join("")+'</datalist>';
   const status=b.status ?? "Requested";
-  const statusInfo={Requested:"A request keeps the staffing gap open.",Confirmed:"The agency has confirmed a qualified worker for these hours.",
-    Attended:"Enter the hours the worker attended.", "No-show":"The worker did not attend. Cover and attended hours are zero.",
-    Cancelled:"This booking has been cancelled. Cover and attended hours are zero."};
+  const statusInfo={Requested:"Cover stays open until the agency confirms.",Confirmed:"Saving counts this worker towards cover for the booked hours.",
+    Attended:"Record the hours worked for staffing cover and Agency hours.", "No-show":"A no-show contributes no cover or attended hours.",
+    Cancelled:"A cancelled booking contributes no cover or attended hours."};
   decisionForm(existing ? "Agency booking" : "Book agency cover",short(day),
+    '<div class="agency-form"><section class="agency-section"><h3>'+I("people")+'Agency and worker</h3><div class="agency-team">'+
     field("Agency","agencyName",b.agency,"text",'maxlength="100" list="agencyNames" required')+
     suggestions("agencyNames",history.map(x=>x.agency))+
     (workersById.size ? select("Worker","agencyReturning",[["","Name pending"],["new","Enter a new worker"],
@@ -518,14 +525,15 @@ function agencyForm(seed={}) {
         const same=[...workersById.values()].filter(w=>w.name===x.name && w.agency===x.agency);
         return [x.workerId,x.name+" · "+x.agency+(same.length>1 ? " · "+x.workerId.slice(-6) : "")];
       })],b.workerId ?? "") : "")+
-    '<div id="agencyWorkerField"'+(workersById.size ? " hidden" : "")+'>'+
+    '<div id="agencyWorkerField"'+(workersById.size ? ' class="agency-new-name" hidden' : '')+'>'+
       field(workersById.size ? "New worker’s name" : "Worker name (if known)","agencyWorker","","text",'maxlength="100"')+'</div>'+
+    '</div></section><section class="agency-section"><h3>'+I("cal")+'Shift details</h3>'+
     select("Booked role","agencyRole",[["","Choose a role"],...rolesAvailable.map(r=>[r.id,r.name])],b.role || role)+
     '<div class="pair">'+dateField("Shift date","agencyDay",day)+select("Shift type","agencyKind",Object.keys(templates).map(k=>[k,k]),kind)+'</div>'+
-    '<div id="agencyPlan"></div>'+
+    '<div id="agencyPlan"></div></section><div class="agency-status">'+
     select("Booking status","agencyStatus",agencyStatuses.map(s=>[s,s]),status)+
-    '<p class="sub" id="agencyStatusInfo"></p><div id="agencyActual"></div>'+
-    '<label class="attendee"><input type="checkbox" id="agencyFemale" '+(b.female ? "checked" : "")+'><span id="agencyFemaleLabel"></span></label>'+
+    '<div class="agency-status-hint">'+I("shield")+'<p id="agencyStatusInfo" aria-live="polite"></p></div><div id="agencyActual"></div>'+
+    '<label class="attendee"><input type="checkbox" id="agencyFemale" '+(b.female ? "checked" : "")+'><span id="agencyFemaleLabel"></span></label></div></div>'+
     (existing ? command("Delete booking","deleteagency",b.id,"trash") : ""),
     ()=>{
       const parts=readParts(), day=readDay("agencyDay"), status=$("#agencyStatus").value;
@@ -548,8 +556,8 @@ function agencyForm(seed={}) {
   const readParts=()=>Array.from($("#agencyPlan").querySelectorAll(".pair"),(_,i)=>
     [minutes($("#agencyStart"+i).value),minutes($("#agencyEnd"+i).value)]);
   const pair=(i,a,z,actual)=>'<div class="pair">'+
-    field((i ? "Second " : "")+(actual ? "Attended from" : "Start"),(actual ? "agencyFrom" : "agencyStart")+i,a,"time")+
-    field((i ? "Second " : "")+(actual ? "Attended until" : "Finish"),(actual ? "agencyTo" : "agencyEnd")+i,z,"time")+'</div>';
+    field(actual ? (i ? "Second arrival" : "Arrived at") : (i ? "Second start" : "Start"),(actual ? "agencyFrom" : "agencyStart")+i,a,"time")+
+    field(actual ? (i ? "Second departure" : "Left at") : (i ? "Second finish" : "Finish"),(actual ? "agencyTo" : "agencyEnd")+i,z,"time")+'</div>';
   const showActual=(saved)=>{
     const status=$("#agencyStatus").value;
     $("#agencyStatusInfo").textContent=statusInfo[status];
@@ -565,7 +573,12 @@ function agencyForm(seed={}) {
     const parts=saved ?? (kind==="Split" ? [first,[900,1080]] : [first]);
     $("#agencyPlan").innerHTML=parts.map(([s,e],i)=>pair(i,clock(s),clock(e),false)).join("");
   };
+  $("#agencyStatus").setAttribute("aria-describedby","agencyStatusInfo");
   showPlan(b.parts); showActual(b.intervals);
+  $("#agencyDay").addEventListener("input",()=>{
+    const day=readDay("agencyDay");
+    drawer.querySelector(".eyebrow").textContent=validDay(day) ? short(day) : "";
+  });
   const resetEligibility=()=>{if ($("#agencyStatus").value!=="Requested") $("#agencyFemale").checked=false;};
   $("#agencyName").oninput=resetEligibility;
   $("#agencyWorker").oninput=resetEligibility;
@@ -587,12 +600,11 @@ function agencyForm(seed={}) {
 }
 function confirmAgencyDeletion(booking) {
   const rev=data.ledger.rev;
-  const details=[booking.agency,booking.name || "Name pending",roleText(booking.role),booking.kind,booking.status];
   const consequence=booking.status==="Attended"
     ? "Deleting this booking removes its cover and "+hours(intervalMinutes(booking.intervals))+" h from Agency hours."
     : agencyOnDuty(booking) ? "Deleting this booking removes its cover from the working rota." : "Deleting this booking removes it from the working rota.";
   decisionForm("Delete agency booking?",short(booking.day),
-    '<p><strong>'+esc(details.join(" · "))+'</strong><br>'+esc(cardTime(ranges(booking),booking.day))+'</p><p>'+esc(consequence)+'</p>',
+    agencySummary(booking)+'<p class="agency-delete-note">'+I("alert")+'<span>'+esc(consequence)+'</span></p>',
     ()=>({type:"deleteAgencyBooking",id:booking.id,rev}),
     command("Keep booking","agencyedit",booking.id,"left")+button("Delete booking","commitDecision","trash","btn danger"));
 }
@@ -2050,10 +2062,14 @@ document.addEventListener("click", async (ev) => {
     const requested=agencyRequestsForGap(data,gap);
     if (requested.length && !b.dataset.staffonly) {
       if (requested.length===1) agencyForm(requested[0]);
-      else panel("Agency requests",context,requested.map(agencyChip).join(""));
+      else panel("Agency requests",context,'<div class="agency-requests">'+requested.map(b=>
+        '<button class="btn agency-request" data-agencyedit="'+esc(b.id)+'">'+I("people")+'<span><strong>'+esc(b.agency)+
+        '</strong><small>'+esc((b.name || "Name pending")+" · "+roleText(b.role))+
+        '</small><small>'+esc(b.kind+" · "+cardTime(ranges(b),b.day))+
+        '</small></span>'+I("right")+'</button>').join("")+'</div>');
       drawer.querySelector(".drawer-main").insertAdjacentHTML("beforeend",
-        command("Book another agency worker","agencynew",JSON.stringify(agencySeed),"plus")+'<button class="btn" data-staffonly="true" data-gap="'+
-        esc(b.dataset.gap)+'" data-gapweek="'+coverage.week+'"'+(b.dataset.gapday!==undefined ? ' data-gapday="'+gap.day+'"' : '')+'>Choose staff cover instead</button>');
+        '<div class="agency-alternatives">'+command("Book another agency worker","agencynew",JSON.stringify(agencySeed),"plus")+'<button class="btn" data-staffonly="true" data-gap="'+
+        esc(b.dataset.gap)+'" data-gapweek="'+coverage.week+'"'+(b.dataset.gapday!==undefined ? ' data-gapday="'+gap.day+'"' : '')+'>'+I("people")+'Choose staff cover instead</button></div>');
       return;
     }
     const offerAgency=()=>drawer.querySelector(".drawer-main").insertAdjacentHTML("afterbegin",

@@ -259,7 +259,7 @@ p {
   --button-edge: #792b2d;
   color: var(--text-inverse);
 }
-.btn:is([data-withdraw], [data-withdrawapproval], [data-deleteagreement], [data-deletesession], [data-cancelbooking], [data-clearlegacy]) {
+.btn:is([data-withdraw], [data-withdrawapproval], [data-deleteagreement], [data-deleteagency], [data-deletesession], [data-cancelbooking], [data-clearlegacy]) {
   --button-fill: #fff7f6;
   --button-hover: #fbe7e5;
   --button-edge: #dbb3b0;
@@ -1568,6 +1568,85 @@ body:has(> #connectionVeil) > :not(#connectionVeil) {
 .drawer-head { gap: 16px; }
 .drawer-head > .iconbtn { flex-shrink: 0; }
 .drawer-main > .btn + .btn { margin-inline-start: 8px; }
+/* Agency booking drawers share the planner header and action colours. */
+#drawer:has(.agency-form, .agency-summary, .agency-requests) {
+  width: min(430px, 100%);
+  container-type: inline-size;
+}
+#drawer:has(.agency-form, .agency-summary, .agency-requests) .drawer-head {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+#drawer:has(.agency-form, .agency-summary, .agency-requests) .drawer-head::before {
+  content: "";
+  position: absolute;
+  inset: 0 56px 0 auto;
+  width: 90px;
+  background: var(--flower-blue) center bottom -25px / 86px no-repeat;
+  opacity: .21;
+  pointer-events: none;
+  z-index: -1;
+}
+.agency-form { display: grid; gap: 18px; }
+.agency-section, .agency-team, #agencyPlan, #agencyActual { display: grid; gap: 10px; }
+.agency-team { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; }
+.agency-new-name { grid-column: 1 / -1; }
+.agency-form .field { margin: 0; min-width: 0; }
+.agency-form .pair { align-items: end; }
+.agency-form .field :is(input, select) { min-width: 0; min-height: 42px; }
+.agency-section h3, .agency-summary header {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.agency-section h3 { margin: 0; font-size: var(--text-body); }
+.agency-section h3 svg, .agency-summary header > svg {
+  box-sizing: content-box;
+  background: var(--sky-pale);
+  color: var(--action);
+  padding: 5px;
+  border-radius: var(--button-radius);
+}
+.agency-status, .agency-summary {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px;
+  background: var(--canvas);
+}
+.agency-status { border-inline-start: 3px solid var(--brand-sky); }
+.agency-status-hint, .agency-delete-note { display: flex; align-items: flex-start; gap: 8px; }
+.agency-status-hint { margin: 9px 0; font-size: var(--text-compact); color: var(--action); }
+.agency-status .attendee {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  margin-top: 10px;
+  padding: 10px 0 0;
+}
+.agency-status .attendee input { flex: none; width: 1.1rem; height: 1.1rem; margin: .1rem 0 0; }
+.agency-summary { overflow-wrap: anywhere; }
+.agency-summary h3 { margin: 0; }
+.agency-summary header p, .agency-summary dt { color: var(--muted); }
+.agency-summary dl { margin: 12px 0 0; border-top: 1px solid var(--line); padding-top: 8px; }
+.agency-summary dl > div { display: grid; grid-template-columns: 6em 1fr; gap: 12px; padding-block: 3px; }
+.agency-summary dd { margin: 0; font-weight: var(--weight-semibold); }
+.agency-summary dl, .agency-summary header p, .agency-delete-note { font-size: var(--text-compact); }
+.agency-delete-note { margin-top: 16px; color: var(--text-danger); }
+.agency-alternatives, .agency-requests { display: grid; gap: 8px; }
+.agency-alternatives { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 14px; }
+.btn.agency-request { text-align: start; padding: 12px; gap: 10px; }
+.agency-request > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.agency-request small { display: block; color: var(--muted); font-weight: var(--weight-regular); }
+.btn:is([data-agencynew], [data-action="quickAgency"]) {
+  --button-fill: var(--sky-pale);
+  --button-hover: #d2ecf9;
+  --button-edge: #9dcbe2;
+}
+@container (max-width: 360px) {
+  .agency-team { grid-template-columns: minmax(0,1fr); }
+}
 .drawer-main > [data-deleteagency] { margin-block-start: 16px; }
 .drawer-main > [data-agencynew]:first-child { margin-block-end: 16px; }
 .pane .leave-total { margin: 16px 0; }
