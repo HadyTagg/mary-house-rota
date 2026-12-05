@@ -29,12 +29,16 @@ def run(page, view, signer, other, reader, staff, navigate, request, decision):
             return f"{value:,.2f}".rstrip("0").rstrip(".") + " h"
         difference = "Below contract" if variance < 0 else "Above contract" if variance > 0 else "Contract difference"
         expect(summary.locator("strong")).to_have_text(amount(total))
+        expect(summary.locator("dl")).to_be_visible()
         expect(summary.locator("dt")).to_have_text(["Contracted hours", difference, "Overtime hours"])
         expect(summary.locator("dd")).to_have_text([amount(contract), amount(abs(variance)), amount(overtime)])
 
     def open_report():
         navigate(page, "/payroll?week=0")
         expect(summary).to_be_visible()
+        expect(summary.locator("dl")).to_be_hidden()
+        expect(summary.locator("summary")).to_contain_text("Hours details")
+        summary.locator("summary").press("Enter")
         check_summary()
         expect(summary.locator("small")).to_have_text("1 person with payroll hours")
         view.locator("#payPerson").select_option(person)
@@ -43,7 +47,7 @@ def run(page, view, signer, other, reader, staff, navigate, request, decision):
         expect(summary.locator("small")).to_have_text(name)
 
     guide = view.locator(".pay-rules")
-    expected = {0:35, 1:38, 2:3, 3:2, 4:30, 5:2, 6:5, 10:6, 11:1}
+    expected = {0:35, 1:38, 2:3, 3:2, 4:30, 5:2, 6:5, 10:6, 11:1, 12:0, 13:0}
     for signed in [False, True]:
         if signed:
             decision("close", start=0, weeks=4)

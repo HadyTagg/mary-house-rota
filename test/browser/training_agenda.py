@@ -22,8 +22,15 @@ def agenda(page, view, signer, other, reader, staff, navigate, request, decision
     cards = view.locator(".training-session")
     status = view.locator("#trainingStatus")
     summary = view.get_by_role("region", name="Training summary")
+    disclosure = summary.locator("summary")
+    expect(disclosure).to_contain_text("Attendance details")
+    expect(summary.locator("dl")).to_be_hidden()
+    disclosure.press("Enter")
     def totals(sessions, people, pending, review):
+        expect(view.locator("#bookingFilters p")).to_have_count(0)
+        expect(status).to_have_accessible_description("")
         expect(summary.locator("strong")).to_have_text(str(sessions))
+        expect(summary.locator("dl")).to_be_visible()
         expect(summary.locator("dd")).to_have_text([str(people), str(pending), str(review)])
 
     for width in (1440, 930, 375, 320):
@@ -39,10 +46,7 @@ def agenda(page, view, signer, other, reader, staff, navigate, request, decision
             toggle.click()
         expect(status).to_have_accessible_name("Attendance status")
         expect(status.locator("option:checked")).to_have_text("All sessions")
-        expect(status).to_have_accessible_description("Shows every session for the selected staff and dates.")
         status.select_option(label="Attendance to review")
-        expect(view.locator("#attendanceFilterHint")).to_be_visible()
-        expect(status).to_have_accessible_description("A booking changed after attendance was recorded. Check the affected record.")
         totals(1, 0, 0, 1)
         expect(cards).to_have_count(1)
         expect(cards).to_contain_text("Scheduled Mon 7 Dec")
@@ -66,6 +70,9 @@ def agenda(page, view, signer, other, reader, staff, navigate, request, decision
     expect(cards).to_have_count(1)
     expect(cards.locator(".training-records")).to_have_count(0)
     totals(1, 1, 1, 0)
+    disclosure.press("Space")
+    expect(summary.locator("dl")).to_be_hidden()
+    expect(summary.locator("strong")).to_be_visible()
 
 
 if __name__ == "__main__":
