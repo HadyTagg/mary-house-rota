@@ -1283,8 +1283,26 @@ function trainingSessionCard({session:s,attendance,title,pending,review,booked,d
     (recorded ? '<details class="training-records"><summary>'+countLabel(recorded,"attendance record","attendance records")+'</summary><ul>'+
       attendance.map(a=>'<li class="sub">'+esc(attendanceLine(a,s))+'</li>').join("")+'</ul></details>' : "")+'</article>';
 }
-function summaryMetric(icon,label,value) {
-  return '<div><dt>'+I(icon)+esc(label)+'</dt><dd>'+esc(value)+'</dd></div>';
+const openSummaryBars = new Set();
+document.addEventListener("toggle", event=>{
+  const details=event.target;
+  if (!details.matches("details[data-summary-bar]") || !details.isConnected) return;
+  if (details.open) openSummaryBars.add(details.id);
+  else openSummaryBars.delete(details.id);
+},true);
+function summaryMetric(symbol,label,value) {
+  return '<div><dt>'+symbol+esc(label)+'</dt><dd>'+esc(value)+'</dd></div>';
+}
+function summaryBar({tab, region, sectionClass, totalClass="", label, value, context, disclosure, metrics, live=false}) {
+  const id=tab+"Breakdown";
+  const heading='<span class="summary-total '+totalClass+'"><span>'+esc(label)+'</span><strong>'+esc(value)+
+    '</strong></span><small class="summary-context">'+esc(context)+'</small>';
+  const body=disclosure ? '<details data-summary-bar id="'+id+'"'+(openSummaryBars.has(id) ? ' open' : '')+
+    '><summary class="summary-head">'+heading+'<span class="summary-disclosure">'+esc(disclosure)+' '+I("down")+
+    '</span></summary><dl class="summary-breakdown '+tab+'-breakdown">'+metrics+'</dl></details>' :
+    '<div class="summary-head">'+heading+'</div>';
+  return '<section class="summary-bar '+sectionClass+'" aria-label="'+esc(region)+'"'+
+    (live ? ' aria-live="polite" aria-atomic="true" tabindex="-1"' : '')+'>'+body+'</section>';
 }
 function trainingSummary(sessions) {
   const people = new Set();
@@ -1294,10 +1312,12 @@ function trainingSummary(sessions) {
     awaiting += row.pending;
     review += row.review;
   }
-  return '<section class="summary-bar training-total" aria-label="Training summary" aria-live="polite" aria-atomic="true" tabindex="-1">'+
-    '<div class="summary-primary training-count"><span>Training sessions</span><strong>'+sessions.length+'</strong><small>'+scopeTitle(trainingScope)+'</small></div>'+
-    '<dl>'+summaryMetric("people","People booked",people.size)+summaryMetric("clock","Awaiting attendance",awaiting)+
-    summaryMetric("alert","Review required",review)+'</dl></section>';
+  return summaryBar({
+    tab:"training", region:"Training summary", sectionClass:"training-total", totalClass:"training-count", live:true,
+    label:"Training sessions", value:sessions.length, context:scopeTitle(trainingScope), disclosure:"Attendance details",
+    metrics:summaryMetric(I("people"),"People booked",people.size)+summaryMetric(I("clock"),"Awaiting attendance",awaiting)+
+      summaryMetric(I("alert"),"Review required",review)
+  });
 }
 function training() {
   const filter = bookingStaffFilter("training",trainingPerson);
@@ -3139,11 +3159,13 @@ function payrollOverview(totals,staffScope) {
   const formatHours = minutes => hours(minutes).toLocaleString("en-GB")+" h";
   const variance = totals.Variance;
   const varianceLabel = variance < 0 ? "Below contract" : variance > 0 ? "Above contract" : "Contract difference";
-  return '<section class="summary-bar pay-overview" aria-label="Payroll summary">'+
-    '<div class="summary-primary"><span>Total payroll hours</span><strong>'+formatHours(totals["Total hours"])+'</strong><small>'+esc(staffScope)+'</small></div>'+
-    '<dl>'+summaryMetric("file","Contracted hours",formatHours(totals["Contracted hours"]))+
-    summaryMetric("overview",varianceLabel,formatHours(Math.abs(variance)))+
-    summaryMetric("clock","Overtime hours",formatHours(totals["Overtime hours"]))+'</dl></section>';
+  return summaryBar({
+    tab:"payroll", region:"Payroll summary", sectionClass:"pay-overview",
+    label:"Total payroll hours", value:formatHours(totals["Total hours"]), context:staffScope, disclosure:"Hours details",
+    metrics:summaryMetric(I("file"),"Contracted hours",formatHours(totals["Contracted hours"]))+
+      summaryMetric(I("overview"),varianceLabel,formatHours(Math.abs(variance)))+
+      summaryMetric(I("clock"),"Overtime hours",formatHours(totals["Overtime hours"]))
+  });
 }
 function payrollView({periods,start,end,locked,openVersion,record}) {
   const unlockEvent = locked && data.ledger.unlocks?.find(u=>u.weeks===locked.weeks && u.version===locked.version);
@@ -4625,10 +4647,7 @@ function sicknessForm(a, b, dutyDay=editorDutyDay) {
 
 }
 let leaveStaff = "",
-  leaveScope = "week", leaveTypeFilter = "", leaveBreakdownOpen = false;
-document.addEventListener("toggle", event=>{
-  if (event.target.id==="leaveBreakdown" && event.target.isConnected) leaveBreakdownOpen=event.target.open;
-},true);
+  leaveScope = "week", leaveTypeFilter = "";
 function leaveEntries(personIds, isInView, type="") {
   const entries = [];
   const records=workedEntries(data);
@@ -4762,16 +4781,15 @@ function leaveWindow() {
   const totals=new Map(leaveTypes.map(type=>[type,0]));
   for (const entry of entries) totals.set(entry.category,totals.get(entry.category)+leaveMinutes(entry));
   const total=[...totals.values()].reduce((sum,minutes)=>sum+minutes,0);
-  const heading='<span class="leave-total"><span>'+esc(leaveTypeFilter || "Total leave")+'</span><strong>'+hours(total)+
-    ' h</strong></span><span class="leave-summary-dates">'+esc(scopeTitle(leaveScope))+'</span>';
-  const summary=leaveTypeFilter ? '<div class="leave-summary-head">'+heading+'</div>' :
-    '<details id="leaveBreakdown"'+(leaveBreakdownOpen ? ' open' : '')+'><summary class="leave-summary-head">'+heading+
-    '<span class="leave-disclosure">Hours by type '+I("down")+'</span></summary><dl class="leave-breakdown">'+
-    [...totals].map(([category,minutes])=>'<div><dt>'+leaveSymbol(category)+esc(category)+'</dt><dd>'+hours(minutes)+' h</dd></div>').join("")+
-    '</dl></details>';
+  const summary=summaryBar({
+    tab:"leave", region:"Leave hours", sectionClass:"leave-rollup", totalClass:"leave-total",
+    label:leaveTypeFilter || "Total leave", value:hours(total)+" h", context:scopeTitle(leaveScope),
+    disclosure:!leaveTypeFilter && "Hours by type",
+    metrics:leaveTypeFilter ? "" : [...totals].map(([category,minutes])=>summaryMetric(leaveSymbol(category),category,hours(minutes)+" h")).join("")
+  });
   const locked=leaveScope==="week" && lockedPeriod(data.ledger,week*7);
   return managementHeader("Leave","Book leave","teamLeave","leave",leaveScope,leaveStaff)+
-    '<section class="leave-rollup" aria-label="Leave hours">'+summary+'</section>'+(locked ? lockBanner(locked) : '')+
+    summary+(locked ? lockBanner(locked) : '')+
     (entries.length ? '<div class="leave-list"><h3>Leave records <span>'+entries.length+'</span></h3>'+
       entries.map(e=>leaveListItem(e,false,!leaveTypeFilter)).join("")+'</div>' :
       '<div class="leave-empty">'+I("cal")+'<div><strong>No leave in this view</strong><p>'+

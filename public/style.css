@@ -1484,21 +1484,6 @@ summary {
 .removal-gaps { background: #faf0db; border-radius: var(--button-radius); padding: 4px 10px; }
 .removal-gaps summary { color: var(--text-warning); }
 .removal-note svg { margin-inline-end: 5px; vertical-align: -.1em; }
-.leave-total {
-  padding: 10px 12px;
-  background: var(--sky-pale);
-  border-radius: 8px;
-}
-
-.leave-breakdown {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 20px;
-  margin: 6px 0 0;
-}
-.leave-breakdown > div { display: flex; gap: 6px; }
-.leave-breakdown dd { margin: 0; font-weight: var(--weight-semibold); }
-
 body:has(> #connectionVeil) > :not(#connectionVeil) {
   display: none !important;
 }
@@ -1630,7 +1615,6 @@ body:has(> #connectionVeil) > :not(#connectionVeil) {
 }
 .drawer-main > [data-deleteagency] { margin-block-start: 16px; }
 .drawer-main > [data-agencynew]:first-child { margin-block-end: 16px; }
-.pane .leave-total { margin: 16px 0; }
 /* Staffing checks use the same gap card in the week list and the day drawer. */
 .checks-day, .day-gaps {
   container: staffing-cards / inline-size;
@@ -2593,7 +2577,7 @@ button.metric-alert:hover { border-color: #bb935d; background: #fbefd9; }
   .drawer-main fieldset { min-inline-size: 0; }
   :is(input, select, textarea) { accent-color: var(--action); }
   :is(.searchbox, .ctrl):focus-within { outline: 2px solid var(--action); outline-offset: 2px; }
-  .leave-total, .demo-note, .empty-published { border-inline-start: 3px solid var(--brand-sky); }
+  .demo-note, .empty-published { border-inline-start: 3px solid var(--brand-sky); }
   .cover-scroll, .payScroll { border: 1px solid var(--line); border-radius: var(--button-radius); }
   .payScroll thead th, .cover-scroll thead th { color: white; background: var(--brand-navy); }
   .cover-scroll thead th:first-child { z-index: 6; }
@@ -3092,16 +3076,16 @@ button.audit-latest:hover { border-color: var(--brand-sky); background: #f8fcff;
   .pay-period-title, .pay-status { margin-inline-end: .8rem; }
 }
 
-/* Leave uses the same title bar, staff picker and drawer controls as the other manager tabs. */
-.leave-rollup {
+/* Shared headline and expandable figures for the manager tabs. */
+.summary-bar {
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: white;
 }
-.leave-summary-head {
+.summary-head {
   display: grid;
-  grid-template: "flower total dates disclosure" auto / auto auto 1fr auto;
+  grid-template: "flower total dates disclosure" auto / auto auto minmax(0,1fr) auto;
   align-items: center;
   gap: 8px 16px;
   padding: 12px 18px;
@@ -3109,29 +3093,22 @@ button.audit-latest:hover { border-color: var(--brand-sky); background: #f8fcff;
   background: var(--navy-surface);
   list-style: none;
 }
-summary.leave-summary-head { cursor: pointer; }
-summary.leave-summary-head::-webkit-details-marker { display: none; }
-summary.leave-summary-head:focus-visible { outline: 3px solid var(--brand-sky); outline-offset: -4px; }
-.leave-summary-head::before {
+.training-total, .pay-overview { margin-block: 1rem; }
+summary.summary-head { cursor: pointer; }
+summary.summary-head::-webkit-details-marker { display: none; }
+summary.summary-head:focus-visible { outline: 3px solid var(--brand-sky); outline-offset: -4px; }
+.summary-head::before {
   content: "";
   grid-area: flower;
   width: 2.6rem;
   aspect-ratio: 1;
   background: var(--flower-blue) center / contain no-repeat;
 }
-.pane .leave-summary-head .leave-total {
-  grid-area: total;
-  display: grid;
-  gap: 1px;
-  padding: 0;
-  margin: 0;
-  background: none;
-  border: 0;
-}
-.leave-total > span, .leave-summary-dates, .leave-disclosure { font-size: var(--text-compact); }
-.leave-total > strong { font-size: var(--text-panel); line-height: var(--leading-heading); font-variant-numeric: tabular-nums; }
-.leave-summary-dates { grid-area: dates; color: var(--text-inverse-muted); }
-.leave-disclosure {
+.summary-total { grid-area: total; display: grid; gap: 1px; }
+.summary-total > span, .summary-context, .summary-disclosure { font-size: var(--text-compact); font-weight: var(--weight-semibold); }
+.summary-total > strong { font-size: var(--text-panel); line-height: var(--leading-heading); font-variant-numeric: tabular-nums; }
+.summary-context { grid-area: dates; color: var(--text-inverse-muted); overflow-wrap: anywhere; }
+.summary-disclosure {
   grid-area: disclosure;
   display: inline-flex;
   align-items: center;
@@ -3141,12 +3118,12 @@ summary.leave-summary-head:focus-visible { outline: 3px solid var(--brand-sky); 
   border-radius: var(--button-radius);
   font-weight: var(--weight-semibold);
 }
-.leave-summary-head:hover .leave-disclosure { background: #ffffff17; }
-#leaveBreakdown[open] .leave-disclosure svg { transform: rotate(180deg); }
-.leave-rollup .leave-breakdown { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); margin: 0; gap: 1px; background: var(--line); }
-.leave-breakdown > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 14px; background: white; }
-.leave-breakdown dt { display: flex; align-items: center; gap: 8px; font-size: var(--text-compact); }
-.leave-breakdown dd { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.summary-head:hover .summary-disclosure { background: #ffffff17; }
+.summary-bar details[open] .summary-disclosure svg { transform: rotate(180deg); }
+.summary-breakdown { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); margin: 0; gap: 1px; background: var(--line); }
+.summary-breakdown > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 14px; background: white; }
+.summary-breakdown dt { display: flex; align-items: center; gap: 8px; font-size: var(--text-compact); }
+.summary-breakdown dd { margin: 0; font-weight: var(--weight-semibold); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .leave-list, .leave-history { container-type: inline-size; }
 .leave-list { margin-block-start: 16px; }
 .leave-list h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: var(--text-body); }
@@ -3174,7 +3151,15 @@ summary.leave-summary-head:focus-visible { outline: 3px solid var(--brand-sky); 
 }
 .leave-symbol { width: 2.2rem; height: 2.2rem; flex: none; }
 .leave-symbol svg { width: 100%; height: 100%; }
-.leave-breakdown .leave-symbol { width: 1.7rem; height: 1.7rem; padding: 5px; }
+.summary-breakdown dt > svg {
+  flex: none;
+  border-radius: var(--button-radius);
+  background: var(--sky-pale);
+  color: var(--action);
+}
+.summary-breakdown > div:nth-child(2) dt > svg { background: #f1eaf8; color: var(--brand-purple); }
+.summary-breakdown > div:nth-child(3) dt > svg { background: #fff1db; color: var(--text-warning); }
+.summary-breakdown dt > svg, .summary-breakdown .leave-symbol { width: 1.7rem; height: 1.7rem; padding: 5px; }
 .leave-sources, #unrosteredSource { display: grid; justify-items: start; gap: 8px; }
 #unrosteredSource[hidden] { display: none; }
 .leave-when { font-size: var(--text-compact); font-variant-numeric: tabular-nums; }
@@ -3235,17 +3220,23 @@ summary.leave-summary-head:focus-visible { outline: 3px solid var(--brand-sky); 
 }
 @media (max-width: 760px) {
   .booking-filters .field:has(#leaveTypeFilter) { grid-column: 1/-1; }
-  .leave-summary-head {
+  .summary-head {
     grid-template: "flower total disclosure" auto "flower dates disclosure" auto / auto minmax(0,1fr) auto;
     gap: 2px 10px;
     padding: 10px 12px;
   }
-  .leave-summary-head::before { width: 2rem; }
-  .leave-summary-dates, .leave-disclosure { font-size: var(--text-caption); }
-  .leave-rollup .leave-breakdown { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .summary-head::before { width: 2rem; }
+  .summary-context, .summary-disclosure { font-size: var(--text-caption); }
+  .summary-breakdown { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .summary-breakdown > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
 @media (max-width: 460px) {
-  .leave-rollup .leave-breakdown { grid-template-columns: 1fr; }
+  .summary-head {
+    grid-template: "flower total total" auto "dates dates disclosure" auto / auto minmax(0,1fr) auto;
+    row-gap: 8px;
+  }
+  div.summary-head .summary-context { grid-column: 1 / -1; }
+  .summary-breakdown { grid-template-columns: 1fr; }
 }
 @media (min-width: 761px) {
   .booking-filters .field:has(#leaveTypeFilter) { width: clamp(12rem,17vw,16rem); }
@@ -3335,51 +3326,6 @@ summary.leave-summary-head:focus-visible { outline: 3px solid var(--brand-sky); 
   .training-session { grid-template-columns: minmax(0,1fr); padding: .8rem; }
   .training-records { grid-row: 2; }
   .training-session > .btn { justify-self: start; }
-}
-
-.summary-bar {
-  display: grid; grid-template-columns: minmax(12rem,.9fr) minmax(0,2.1fr);
-  margin-block: 1rem; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: white;
-}
-.summary-primary {
-  display: grid; grid-template-columns: minmax(0,1fr) auto; align-content: center; gap: 2px;
-  padding: 12px 18px; background: var(--navy-surface); color: var(--text-inverse);
-}
-.summary-primary::after {
-  content: ""; grid-column: 2; grid-row: 1 / span 3; align-self: center;
-  width: clamp(2.2rem,4vw,4rem); aspect-ratio: 1;
-  background: var(--flower-blue) center / contain no-repeat; opacity: .7;
-}
-.summary-primary > * { grid-column: 1; }
-.summary-primary span { font-size: var(--text-compact); font-weight: var(--weight-semibold); }
-.summary-primary strong { font-size: var(--text-panel); line-height: var(--leading-heading); }
-.summary-primary small { color: var(--text-inverse-muted); overflow-wrap: anywhere; }
-.summary-bar dl { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); align-items: center; margin: 0; }
-.summary-bar dl > div {
-  --inset: clamp(.6rem,1.3vw,1.5rem);
-  position: relative; padding: .35rem var(--inset) .35rem calc(var(--inset) + 3.3rem);
-}
-.summary-bar dl > div + div { border-inline-start: 1px solid var(--line); }
-.summary-bar dt { color: var(--muted); font-size: var(--text-compact); }
-.summary-bar dt svg { position: absolute; inset-inline-start: var(--inset); top: 50%; transform: translateY(-50%); width: 2.7rem; height: 2.7rem; padding: .65rem; border-radius: 50%; background: var(--sky-pale); color: var(--action); }
-.summary-bar dl > div:nth-child(2) svg { background: #f1eaf8; color: var(--brand-purple); }
-.summary-bar dl > div:nth-child(3) svg { background: #fff1db; color: var(--text-warning); }
-.summary-bar dd { margin: 0; font-weight: var(--weight-bold); font-variant-numeric: tabular-nums; }
-@media (max-width: 58em) {
-  .summary-bar { grid-template-columns: minmax(0,1fr); }
-  .summary-primary { padding: 10px 14px; }
-  .summary-bar dl { padding-block: .65rem; }
-}
-@media (max-width: 40em) {
-  .summary-primary { grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 2px 8px; }
-  .summary-primary::after { grid-column: 1; grid-row: 1 / span 2; width: 2rem; }
-  .summary-primary > * { grid-column: 2; }
-  .summary-primary strong { grid-column: 3; grid-row: 1 / span 2; }
-  .summary-bar dl { grid-template-columns: minmax(0,1fr); padding-block: 0; }
-  .summary-bar dl > div { display: flex; justify-content: space-between; padding: .45rem .75rem; }
-  .summary-bar dl > div + div { border-inline-start: 0; border-top: 1px solid var(--line); }
-  .summary-bar dt { display: flex; align-items: center; gap: .55rem; }
-  .summary-bar dt svg { position: static; transform: none; width: 1.8rem; height: 1.8rem; padding: .4rem; }
 }
 
 #attendanceFilterHint { grid-column: 1/-1; margin: 0; color: var(--muted); }
