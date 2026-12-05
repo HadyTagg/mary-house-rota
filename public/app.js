@@ -1459,7 +1459,7 @@ function impact() {
     (relevant.length ? "warn" : "") +
     '"><div class="impact-title">' +
     I(relevant.length ? "alert" : "shield") +
-    (relevant.length ? "Staffing gap" : "Staffing check") +
+    (relevant.length ? "Gaps remaining if you save this shift" : "Staffing check") +
     "</div>" +
     (shiftRole!==staffingIntent.role ? "<p>The assigned role changed from "+esc(roleText(staffingIntent.role))+" to "+
       esc(roleText(shiftRole))+". Saving will allocate this duty as "+esc(roleText(shiftRole))+".</p>" : "") +
