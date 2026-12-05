@@ -2677,20 +2677,20 @@ button.metric-alert:hover { border-color: #bb935d; background: #fbefd9; }
 .directory-archive { gap: 7px; min-height: 38px; font-size: var(--text-compact); cursor: pointer; }
 .directory-archive input { width: 1rem; height: 1rem; margin: 0; }
 .member-actions { display: flex; align-items: center; gap: 8px; }
-.working-arrangements {
+:is(.working-arrangements, .role-list) {
   min-width: 0; border: 1px solid var(--line); border-radius: var(--button-radius);
 }
-.drawer-main .working-arrangements h3 {
+.drawer-main :is(.working-arrangements, .role-list) h3 {
   margin: 0; padding: .5rem .8rem; border-radius: var(--button-radius) var(--button-radius) 0 0;
   background: var(--sky-pale); color: var(--brand-navy); font-size: var(--text-body);
 }
-.working-arrangements > .btn {
+:is(.working-arrangements, .role-list) > .btn {
   width: 100%; display: grid; grid-template-columns: auto minmax(0,1fr) auto;
   align-items: center; gap: .65rem; text-align: start; min-height: 48px; padding: .55rem .8rem;
   border: 0; border-top: 1px solid var(--line); border-radius: 0; box-shadow: none;
 }
-.working-arrangements > .btn:last-child { border-radius: 0 0 var(--button-radius) var(--button-radius); }
-.working-arrangements > .btn:focus-visible { outline-offset: -3px; }
+:is(.working-arrangements, .role-list) > .btn:last-child { border-radius: 0 0 var(--button-radius) var(--button-radius); }
+:is(.working-arrangements, .role-list) > .btn:focus-visible { outline-offset: -3px; }
 .arrangement-icon {
   display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: var(--button-radius);
   color: var(--action); background: var(--sky-pale);
@@ -3367,8 +3367,14 @@ button.audit-latest:hover { border-color: var(--brand-sky); background: #f8fcff;
   .booking-filters .field:has(#trainingStatus) { grid-column: 1/-1; }
 }
 
-.role-list-label, #currentRoleIcon { display: inline-flex; align-items: center; gap: .6rem; }
-.role-list-label { min-width: 0; overflow-wrap: anywhere; }
+#currentRoleIcon { display: inline-flex; align-items: center; gap: .6rem; }
+.role-list .btn { font-size: var(--text-body); }
+.role-list .role-edit { display: inline-flex; align-items: center; gap: .3rem; color: var(--action); font-size: var(--text-compact); }
+.role-list .rolecount { margin-inline-start: .25rem; }
+.role-list > p { margin: 0; padding: .7rem .8rem; color: var(--muted); }
+.archived-role-list { margin-top: .85rem; }
+.archived-role-list summary { padding: .7rem .8rem; color: var(--muted); cursor: pointer; font-weight: var(--weight-semibold); }
+.archived-role-list summary:focus-visible { outline-offset: -3px; }
 .directory-mark svg { width: 1.1rem; height: 1.1rem; }
 .role-icon-picker { min-inline-size: 0; }
 .role-icon-picker summary {

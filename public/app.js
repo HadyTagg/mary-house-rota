@@ -3690,7 +3690,8 @@ document.addEventListener("click", async (ev) => {
         closePanel(true); render(true); manageShiftTypes(); toast(input.type==="deleteShiftType" ? "Shift retirement saved" : "Shift type saved"); return;
       }
       if (input.type === "role") {
-        formChanged = false; render(true); manageRoles(); toast("Role saved"); return;
+        const savedId = input.id || roleList(data).find(r=>r.name===roleTitle(input.name.trim()))?.id;
+        manageRoles(savedId); toast("Role saved"); return;
       }
       closePanel(true);
       render(true);
@@ -4082,23 +4083,25 @@ function profileForm(id) {
       $("#staffRole").closest("label").outerHTML=profileRoleField(p,readDay("roleDay"),chosenRole);
   });
 }
-function manageRoles() {
-  panel(
-    "Manage roles",
-    "Settings",
-    button("Create role", "newRole", "plus", "btn primary") +
-      roleList(data)
-        .map(
-          (r) =>
-            '<div class="listitem flex"><span class="role-list-label"><span class="directory-mark">' + I(r.icon) + '</span>' +
-            esc(r.name) +
-            (r.archived ? " · Archived" : "") +
-            "</span>" +
-            command("Edit role", "editrole", r.id, "pencil") +
-            "</div>",
-        )
-        .join(""),
-  );
+function manageRoles(focusId) {
+  const roles = roleList(data);
+  const active = roles.filter(role=>!role.archived);
+  const archived = roles.filter(role=>role.archived);
+  const row = role => '<button type="button" class="btn" data-editrole="'+esc(role.id)+'" aria-label="Edit '+esc(role.name)+'">'+
+    '<span class="arrangement-icon">'+I(role.icon)+'</span><span class="arrangement-label">'+esc(role.name)+'</span>'+
+    '<span class="role-edit">'+I("pencil")+'Edit</span></button>';
+  const archivedSection = archived.length ? '<details class="role-list archived-role-list"'+
+    (archived.some(role=>role.id===focusId) ? ' open' : '')+'><summary>Archived roles <span class="rolecount">'+archived.length+
+    '</span></summary>'+archived.map(row).join("")+'</details>' : '';
+  panel("Manage roles","Settings",
+    '<section class="role-list" aria-labelledby="activeRolesHeading"><h3 id="activeRolesHeading">Active roles '+
+    '<span class="rolecount">'+active.length+'</span></h3>'+
+    (active.length ? active.map(row).join("") : '<p>No active roles.</p>')+'</section>'+archivedSection,
+    button("Create role","newRole","plus","btn primary"));
+  if (focusId !== undefined) {
+    const target = focusId && drawer.querySelector('[data-editrole="'+CSS.escape(focusId)+'"]');
+    (target || drawer.querySelector('[data-action="newRole"]')).focus();
+  }
 }
 function roleIconPicker(selected) {
   const groups = Object.entries(roleIconGroups).map(([group,icons]) =>
@@ -4134,6 +4137,7 @@ function editRole(id) {
       icon: drawer.querySelector('[name="roleIcon"]:checked').value,
       archived: $("#roleStatus")?.value === "archived",
     }),
+    command("Back to roles","backtoroles",id || "","left")+button("Save role","commitDecision","check","btn primary"),
   );
   drawer.querySelector(".role-icon-picker").onchange = ({target}) => {
     $("#currentRoleIcon").innerHTML = I(target.value)+esc(roleIconLabels[target.value]);
@@ -5089,6 +5093,7 @@ document.addEventListener("click", (ev) => {
     deleteshifttype: () => confirmShiftTypeDeletion(k.deleteshifttype),
     editshifttype: () => shiftTypeForm(k.editshifttype),
     editrole: () => editRole(k.editrole),
+    backtoroles: () => manageRoles(k.backtoroles),
     sickness: () => {
       const a = data.shifts.find((s) => s.id === k.sickness);
       const original = bookingFor(data, a.id,"Sick leave");
