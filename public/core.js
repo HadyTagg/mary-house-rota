@@ -2337,10 +2337,7 @@ export function applyDecision(data, input, actor, stamp) {
         : {
             support: input.support,
             senior: input.senior,
-            nurse:
-              input.nurse === undefined
-                ? targetFor(data, input.day, input.band, "Registered nurse")
-                : input.nurse,
+            ...(input.nurse === undefined ? {} : {nurse:input.nurse}),
           };
     if (
       (input.counts &&

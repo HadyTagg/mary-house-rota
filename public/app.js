@@ -116,14 +116,14 @@ function useLoadedRota(rota) {
 }
 async function renderNavigatedWeek() {
   render();
-  if (tab !== "overview" && tab !== "checks") return;
+  if (!["rota","overview","checks"].includes(tab)) return;
   const box = $("#content");
   box.inert = true;
   box.setAttribute("aria-busy", "true");
   try {
     const latest = await api("rota");
     // A later navigation or save can replace this view before the read returns.
-    if (box.isConnected && latest.ledger.rev > data.ledger.rev) {
+    if (box.isConnected && drawer.hidden && latest.ledger.rev > data.ledger.rev) {
       const weekControl = document.activeElement.closest("#prev,#next,#jumpWeek")?.id;
       useLoadedRota(latest);
       render(true);
@@ -519,7 +519,8 @@ function content() {
     box.innerHTML = training();
     return;
   }
-  const first = Math.max(week*7,londonDay());
+  // On Monday morning the previous week's last actionable gap can still belong to Sunday Night.
+  const first = Math.min(week*7+6, Math.max(week*7,londonDay()));
   const gridDay=gap=>gapShiftDay(gap)<first ? gap.day : gapShiftDay(gap);
   const g = gaps().filter(x => gridDay(x)>=first && gridDay(x)<week*7+7),
     days = Array.from({ length: 7 }, (_, i) => week * 7 + i),
@@ -811,7 +812,9 @@ function overviewView() {
       }).join("")+'</tr>').join("");
     return '<tbody><tr class="cover-band"><th scope="rowgroup">'+(daily ? "Daily cover" : band)+'</th>'+status+'</tr>'+rows+'</tbody>';
   }).join("");
-  return '<section class="shift-overview"><h2>Shift overview</h2><p>Available staff / target at the point where cover is tightest. Select a status for times and all staffing targets.</p>'+
+  const carryIn=gaps().find(g=>gapShiftDay(g)<days[0]);
+  const carryLink=carryIn ? '<p><button class="btn" data-day="'+days[0]+'">'+I("cal")+'View '+short(days[0])+' gaps carried over from '+short(gapShiftDay(carryIn))+'</button></p>' : "";
+  return '<section class="shift-overview"><h2>Shift overview</h2><p>Available staff / target when cover is tightest, by shift start date. Staffing checks show gaps from today onwards.</p>'+carryLink+
     '<div class="cover-scroll" role="region" aria-label="Weekly staffing by shift" tabindex="0"><table aria-label="Shift staffing overview">'+
     '<thead><tr><th scope="col">Shift and role</th>'+days.map(d=>'<th scope="col">'+short(d)+'</th>').join("")+
     '</tr></thead>'+sections+'</table></div></section>';
@@ -834,8 +837,11 @@ function showCoverBreakdown(band, index) {
         (s.need ? ' / '+s.need+(s.have < s.need ? ' ↓' : ' ✓') : ' · No target')+'</strong></p>').join("")+'</section>');
   }
   const day = week*7+index;
+  const tightest=limitingCoverInterval([...shift.values()].flat());
+  const targetDay=tightest ? dayOfMinute(tightest.start) : day;
   panel(band === "Daily" ? "Daily cover" : band+" shift", long(day), sections.join("") || '<p>No staffing targets apply and no roles are selected for this section.</p>',
-    '<button class="btn" data-action="rules" data-target-band="'+band+'" data-target-day="'+day+'">'+I("shield")+'Edit staffing targets</button>');
+    '<button class="btn" data-action="rules" data-target-band="'+band+'" data-target-day="'+targetDay+'">'+I("shield")+'Edit staffing targets'+
+    (targetDay!==day ? ' · '+short(targetDay) : '')+'</button>');
 }
 function checks() {
   return (

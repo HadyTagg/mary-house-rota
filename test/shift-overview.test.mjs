@@ -43,6 +43,23 @@ test("the next scheduled setting is specific to the role, band and date, includi
   assert.equal(nextStaffingTargetDay(data,0,"Early",null),7);
 });
 
+test("saving senior and support minima through the older form does not schedule a nurse target", () => {
+  const data=demoRota(), role="Registered nurse";
+  const save=(type,fields)=>applyDecision(data,{type,rev:data.ledger.rev,...fields},"manager","2026-12-05T12:00:00Z");
+  save("target",{day:9,band:"Early",senior:2,support:3});
+  save("target",{day:7,band:"Early",counts:{[role]:1}});
+  assert.equal(nextStaffingTargetDay(data,7,"Early",role),undefined);
+  const gaps=staffing(data,1).filter(g=>g.role===role);
+  assert.equal(gaps.length,7);
+  assert.ok(gaps.every(g=>g.have===0 && g.need===1));
+  assert.ok(shiftStaffingOverview(data,1).Early.every(roles=>limitingCoverInterval(roles.get(role)).need===1));
+  save("publish",{week:1,reason:"Review uncovered shifts"});
+  assert.deepEqual(data.ledger.publications.at(-1).gaps.filter(g=>g.role===role),gaps);
+  save("target",{day:9,band:"Early",senior:2,support:3,nurse:0});
+  assert.deepEqual(staffing(data,1).filter(g=>g.role===role).map(g=>g.day),[7,8]);
+  assert.deepEqual(data.ledger.publications.at(-1).gaps.filter(g=>g.role===role),gaps);
+});
+
 test("weekly overview has the same short intervals as staffing checks for every shift and role", () => {
   const data=seed();
   for (const week of [0,1]) {

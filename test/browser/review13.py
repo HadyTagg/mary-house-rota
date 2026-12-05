@@ -130,7 +130,7 @@ def run(page,staff,base,manager,api,state,decision,allocation,payroll,report,pub
     assert frozen in state()["ledger"]["periods"] and original_issue in state()["ledger"]["publications"]
     print("PASS MHR-080/081 cancellation, restored times, zero and four-hour RN outcomes, historical open/sign/unlock controls, signed PDFs, immutable prior issue and handovers",flush=True)
 
-def with_accounts(browser,url,password,scenario):
+def with_accounts(browser,url,password,scenario, *, fixed_time=None):
     """Exercise separate manager and staff sessions on PostgreSQL or the phone preview."""
     from findings import login,launch_browser
     phone=password is None
@@ -142,6 +142,8 @@ def with_accounts(browser,url,password,scenario):
             clients.append(client)
             page=client.new_page()
         else:page=context.new_page()
+        if fixed_time:
+            page.clock.set_fixed_time(fixed_time)
         page.set_default_timeout(7000)
         page.goto(url)
         return page,page.frame_locator("iframe") if phone else page
