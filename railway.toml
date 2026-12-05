@@ -1,3 +1,4 @@
 [deploy]
+preDeployCommand = ["node migrations/railway-december-demo.mjs"]
 startCommand = "node server.mjs"
 healthcheckPath = "/"
