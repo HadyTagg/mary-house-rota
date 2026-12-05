@@ -2750,3 +2750,6 @@ button.metric-alert:hover { border-color: #bb935d; background: #fbefd9; }
 
 .shift-type-actions {display:flex;align-items:center;gap:.35rem}
 .shift-type-fixed {display:inline-flex;align-items:center;gap:.35rem;color:var(--muted);font-size:var(--text-compact)}
+
+.shift-type-section + .shift-type-section {margin-top:1.25rem}
+.shift-type-section h3 {margin:0 0 .5rem;color:var(--ink)}

@@ -66,20 +66,25 @@ const fixedShiftKinds = ["Custom", "Split"];
 export function isFixedShiftKind(kind) {
   return fixedShiftKinds.includes(kind);
 }
-export function shiftKinds(ledger, day) {
+const shiftNameOrder = new Intl.Collator("en-GB",{sensitivity:"base",numeric:true});
+export function shiftKinds(ledger, day = londonDay()) {
   const added = Object.keys(ledger?.shiftTypes ?? {}).filter(id => !Object.hasOwn(templates,id));
-  added.sort((a,b) => shiftName(ledger,a,day).localeCompare(shiftName(ledger,b,day),"en-GB"));
-  return [...Object.keys(templates), ...added];
+  return [...Object.keys(templates), ...added].sort((a,b) => Number(isFixedShiftKind(a))-Number(isFixedShiftKind(b)) ||
+    shiftNameOrder.compare(shiftName(ledger,a,day),shiftName(ledger,b,day)));
 }
 export function namedShiftKinds(ledger, day) {
   return shiftKinds(ledger,day).filter(id => !isFixedShiftKind(id));
 }
-export function activeShiftKinds(ledger, day) {
-  return shiftKinds(ledger,day).filter(id => !ledger.shiftTypes?.[id]?.archived);
+export function shiftRetiredOn(ledger, kind, day) {
+  const type = ledger?.shiftTypes?.[kind];
+  return type?.retiredFrom != null ? day >= type.retiredFrom : !!type?.archived;
+}
+export function activeShiftKinds(ledger, day = londonDay()) {
+  return shiftKinds(ledger,day).filter(id => !shiftRetiredOn(ledger,id,day));
 }
 function checkBookableKind(ledger,kind,day,prior) {
-  if (ledger.shiftTypes?.[kind]?.archived && prior?.kind !== kind)
-    throw Error(shiftName(ledger,kind,day)+" has been deleted. Choose another shift type.");
+  if (shiftRetiredOn(ledger,kind,day) && !(prior?.kind === kind && prior.day === day))
+    throw Error(shiftName(ledger,kind,day)+" is retired on this date. Choose another shift type.");
 }
 function knownShift(ledger, kind) {
   return typeof kind === "string" && (Object.hasOwn(templates,kind) || Object.hasOwn(ledger?.shiftTypes ?? {},kind));
@@ -99,20 +104,20 @@ export function shiftTemplates(data, day) {
 }
 function saveShiftType(ledger, input, stamp) {
   const creating = input.id == null;
-  if (!creating && (!knownShift(ledger,input.id) || ledger.shiftTypes?.[input.id]?.archived)) throw Error("Choose an existing shift type.");
   const name = typeof input.name === "string" ? input.name.trim().replace(/\s+/g," ") : "";
   if (!name || name.length > 40) throw Error("Enter a shift name of up to 40 characters.");
   const reserved = [...fixedShiftKinds, "Daily", "Daily cover", "Training", "Unavailable", "Times unconfirmed", ...leaveTypes];
   // Clients predating the date field start a rename on the day it is saved.
   const from = creating ? -Infinity : input.day === undefined ? londonDay(stamp) : input.day;
   if (!creating && !validDay(from)) throw Error("Choose a valid effective date.");
+  if (!creating && (!knownShift(ledger,input.id) || shiftRetiredOn(ledger,input.id,from))) throw Error("Choose an existing shift type for this date.");
   const history = ledger.shiftNameChanges?.[input.id] ?? [];
   const until = history.find(change=>change.day>from)?.day ?? Infinity;
   const sameName = other => other.localeCompare(name,"en-GB",{sensitivity:"base"}) === 0;
   // Test every name that overlaps this change, including already scheduled renames.
-  const collision = shiftKinds(ledger).some(id => id !== input.id && (shiftBands.includes(id) || !ledger.shiftTypes?.[id]?.archived) &&
+  const collision = shiftKinds(ledger).some(id => id !== input.id && !shiftRetiredOn(ledger,id,creating ? londonDay(stamp) : from) &&
     (sameName(shiftName(ledger,id,from)) || ledger.shiftNameChanges?.[id]?.some(change =>
-      from < change.day && change.day < until && sameName(change.name))));
+      from < change.day && change.day < until && !shiftRetiredOn(ledger,id,change.day) && sameName(change.name))));
   if (reserved.some(sameName) || collision)
     throw Error("That name is already in use for these dates. Choose another shift name.");
   if (creating) {
@@ -515,63 +520,87 @@ function recordedRoleTarget(entry, role) {
   return entry.counts?.[role] ?? entry[targetKeys[role]];
 }
 export function targetFor(data, day, band, role) {
+  if (shiftRetiredOn(data.ledger,band,day)) return 0;
   const latest = latestEffective(data.ledger?.targets, day, "day", entry =>
     entry.band === band && Number.isInteger(recordedRoleTarget(entry,role)));
   return latest ? recordedRoleTarget(latest,role) :
     data.minima.find(b => b.name === band && b.role === role)?.need ?? 0;
 }
 export function nextStaffingTargetDay(data, day, band, role) {
+  const retire = data.ledger.shiftTypes?.[band]?.retiredFrom;
   let next;
   for (const entry of data.ledger.targets ?? []) {
-    if (entry.band !== band || entry.day <= day || (next !== undefined && next <= entry.day)) continue;
+    if (entry.band !== band || entry.day <= day || (retire != null && entry.day >= retire) || (next !== undefined && next <= entry.day)) continue;
     if (role === null ? entry.female : Number.isInteger(recordedRoleTarget(entry,role))) next = entry.day;
   }
   return next;
 }
 export function femaleTargetFor(data, day, band) {
-  const latest = latestEffective(data.ledger.targets, day, "day", entry => entry.female && entry.band === band);
+  const latest = !shiftRetiredOn(data.ledger,band,day) && latestEffective(data.ledger.targets, day, "day", entry => entry.female && entry.band === band);
   return latest?.female ?? { minimum: 0, roles: [] };
+}
+function bandHasTarget(data,day,band,roles) {
+  return femaleTargetFor(data,day,band).minimum > 0 || roles.some(role=>targetFor(data,day,band,role.id)>0);
 }
 export function hasStaffingTargetOnDay(data, day) {
   const roles = roleList(data);
-  return overviewBands.some(band => femaleTargetFor(data,day,band).minimum > 0 ||
-    roles.some(role => targetFor(data,day,band,role.id) > 0));
+  return targetBands(data.ledger,day).some(band=>bandHasTarget(data,day,band,roles));
 }
 export function matchesStaffingGap(data, gap, person, role) {
   if (gap.check !== "female") return role === gap.role;
   return data.ledger.profiles?.[person]?.sex === "Female" && gap.roles.includes(role);
 }
 export const shiftBands = ["Early", "Late", "Night"];
-export const overviewBands = [...shiftBands, "Daily"];
+export function targetBands(ledger, day) {
+  return [...activeShiftKinds(ledger,day).filter(id => !isFixedShiftKind(id)), "Daily"];
+}
 
+// Keep untargeted named duties on the existing team. A named window with a target
+// participates in handover on the calendar dates that target is in force.
 function staffingWindows(data, first, last) {
-  const windows = [];
+  const ledger = data.ledger;
+  const configured = new Set([...data.minima.map(t=>t.name), ...(ledger.targets ?? []).map(t=>t.band)]);
+  const bands = namedShiftKinds(ledger,first).filter(id => shiftBands.includes(id) || configured.has(id));
+  const roles = roleList(data);
+  const teams = [], checks = [];
   for (let day = first; day <= last; day++) {
     const times = shiftTemplates(data, day);
-    for (const name of shiftBands) {
+    for (const name of bands) {
+      if (shiftRetiredOn(ledger,name,day)) continue;
       const [s,e] = times[name];
       const start = day * 1440 + s;
-      windows.push({ name, day, start, end: start + clockMinutes(s,e) });
+      const end = Math.min(start + clockMinutes(s,e), (ledger.shiftTypes?.[name]?.retiredFrom ?? Infinity)*1440);
+      const window = {name, day, start, end};
+      checks.push(window);
+      if (shiftBands.includes(name)) {
+        teams.push(window);
+        continue;
+      }
+      const midnight = (day+1)*1440;
+      const from = bandHasTarget(data,day,name,roles) ? start : midnight;
+      const until = end <= midnight || bandHasTarget(data,day+1,name,roles) ? end : midnight;
+      if (from < until) teams.push({...window,start:from,end:until});
     }
   }
-  return windows;
+  teams.sort((a,b)=>a.start-b.start);
+  return {teams, checks, handovers:handoverWindows(teams)};
 }
 
 // For a non-standard booking keep the team it joined until that team's finish.
 function teamIntervals(shift, pair, windows, dutyStart=pair[0]) {
-  if (shiftBands.includes(shift.kind)) return [{name:shift.kind, pair}];
+  const day = dayOfMinute(dutyStart);
+  if (shift.kind !== "Long day" && windows.some(w=>w.name===shift.kind && w.day===day))
+    return [{name:shift.kind, pair}];
   if (shift.kind === "Long day") {
-    const day = dayOfMinute(dutyStart);
     const early = windows.find(w => w.day === day && w.name === "Early");
     const late = windows.find(w => w.day === day && w.name === "Late");
-    if (!early || !late) return [];
-    return [
-      {name:"Early", pair:[Math.max(pair[0],early.start), Math.min(pair[1],early.end)]},
-      {name:"Late", pair:[Math.max(pair[0],early.end,late.start), Math.min(pair[1],late.end)]},
-    ].filter(s => s.pair[0] < s.pair[1]);
+    const slices = [{name:shift.kind,pair}];
+    if (early) slices.push({name:"Early",pair:[Math.max(pair[0],early.start),Math.min(pair[1],early.end)]});
+    if (late) slices.push({name:"Late",pair:[Math.max(pair[0],early?.end ?? late.start,late.start),Math.min(pair[1],late.end)]});
+    return slices.filter(s=>s.pair[0]<s.pair[1]);
   }
   let cursor = dutyStart;
-  const slices = [];
+  const slices = isFixedShiftKind(shift.kind) ? [] : [{name:shift.kind,pair}];
   while (cursor < pair[1]) {
     const open = windows.filter(w => w.start <= cursor && w.end > cursor);
     const team = open.at(-1);
@@ -771,9 +800,8 @@ function sameStaffingFigures(a, b) {
 
 export function staffing(data, week, describeGap, describeCover) {
   const first = week * 7, last = first + 6;
-  const windows = staffingWindows(data, first-2, last+2);
-  const handovers = handoverWindows(windows);
-  const checks = windows.filter(w => w.day <= last && w.end > first*1440);
+  const {teams:windows, checks:allWindows, handovers} = staffingWindows(data,first-2,last+2);
+  const checks = allWindows.filter(w=>w.day<=last && w.end>first*1440);
   const targets = new Map();
   function addTarget(name, role) {
     if (!targets.has(name)) targets.set(name, new Set());
@@ -836,8 +864,9 @@ export function staffing(data, week, describeGap, describeCover) {
   }
 
   if (describeCover) {
+    const bands = new Set(["Daily",...checks.map(w=>w.name)]);
     for (const role of roleList(data))
-      for (const band of overviewBands) addTarget(band, role.id);
+      for (const band of bands) addTarget(band, role.id);
     for (const row of rows) addTarget(row.name, row.role);
   }
   const all = [];
@@ -908,10 +937,10 @@ export function staffing(data, week, describeGap, describeCover) {
 // Each shift belongs to its starting day. Keep the exact intervals so a brief shortage
 // or a target change after midnight remains visible in the weekly overview.
 export function shiftStaffingOverview(data, week) {
-  const overview = Object.fromEntries(overviewBands.map(band => [band,
-    Array.from({length:7}, () => new Map())]));
+  const overview = {};
   staffing(data, week, undefined, (day, band, role, interval) => {
-    const shift = overview[band][day - week*7];
+    const days = overview[band] ??= Array.from({length:7}, () => new Map());
+    const shift = days[day - week*7];
     if (!shift.has(role)) shift.set(role, []);
     const intervals = shift.get(role);
     const previous = intervals.at(-1);
@@ -1278,6 +1307,13 @@ function restoreFixedShiftTypes(ledger, today) {
 export function upgradeLedger(ledger, shifts, today = londonDay()) {
   // Historical standalone rows need a permanent reference for an in-place correction.
   let changed=restoreFixedShiftTypes(ledger,today);
+  // Undated deletions kept their staffing targets live up to this upgrade.
+  for (const entry of Object.values(ledger.shiftTypes ?? {})) {
+    if (!entry.archived) continue;
+    entry.retiredFrom ??= today;
+    delete entry.archived;
+    changed = true;
+  }
   for (const record of ledger.actuals) {
     if (record.id == null) { record.id=crypto.randomUUID(); changed=true; }
   }
@@ -1827,7 +1863,7 @@ export function shiftStaffingImpact(data,next,shift,proposed) {
   return {days,deficits};
 }
 export function hasRoleTarget(state,role,person,days) {
-  return [...days].some(day=>["Early","Late","Night","Daily"].some(band=>{
+  return [...days].some(day=>targetBands(state.ledger,day).some(band=>{
     if (targetFor(state,day,band,role)>0) return true;
     const female=femaleTargetFor(state,day,band);
     return female.minimum>0 && matchesStaffingGap(state,{check:"female",roles:female.roles},person,role);
@@ -2026,7 +2062,7 @@ export function agencyRequestsForGap(data,gap) {
   if (!requests.length) return [];
   if (gap.band==="Daily") return requests.filter(b=>ranges(b).some(([lo])=>dayOfMinute(lo)===gap.day));
   const window=[gap.day*1440+gap.start,gap.day*1440+gap.end];
-  const teams=staffingWindows(data,gap.day-2,gap.day+2), handovers=handoverWindows(teams);
+  const {teams,handovers}=staffingWindows(data,gap.day-2,gap.day+2);
   return requests.filter(b=>ranges(b).some(pair=>overlaps(pair,window) &&
     staffingIntervals(b,pair,teams,handovers,pair[0]).some(s=>s.name===gap.band && overlaps(s.pair,window))));
 }
@@ -2113,8 +2149,8 @@ export function applyDecision(data, input, actor, stamp) {
     requireOpenDates(l,input.to*7,input.to*7+6);
     const allocated=copySourceShifts(data,input.week);
     if (!allocated.length) throw Error("No allocated shifts in the source week.");
-    const source=allocated.filter(s=>!l.shiftTypes?.[s.kind]?.archived);
-    if (!source.length) throw Error("All shifts in this week use deleted shift types.");
+    const source=allocated.filter(s=>!shiftRetiredOn(l,s.kind,s.day+(input.to-input.week)*7));
+    if (!source.length) throw Error("All shifts use types retired by their destination date.");
     const next={...data,shifts:data.shifts.slice(),ledger:structuredClone(l)};
     for(const original of source){
       const shift={...original,id:crypto.randomUUID(),day:original.day+(input.to-input.week)*7,credit:shiftCredit(original.parts),rev:1,reason:""};
@@ -2195,9 +2231,13 @@ export function applyDecision(data, input, actor, stamp) {
   if ((input.type === "shiftType" || input.type === "deleteShiftType") && isFixedShiftKind(input.id))
     throw Error(input.id + " is a fixed shift type and cannot be edited or deleted.");
   if (input.type === "deleteShiftType") {
-    if (!knownShift(l,input.id) || l.shiftTypes?.[input.id]?.archived) throw Error("Choose an active shift type.");
+    const day = input.day === undefined ? londonDay(stamp) : input.day;
+    if (!validDay(day)) throw Error("Choose a valid retirement date.");
+    if (!knownShift(l,input.id) || shiftRetiredOn(l,input.id,londonDay(stamp))) throw Error("Choose an active shift type.");
+    const previous = l.shiftTypes?.[input.id]?.retiredFrom;
+    requireOpenEffective(l, Math.min(previous ?? day, day), previous == null ? [] : [Math.max(previous,day)]);
     const types = l.shiftTypes ??= {};
-    types[input.id] = {...types[input.id], archived:true};
+    types[input.id] = {...types[input.id], retiredFrom:day};
     l.rev++;
     return;
   }
@@ -2212,7 +2252,7 @@ export function applyDecision(data, input, actor, stamp) {
     if (!validDay(input.day)) throw Error("Choose an effective date.");
     const current = shiftTemplates(data,input.day);
     for (const kind of kinds) {
-      if (l.shiftTypes?.[kind]?.archived && (!shiftBands.includes(kind) || !Object.hasOwn(input.times ?? {},kind))) {
+      if (shiftRetiredOn(l,kind,input.day)) {
         times[kind] = current[kind].slice(0,2);
         continue;
       }
@@ -2227,8 +2267,9 @@ export function applyDecision(data, input, actor, stamp) {
       }
       times[kind] = pair;
     }
-    if (!(times.Early[0] < times.Late[0] && times.Late[0] < times.Night[0]))
-      throw Error(shiftBands.map(id => shiftName(l,id,input.day)).join(", ")+" must start in that order on the rota date.");
+    const orderedBands = shiftBands.filter(id=>!shiftRetiredOn(l,id,input.day));
+    if (orderedBands.some((id,i)=>i>0 && times[orderedBands[i-1]][0]>=times[id][0]))
+      throw Error(orderedBands.map(id => shiftName(l,id,input.day)).join(", ")+" must start in that order on the rota date.");
     requireOpenEffective(l,input.day,(l.shiftTimes || []).map(r=>r.day));
     l.shiftTimes = [...(l.shiftTimes || []).filter((r) => r.day !== input.day), {day:input.day,times,actor,stamp}];
     l.rev++;
@@ -2522,7 +2563,7 @@ export function applyDecision(data, input, actor, stamp) {
   } else if (input.type === "target") {
     if (
       !validDay(input.day) ||
-      !overviewBands.includes(input.band)
+      !targetBands(l,input.day).includes(input.band)
     )
       throw Error("Choose a valid target date and band.");
     const values = input.counts
@@ -2553,7 +2594,7 @@ export function applyDecision(data, input, actor, stamp) {
       throw Error("Targets must be whole numbers from 0 to 100.");
     if (input.female !== undefined) {
       const f = input.female;
-      if (!shiftBands.includes(input.band) || !f || !integer(f.minimum,100) || !Array.isArray(f.roles) ||
+      if (input.band === "Daily" || !f || !integer(f.minimum,100) || !Array.isArray(f.roles) ||
           (f.minimum > 0 && !f.roles.length))
         throw Error("Choose at least one counting role for a positive female shift staffing target and enter a whole number from 0 to 100.");
       const known = roleList(data);
@@ -2566,9 +2607,9 @@ export function applyDecision(data, input, actor, stamp) {
     for (const role of roleList(data)) {
       const key = targetKeys[role.id];
       if ((values.counts?.[role.id] ?? values[key]) == null) continue;
-      requireOpenEffective(l,input.day,sameBand.filter(r=>(r.counts?.[role.id] ?? r[key]) != null).map(r=>r.day));
+      requireOpenEffective(l,input.day,[l.shiftTypes?.[input.band]?.retiredFrom,...sameBand.filter(r=>(r.counts?.[role.id] ?? r[key]) != null).map(r=>r.day)]);
     }
-    if (values.female) requireOpenEffective(l,input.day,sameBand.filter(r=>r.female).map(r=>r.day));
+    if (values.female) requireOpenEffective(l,input.day,[l.shiftTypes?.[input.band]?.retiredFrom,...sameBand.filter(r=>r.female).map(r=>r.day)]);
     l.targets.push({
       day: input.day,
       band: input.band,
@@ -2599,7 +2640,7 @@ export function applyDecision(data, input, actor, stamp) {
       actor,
       stamp,
       reason,
-      gaps:gaps.map(g=>gapShiftDay(g)<input.week*7 ? {...g,bandLabel:shiftName(l,g.band,gapShiftDay(g))} : g),
+      gaps:gaps.map(g=>gapShiftDay(g)<input.week*7 || g.band.startsWith("shift-") ? {...g,bandLabel:shiftName(l,g.band,gapShiftDay(g))} : g),
       dailyMet,
       warnings,
       minima: structuredClone(data.minima),

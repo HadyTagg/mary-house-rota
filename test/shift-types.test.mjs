@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {demoRota} from "../seed.mjs";
-import {activeShiftKinds, applyDecision, saveMetadata, shiftKinds, shiftName, shiftTemplates, staffing, templates, upgradeLedger, validate, weekendCredit} from "../public/core.js";
+import {activeShiftKinds, applyDecision, saveMetadata, shiftKinds, shiftName, shiftTemplates, staffing, shiftStaffingOverview, targetBands, targetFor, femaleTargetFor, templates, upgradeLedger, validate, weekendCredit} from "../public/core.js";
 import {hasUnpublishedChanges, publishedWeek} from "../public/published-planner.js";
 import {agreementConflicts} from "../public/workforce.js";
 
@@ -188,8 +188,8 @@ test("deleting a type keeps existing staff, agency, published and payroll record
   assert.equal(shiftName(data.ledger,kind,7),"Twilight");
   assert.equal(shiftName(data.ledger,kind,11),"Evening support");
   validate(data,shift);
-  assert.throws(()=>validate(data,{...shift,id:"new",day:9}),/deleted/);
-  assert.throws(()=>save("agencyBooking",{...booking,day:9}),/deleted/);
+  assert.throws(()=>validate(data,{...shift,id:"new",day:9}),/retired/);
+  assert.throws(()=>save("agencyBooking",{...booking,day:9}),/retired/);
   save("agencyBooking",{...bookings[0],status:"Attended",intervals:[[7*1440+1080,8*1440+60]]});
   save("copyWeek",{week:1,to:2});
   assert.deepEqual(data.shifts.filter(s=>s.day>=14).map(s=>s.kind),["Early"]);
@@ -197,20 +197,92 @@ test("deleting a type keeps existing staff, agency, published and payroll record
   assert.ok(shiftKinds(data.ledger).some(id=>id!==kind && shiftName(data.ledger,id,7)==="Twilight"));
 });
 
-test("deleting a built-in type keeps its staffing window and effective defaults", () => {
+test("retiring a built-in type stops its checks from the chosen date and preserves earlier settings", () => {
   const {data,save}=fixture();
   const times=Object.fromEntries(["Early","Late","Night","Long day"].map(k=>[k,templates[k].slice(0,2)]));
   times.Early=[420,840];
   save("shiftTimes",{day:0,times});
   save("target",{day:0,band:"Early",counts:{"Registered nurse":1}});
   const before=staffing(data,0);
-  save("deleteShiftType",{id:"Early"});
-  const {Early,...others}=times;
-  save("shiftTimes",{day:1,times:others});
-  assert.deepEqual(shiftTemplates(data,1).Early.slice(0,2),Early);
-  assert.deepEqual(staffing(data,0),before);
+  save("deleteShiftType",{id:"Early",day:4});
+  assert.deepEqual(staffing(data,0),before.filter(g=>g.day<4));
+  assert.equal(targetBands(data.ledger,3).includes("Early"),true);
+  assert.equal(targetBands(data.ledger,4).includes("Early"),false);
+  assert.throws(()=>save("target",{day:4,band:"Early",counts:{"Registered nurse":1}}),/valid target/);
   save("shiftTimes",{day:7,times:{...times,Early:[430,850]}});
-  assert.deepEqual(shiftTemplates(data,7).Early.slice(0,2),[430,850]);
-  assert.throws(()=>save("shiftType",{id:"Early",name:"Renamed"}),/existing shift type/);
+  assert.deepEqual(shiftTemplates(data,7).Early.slice(0,2),[420,840]);
+  assert.throws(()=>save("shiftType",{id:"Early",name:"Renamed",day:5}),/existing shift type/);
   assert.throws(()=>save("deleteShiftType",{id:"unknown"}),/active shift type/);
+  assert.throws(()=>save("deleteShiftType",{id:"Night",day:null}),/retirement date/);
+});
+
+test("named shift targets use the same eligible staff, agency and training intervals in checks and overview", () => {
+  const {data,save}=fixture();
+  const role="Registered nurse";
+  save("shiftType",{name:"Twilight",times:[1080,60]});
+  const [kind]=Object.keys(data.ledger.shiftTypes);
+  save("target",{day:7,band:kind,counts:{[role]:2},female:{minimum:1,roles:[role]}});
+  save("overviewRoles",{rolesByBand:{[kind]:[role]}});
+  data.shifts.push({id:"twilight",person:"MH001",day:7,kind,parts:[[1080,60]],credit:420,status:"Confirmed"},
+    {id:"late",person:data.people.find(p=>p.id!=="MH001" && p.role===role).id,day:7,kind:"Late",parts:[[1080,1260]],credit:180,status:"Confirmed"});
+  data.sessions.push({id:"course",day:7,mode:"timed",start:1140,end:1200,credit:60,people:["MH001"]});
+  save("agencyProfile",{action:"save",name:"Trial agency"});
+  save("agencyBooking",{day:7,kind,agency:"Trial agency",role,parts:[[1080,60]],status:"Confirmed",female:true});
+  const spans=shiftStaffingOverview(data,1)[kind][0].get(role);
+  assert.deepEqual(spans.map(s=>[s.start-7*1440,s.end-7*1440,s.have,s.need]),
+    [[1080,1140,3,2],[1140,1200,2,2],[1200,1260,3,2],[1260,1500,2,2]]);
+  assert.deepEqual(staffing(data,1).filter(g=>g.band===kind && g.day===7 && g.shiftDay==null)
+    .map(g=>[g.start,g.end,g.have,g.need]),[]);
+  save("publish",{week:1,reason:"Review shortages"});
+  const issue=structuredClone(data.ledger.publications.at(-1));
+  assert.ok(issue.gaps.filter(g=>g.band===kind).every(g=>g.bandLabel==="Twilight"));
+  const targets=structuredClone(data.ledger.targets);
+  save("deleteShiftType",{id:kind,day:8});
+  assert.equal(shiftStaffingOverview(data,1)[kind][0].get(role).at(-1).end,8*1440);
+  assert.ok(staffing(data,1).filter(g=>g.band===kind).every(g=>g.day<8));
+  assert.equal(targetFor(data,7,kind,role),2);
+  assert.equal(targetFor(data,8,kind,role),0);
+  assert.equal(femaleTargetFor(data,8,kind).minimum,0);
+  assert.deepEqual(data.ledger.targets,targets);
+  assert.deepEqual(data.ledger.publications.at(-1),issue);
+  assert.equal(data.ledger.agencyBookings[0].kind,kind);
+  assert.equal(data.shifts[0].kind,kind);
+  assert.throws(()=>validate(data,{...data.shifts[0],day:8}),/retired/);
+  assert.throws(()=>save("agencyBooking",{...data.ledger.agencyBookings[0],day:8}),/retired/);
+});
+
+test("alphabetical shift choices follow dated names and keep locked types together", () => {
+  const {data,save}=fixture();
+  save("shiftType",{name:"Afternoon",times:[780,960]});
+  const [kind]=Object.keys(data.ledger.shiftTypes);
+  save("shiftType",{id:kind,name:"Twilight",day:7});
+  assert.deepEqual(activeShiftKinds(data.ledger,6),[kind,"Early","Late","Long day","Night","Custom","Split"]);
+  assert.deepEqual(activeShiftKinds(data.ledger,7),["Early","Late","Long day","Night",kind,"Custom","Split"]);
+  assert.deepEqual(targetBands(data.ledger,7),["Early","Late","Long day","Night",kind,"Daily"]);
+});
+
+test("a Late nurse alone can meet a new overlapping target only during their available hours", () => {
+  const {data,save}=fixture(), role="Registered nurse";
+  save("shiftType",{name:"Twilight",times:[990,1110]});
+  const [kind]=Object.keys(data.ledger.shiftTypes);
+  for (const band of ["Late",kind]) save("target",{day:7,band,counts:{[role]:1}});
+  data.shifts.push({id:"late",person:"MH001",day:7,kind:"Late",parts:[[840,1260]],credit:420,status:"Confirmed"});
+  data.ledger.actuals.push({id:"late",person:"MH001",day:7,category:"Care worked",minutes:240,intervals:[[7*1440+1020,7*1440+1260]]});
+  const spans=shiftStaffingOverview(data,1)[kind][0].get(role);
+  assert.deepEqual(spans.map(s=>[s.start%1440,s.end%1440,s.have,s.need]),[[990,1020,0,1],[1020,1110,1,1]]);
+  assert.deepEqual(staffing(data,1).filter(g=>g.day===7 && g.band===kind).map(g=>[g.start,g.end]),[[990,1020]]);
+});
+
+test("copy week checks each destination date and undated archives preserve prior targets on upgrade", () => {
+  const {data,save}=fixture();
+  for (const day of [7,8]) data.shifts.push({id:"s"+day,person:"MH001",day,kind:"Early",parts:[[450,870]],credit:420,status:"Confirmed",rev:1});
+  save("deleteShiftType",{id:"Early",day:15});
+  save("copyWeek",{week:1,to:2});
+  assert.deepEqual(data.shifts.map(s=>s.day),[7,8,14]);
+  data.ledger.shiftTypes.Night={archived:true};
+  data.ledger.targets=[{day:0,band:"Night",counts:{Chef:1}}];
+  assert.equal(upgradeLedger(data.ledger,data.shifts,4),true);
+  assert.equal(targetFor(data,3,"Night","Chef"),1);
+  assert.equal(targetFor(data,4,"Night","Chef"),0);
+  assert.equal(upgradeLedger(data.ledger,data.shifts,5),false);
 });

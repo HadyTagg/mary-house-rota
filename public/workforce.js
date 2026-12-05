@@ -1,6 +1,6 @@
 import {latestEffective, londonDay, dayOfMinute, lastDutyDay, dutyDates, weekOfDay, dayOfWeek, minuteOfDay} from "./rota-time.js";
 import {
-  roles, shiftBands, overviewBands,
+  roles, shiftBands, namedShiftKinds,
   templates, shiftKinds, shiftName,
   ranges, departureRanges, absenceDuties, absentRanges, addedWork,
   overlaps, clipIntervals, learningActivities, trainingRelease, checkRestoredWork, checkWeeklyTimeOff, confirmedDuties, coverRanges, timingUnresolved,
@@ -837,7 +837,7 @@ export function workforceDecision(d, x, actor, stamp) {
       throw Error("Choose roles for a shift overview section.");
     const saved = {...savedOverviewRoles(l)};
     for (const [band, ids] of Object.entries(changes)) {
-      if (!overviewBands.includes(band) || !Array.isArray(ids) || ids.some(id => !known.has(id)))
+      if ((band !== "Daily" && !namedShiftKinds(l).includes(band)) || !Array.isArray(ids) || ids.some(id => !known.has(id)))
         throw Error("Choose a valid overview section and roles from the staff role list.");
       saved[band] = [...new Set(ids)];
     }

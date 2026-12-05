@@ -184,6 +184,7 @@ function grid() {
     (!groups.length ? '<p class="no-match">No matching staff</p>' : "") +
     '</div><div class="legend">' +
     ["Early", "Late", "Long day", "Night", ...Object.keys(listing.shiftLabels ?? {}).filter(id=>id.startsWith("shift-"))]
+      .sort((a,b)=>shiftName(listing,a,week*7).localeCompare(shiftName(listing,b,week*7),"en-GB",{sensitivity:"base",numeric:true}))
       .flatMap(kind => weekShiftNames(listing,kind,week).map(name => cardKey(styleOf(kind)[1],name)))
       .join("") +
     cardKey("book","Training") + cardKey("unavailable","Unavailable") +
