@@ -2552,7 +2552,7 @@ function shiftTypeForm(id) {
     field("Shift name","typeName",creating ? "" : shiftLabel(id,today),"text",'required maxlength="40"')+
     (creating ? '<fieldset><legend>Usual hours</legend><div class="pair">'+
       field("Start","typeStart","","time","required")+field("Finish","typeEnd","","time","required")+
-      '</div></fieldset><p class="sub">An earlier finish falls on the following day. Cover and weekend hours follow the times booked.</p>' :
+      '</div></fieldset><p class="sub">For example, a shift entered as 22:00–07:00 finishes at 07:00 the next morning.</p>' :
       '<p class="sub">The shift’s start date determines its name, including overnight shifts. Republish a week to update the staff planner.</p>'+schedule),
     () => ({type:"shiftType",id,name:$("#typeName").value,
       ...(creating ? {times:[minutes($("#typeStart").value),minutes($("#typeEnd").value)]} : {day:readDay("nameFrom")})}),
@@ -2800,7 +2800,6 @@ function settingsView() {
       item("Payroll period", periodLabel(start,start+periodWeeks), button("Edit payroll period", "editPeriod", "cal")) +
       item("Friday "+esc(shiftLabel("Long day",week*7+4))+" weekend hours", hours(fridayLongMinutes(data,week*7+4))+" h of weekend credit for a full Friday "+esc(shiftLabel("Long day",week*7+4))+".", button("Edit weekend hours", "weekendSettings", "clock"))) +
     group("Staff administration",
-      item("Agency directory","Manage agencies, contacts and agency workers.",agencyDirectoryLink())+
       item("Staff roles", "Create, rename or archive rota roles.", button("Manage roles", "manageRoles", "people")) +
       item("Accounts", "Manage sign-ins, passwords and access levels.", link)) + '</div>';
 }

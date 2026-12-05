@@ -137,7 +137,7 @@ In **Week planner**, choose **Add shift → Book agency cover**, or choose **Sta
 
 ### Agency directory
 
-In the manager workspace, open **Staff → Agencies**. The same directory is available under **Settings → Agency directory**.
+In the manager workspace, open **Staff → Agencies**.
 
 - Choose **Add agency** to enter an agency name. Its email address, telephone number and notes are optional. Choose **Add worker** beside the agency to create a worker before their first booking. Workers can also have their own contact details and notes.
 - Choose **Edit agency** or **Edit worker** to update a profile. To transfer a worker, change the agency on their profile. The next booking uses their new agency. Previous shifts retain the name and agency recorded when booked.
