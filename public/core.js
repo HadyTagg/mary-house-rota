@@ -750,7 +750,9 @@ export function staffing(data, week, describeGap, describeCover) {
       if (duty[1]<first*1440 || duty[0]>=(last+2)*1440) continue;
       if (!freeTime.some(pair=>overlaps(pair,duty)))
         reviewDays.push({...ref,day:dayOfMinute(duty[0])});
-      for (const {name,pair} of staffingIntervals(shift,duty,windows,handovers)) {
+      // Link a warning to the team this duty belongs to. Sharing headcount
+      // during handover does not make the duty responsible for the next band.
+      for (const {name,pair} of teamIntervals(shift,duty,windows)) {
         for (const missing of addedWork([pair],freeTime))
           reviewIntervals.push({...ref,name,pair:missing});
         if (pair[1]===duty[1] && freeTime.some(([start,end])=>start<pair[1] && end>=pair[1]))

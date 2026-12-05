@@ -500,18 +500,11 @@ function content() {
   const activities=weekActivities.filter(s=>weekOfDay(s.day)===week);
   const sess=plannerSessionCards(data,groupTrainingAttendance(activities,true),weekAttendance);
   const cardGaps=new Map(sh.map(s=>[s.id,[]]));
-  // A gap without a visible duty on its grid date needs its own Open cover entry.
-  const open=g.filter(gap=>{
-    let linked=false;
+  for (const gap of g) {
     for (const id of affected(data,gap,coverDetails)) {
-      const flags=cardGaps.get(id);
-      if (flags) {
-        flags.push(gap);
-        linked=true;
-      }
+      cardGaps.get(id)?.push(gap);
     }
-    return !linked;
-  });
+  }
   let out =
     '<div class="scroller" tabindex="0" aria-label="Weekly rota, scroll to see more staff and days"><table aria-label="Weekly staff rota"><colgroup><col class="staffcol">' +
     days.map(() => "<col>").join("") +
@@ -565,15 +558,15 @@ function content() {
       ppl.length +
       '</span></button></div></td><td colspan="7"></td></tr>';
     if (collapsed.has(r)) return;
-    const orphan = open.filter(gap=>gap.role===r);
-    if (orphan.length && !query)
+    const roleGaps = g.filter(gap=>gap.role===r);
+    if (roleGaps.length && !query)
       out +=
         '<tr class="gaprow"><th class="first">Open cover</th>' +
         days
           .map(
             (d) =>
               "<td>" +
-              orphan
+              roleGaps
                 .filter((x) => gridDay(x) === d)
                 .map(plannerGapCard)
                 .join("") +
