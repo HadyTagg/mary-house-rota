@@ -3094,95 +3094,105 @@ button.audit-latest:hover { border-color: var(--brand-sky); background: #f8fcff;
 
 /* Leave uses the same title bar, staff picker and drawer controls as the other manager tabs. */
 .leave-rollup {
-  display: grid;
-  grid-template-columns: minmax(12rem, 0.9fr) minmax(0, 2.1fr);
-  align-items: stretch;
+  overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 12px;
-  overflow: hidden;
   background: white;
 }
-.pane .leave-rollup .leave-total {
+.leave-summary-head {
   display: grid;
-  grid-template-columns: minmax(0,1fr) auto;
-  align-content: center;
-  gap: 2px;
-  margin: 0;
+  grid-template: "flower total dates disclosure" auto / auto auto 1fr auto;
+  align-items: center;
+  gap: 8px 16px;
   padding: 12px 18px;
-  border: 0;
-  border-radius: 0;
-  background: var(--navy-surface);
   color: var(--text-inverse);
+  background: var(--navy-surface);
+  list-style: none;
 }
-.leave-rollup .leave-total::after {
+summary.leave-summary-head { cursor: pointer; }
+summary.leave-summary-head::-webkit-details-marker { display: none; }
+summary.leave-summary-head:focus-visible { outline: 3px solid var(--brand-sky); outline-offset: -4px; }
+.leave-summary-head::before {
   content: "";
-  grid-column: 2;
-  grid-row: 1 / span 3;
-  align-self: center;
-  width: clamp(2.2rem,4vw,4rem);
+  grid-area: flower;
+  width: 2.6rem;
   aspect-ratio: 1;
   background: var(--flower-blue) center / contain no-repeat;
-  opacity: .7;
 }
-.leave-rollup .leave-total > * { grid-column: 1; }
-.leave-rollup .leave-total > span { font-weight: var(--weight-semibold); font-size: var(--text-compact); }
-.leave-rollup .leave-total > strong { font-size: var(--text-panel); line-height: var(--leading-heading); }
-.leave-rollup .leave-total small { color: var(--text-inverse-muted); }
-.leave-rollup .leave-breakdown {
+.pane .leave-summary-head .leave-total {
+  grid-area: total;
   display: grid;
-  grid-template-columns: repeat(3,minmax(0,1fr));
-  gap: 0;
-  align-items: center;
+  gap: 1px;
+  padding: 0;
   margin: 0;
+  background: none;
+  border: 0;
 }
-.leave-rollup .leave-breakdown > div {
-  --inset: clamp(10px,1.3vw,24px);
-  --badge-size: 2.7rem;
-  position: relative;
-  display: grid;
-  gap: 2px;
-  padding: 5px var(--inset) 5px calc(var(--inset) + var(--badge-size) + 12px);
+.leave-total > span, .leave-summary-dates, .leave-disclosure { font-size: var(--text-compact); }
+.leave-total > strong { font-size: var(--text-panel); line-height: var(--leading-heading); font-variant-numeric: tabular-nums; }
+.leave-summary-dates { grid-area: dates; color: var(--text-inverse-muted); }
+.leave-disclosure {
+  grid-area: disclosure;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid #ffffff65;
+  border-radius: var(--button-radius);
+  font-weight: var(--weight-semibold);
 }
-.leave-rollup .leave-symbol {
-  position: absolute;
-  inset-inline-start: var(--inset);
-  top: 50%;
-  transform: translateY(-50%);
-  width: var(--badge-size);
-  height: var(--badge-size);
-  border-radius: 50%;
-}
-.leave-rollup .leave-symbol svg { width: 55%; height: 55%; }
-.leave-rollup .leave-breakdown > div:not(:nth-child(3n + 1)) { border-inline-start: 1px solid var(--line); }
-.leave-rollup .leave-breakdown { row-gap: 8px; padding-block: 8px; }
-.leave-rollup dt, .leave-item .leave-identity > span { font-size: var(--text-compact); color: var(--muted); }
-.leave-rollup dd, .leave-when { font-variant-numeric: tabular-nums; }
+.leave-summary-head:hover .leave-disclosure { background: #ffffff17; }
+#leaveBreakdown[open] .leave-disclosure svg { transform: rotate(180deg); }
+.leave-rollup .leave-breakdown { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); margin: 0; gap: 1px; background: var(--line); }
+.leave-breakdown > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 14px; background: white; }
+.leave-breakdown dt { display: flex; align-items: center; gap: 8px; font-size: var(--text-compact); }
+.leave-breakdown dd { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.leave-list, .leave-history { container-type: inline-size; }
 .leave-list { margin-block-start: 16px; }
-.leave-list h3 { display: flex; align-items: center; gap: 8px; font-size: var(--text-body); margin: 0; padding-block-end: 8px; }
-.leave-list h3 span { background: var(--sky-pale); border-radius: 1em; padding: 2px 8px; font-size: var(--text-caption); color: var(--action); }
+.leave-list h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: var(--text-body); }
+.leave-list h3 span { padding: 2px 8px; border-radius: 1em; background: var(--sky-pale); color: var(--action); font-size: var(--text-caption); }
 .leave-item.listitem {
   display: grid;
-  grid-template-columns: auto minmax(9rem,1fr) minmax(10rem,1.2fr) auto;
+  grid-template-columns: auto minmax(9rem,1fr) minmax(10rem,1.2fr) clamp(17.5rem,25%,20rem);
   align-items: center;
   gap: 6px 12px;
-  padding: 12px 2px;
+  margin: 0;
+  padding: 12px 8px;
   border: 0;
   border-top: 1px solid var(--line);
-  margin: 0;
 }
 .leave-item > *, .leave-form > *, .leave-form .pair > * { min-width: 0; }
 .leave-identity, .leave-when { display: grid; gap: 2px; overflow-wrap: anywhere; }
+.leave-identity > span, .leave-when small { font-size: var(--text-compact); color: var(--muted); }
 .leave-symbol, .leave-empty > svg {
-  color: var(--action);
-  background: var(--sky-pale);
-  border-radius: var(--button-radius);
+  display: grid;
+  place-items: center;
   padding: 8px;
+  border-radius: var(--button-radius);
+  color: var(--action);
+  background: var(--bg,var(--sky-pale));
 }
-.leave-symbol { display: grid; place-items: center; }
-.leave-rollup .leave-symbol { padding: 0; }
-.leave-sources { display: grid; justify-items: start; gap: 8px; }
-.leave-item .actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
-.leave-when { font-size: var(--text-compact); }
+.leave-symbol { width: 2.2rem; height: 2.2rem; flex: none; }
+.leave-symbol svg { width: 100%; height: 100%; }
+.leave-breakdown .leave-symbol { width: 1.7rem; height: 1.7rem; padding: 5px; }
+.leave-sources, #unrosteredSource { display: grid; justify-items: start; gap: 8px; }
+#unrosteredSource[hidden] { display: none; }
+.leave-when { font-size: var(--text-compact); font-variant-numeric: tabular-nums; }
+.leave-item .actions { display: flex; flex-wrap: wrap; justify-content: end; gap: 6px; grid-column: 4; grid-row: 1; margin: 0; }
+.leave-reason {
+  grid-column: 2 / -1;
+  display: flex;
+  align-items: baseline;
+  gap: 4px 10px;
+  padding: 6px 12px;
+  border-inline-start: 2px solid var(--brand-sky);
+  background: var(--canvas);
+  font-size: var(--text-compact);
+}
+.leave-reason > span { flex: none; display: inline-flex; gap: 4px; align-items: center; color: var(--muted); font-size: var(--text-caption); font-weight: var(--weight-semibold); }
+.leave-reason svg { width: 1em; height: 1em; }
+.leave-item .leave-reason p { min-width: 0; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.leave-empty .btn { margin-top: 8px; }
 .leave-days summary { color: var(--action); cursor: pointer; font-weight: var(--weight-semibold); }
 .leave-days ul { list-style: none; margin: 6px 0 0; padding: 4px 10px; border-inline-start: 2px solid var(--brand-sky); background: var(--canvas); }
 .leave-days li { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; }
@@ -3213,39 +3223,47 @@ button.audit-latest:hover { border-color: var(--brand-sky); background: #f8fcff;
 .leave-private .sub { margin-top: 4px; }
 .leave-form [readonly] { background: var(--canvas); }
 .leave-form > [data-cancelbooking] { justify-self: start; }
-@media (max-width: 840px) {
+@container (max-width: 48rem) {
   .leave-item.listitem { grid-template-columns: auto minmax(0,1fr) auto; }
   .leave-when { grid-column: 2; }
   .leave-item .actions { grid-column: 3; grid-row: 1 / span 2; }
-  .leave-item .leave-symbol { grid-row: 1 / span 2; }
 }
-@media (max-width: 900px) {
-  .leave-rollup .leave-breakdown { align-items: stretch; padding-block: 8px; }
-  .leave-rollup .leave-breakdown > div { display: flex; flex-direction: column; justify-content: space-between; padding: 0 8px; }
-  .leave-rollup dt { display: grid; gap: 4px; overflow-wrap: anywhere; }
-  .leave-rollup .leave-symbol { position: static; transform: none; width: 1.8rem; height: 1.8rem; }
+@container (max-width: 35rem) {
+  .leave-item.listitem { grid-template-columns: auto minmax(0,1fr); padding-inline: 0; }
+  .leave-item .actions { grid-column: 2; grid-row: auto; justify-content: start; }
+  .leave-reason { display: grid; gap: 2px; }
 }
-@media (max-width: 585px) {
-  .leave-rollup { grid-template-columns: minmax(0,1fr); }
-  .pane .leave-rollup .leave-total { grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 1px 8px; padding: 10px 12px; }
-  .leave-rollup .leave-total::after { grid-column: 1; grid-row: 1 / span 2; width: 2rem; }
-  .leave-rollup .leave-total > * { grid-column: 2; }
-  .leave-rollup .leave-total > strong { grid-column: 3; grid-row: 1 / span 2; }
-  .leave-rollup dt { font-size: var(--text-caption); }
-  .leave-item.listitem { grid-template-columns: auto minmax(0,1fr); }
-  .leave-item .actions { grid-column: 1 / -1; grid-row: auto; }
+@media (max-width: 760px) {
+  .booking-filters .field:has(#leaveTypeFilter) { grid-column: 1/-1; }
+  .leave-summary-head {
+    grid-template: "flower total disclosure" auto "flower dates disclosure" auto / auto minmax(0,1fr) auto;
+    gap: 2px 10px;
+    padding: 10px 12px;
+  }
+  .leave-summary-head::before { width: 2rem; }
+  .leave-summary-dates, .leave-disclosure { font-size: var(--text-caption); }
+  .leave-rollup .leave-breakdown { grid-template-columns: repeat(2,minmax(0,1fr)); }
 }
-@media (max-width: 360px) {
-  .leave-rollup .leave-breakdown { grid-template-columns: 1fr; padding-block: 2px; }
-  .leave-rollup .leave-breakdown > div { flex-direction: row; align-items: center; gap: 8px; padding: 5px 12px; }
-  .leave-rollup .leave-breakdown > div:nth-child(n) { border-inline-start: 0; }
-  .leave-rollup .leave-breakdown > div + div { border-top: 1px solid var(--line); }
-  .leave-rollup .leave-breakdown { row-gap: 0; }
-  .leave-rollup dt { display: flex; gap: 8px; align-items: center; }
+@media (max-width: 460px) {
+  .leave-rollup .leave-breakdown { grid-template-columns: 1fr; }
 }
-.leave-history .leave-item { grid-template-columns: auto minmax(0,1fr); }
-.leave-history .leave-item .actions { grid-row: auto; grid-column: 1 / -1; }
-.leave-history .leave-item .leave-when { grid-column: 2; }
+@media (min-width: 761px) {
+  .booking-filters .field:has(#leaveTypeFilter) { width: clamp(12rem,17vw,16rem); }
+}
+#periodSickWeeks { display: grid; gap: 4px; }
+.sick-week-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--text-compact);
+}
+.sick-week-row small { display: block; color: var(--muted); }
+.sick-week-amount { display: inline-flex; align-items: center; gap: 4px; }
+.sick-week-amount input { width: 5rem; text-align: end; font-variant-numeric: tabular-nums; }
+#periodSickSummary:not(:empty) { padding: 8px 10px; background: var(--sky-pale); border-radius: var(--button-radius); }
 .leave-item .btn[data-cancelbooking]:not(:hover, :focus-visible) {
   background: transparent;
   border-color: transparent;
