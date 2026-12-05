@@ -35,8 +35,8 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     act(manager, "close")
 
     # Training stays on the duty. The resulting shortage belongs in Open cover.
-    decision("session", day=day, title="Morning training", mode="timed", context="auto",
-             start=540, end=600, people=["MH001"])
+    session = decision("session", day=day, title="Morning training", mode="timed", context="auto",
+             start=540, end=600, people=["MH001"])["session"]
     navigate(page, f"/manager?week={week}")
     expect(cell.locator(".planner-card")).to_have_count(2)
     early_gap = cell.locator(".planner-card").filter(has_text="Early · 09:00–10:00")
@@ -60,6 +60,53 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     expect(cell.locator(".planner-card")).to_have_count(1)
     expect(cell).to_contain_text("Early · 09:00–10:00")
     expect(late_gap).to_have_count(0)
+
+    decision("attendance", session=session, person="MH001", attendanceMode="leftSick",
+             attendStart=555, attendEnd=585)
+    navigate(page, f"/manager?week={week}")
+    early_gap.locator("summary").click()
+    expect(detail).to_contain_text("09:15–09:45")
+    absent = early_gap.locator(".detail-section").filter(has_text="Absent from training")
+    expect(absent).to_contain_text("09:00–09:15")
+    expect(absent).to_contain_text("09:45–10:00")
+
+    # Monday's carry-in is filed on Sunday. Opening it should show the whole of Monday.
+    monday = day + 7
+    for band, role in [("Night","Registered nurse"), ("Daily","Chef")]:
+        decision("target", day=monday, band=band, counts={role:1})
+    navigate(page, f"/manager?week={week}")
+    manager.locator(f'.gaprow [data-day="{monday}"]').click()
+    chef_gap = manager.locator("#drawer .issue-card").filter(has_text="Chef needed")
+    expect(chef_gap).to_contain_text("Daily cover")
+    night = manager.locator("#drawer .issue-card").filter(has_text="00:00–08:00")
+    night.get_by_role("button", name="Add cover").click()
+    expect(manager.locator("#start0")).to_have_value("00:00")
+    expect(manager.locator("#end0")).to_have_value("08:00")
+    candidates = manager.locator("#who option").evaluate_all("xs => xs.map(x => x.value)")
+    nurses = {p["id"] for p in request(page,"rota")["people"] if p["role"]=="Registered nurse"}
+    assert len(candidates)>1 and set(candidates)<=nurses, candidates
+    act(manager,"save")
+    expect(manager.locator("#drawer")).to_be_hidden()
+    navigate(page, f"/checks?week={week+1}")
+    expect(manager.locator(".issue-card").filter(has_text="Chef needed").first).to_be_visible()
+    expect(manager.locator(".issue-card").filter(has_text="From").filter(has_text="00:00–08:00")).to_have_count(0)
+
+    # The overnight duty starts in signed payroll, but new Monday cover belongs to the open period.
+    cutoff = week+5
+    decision("payrollWindow",start=week+1,length=4)
+    decision("close",start=week+1,weeks=cutoff)
+    navigate(page, f"/checks?week={cutoff-1}")
+    expect(manager.locator(".issue-card").first).to_be_visible()
+    expect(manager.locator(".issue-card button[data-gap]")).to_have_count(0)
+    navigate(page, f"/checks?week={cutoff}")
+    carry = manager.locator(".issue-card").filter(has_text="From").filter(has_text="00:00–08:00")
+    carry.get_by_role("button",name="Add cover").click()
+    expect(manager.locator("#start0")).to_have_value("00:00")
+    expect(manager.locator("#end0")).to_have_value("08:00")
+    act(manager,"save")
+    expect(manager.locator("#drawer")).to_be_hidden()
+    navigate(page, f"/checks?week={cutoff}")
+    expect(carry).to_have_count(0)
 
 
 if __name__ == "__main__":

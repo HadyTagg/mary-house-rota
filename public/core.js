@@ -736,11 +736,12 @@ export function staffing(data, week, describeGap, describeCover) {
     const freeTime=[];
     for (const pair of available) {
       const dutyStart=duties.find(([start,end])=>start<=pair[0] && pair[0]<end)?.[0] ?? pair[0];
-      const free=trainingRelease([pair],train.get(p.id) ?? [],p.id);
+      const sessions=train.get(p.id) ?? [];
+      const {available:free, blocked, unavailable}=shiftTrainingCover([pair],sessions,p.id);
       freeTime.push(...free);
-      daily.push({id:p.id,role,day:dayOfMinute(dutyStart),free});
+      daily.push({id:p.id,role,day:dayOfMinute(dutyStart),free,blocked,unavailable});
       for (const slice of staffingIntervals(shift,pair,windows,handovers,dutyStart))
-        rows.push({id:p.id, role, free, ...slice});
+        rows.push({id:p.id, role, free, unavailable, ...slice});
     }
     if (!describeGap) continue;
     // The manager can review a duty that lost cover or one that finished at
@@ -778,7 +779,7 @@ export function staffing(data, week, describeGap, describeCover) {
       if (midnight > lo && midnight < hi) points.add(midnight);
       for (const r of assigned) {
         // Only training during this duty can change its contribution to cover.
-        const boundaries = [...r.pair,...r.free.flat().filter(t=>t>r.pair[0] && t<r.pair[1])];
+        const boundaries = [...r.pair,...[...r.free,...r.unavailable].flat().filter(t=>t>r.pair[0] && t<r.pair[1])];
         for (const time of boundaries) {
           if (time<=lo || time>=hi) continue;
           if (role===null && !femaleTargetFor(data,dayOfMinute(time),w.name).roles.includes(r.role)) continue;
@@ -803,7 +804,8 @@ export function staffing(data, week, describeGap, describeCover) {
           shifts:[...new Set(reviewIntervals.filter(r=>r.name===w.name && matchesStaffingGap(data,gap,r.person,r.role) &&
             (r.pair[0]===r.pair[1] ? r.pair[0]===start : overlaps(r.pair,[start,end]))).map(r=>r.shift))],
           ...(female ? {personRoles:Object.fromEntries(present.map(r=>[r.id,r.role]))} : {}),
-          training:[...new Set(present.map(r=>r.id).filter(id=>!counted.has(id)))]});
+          training:[...new Set(present.filter(r=>!counted.has(r.id) && !r.unavailable.some(span=>overlaps(span,[start,end]))).map(r=>r.id))],
+          unavailable:[...new Set(present.filter(r=>!counted.has(r.id) && r.unavailable.some(span=>overlaps(span,[start,end]))).map(r=>r.id))]});
         if (sameStaffingFigures(previous, gap) && previous.day*1440+previous.end === start)
           previous.end=end-previous.day*1440;
         else { all.push(gap); previous=gap; }
@@ -824,7 +826,8 @@ export function staffing(data, week, describeGap, describeCover) {
       if (counted.size<need) all.push(gap);
       if (describeGap) describeGap({...gap,counted:[...counted],
         shifts:reviewDays.filter(r=>r.day===day && r.role===role && !counted.has(r.person)).map(r=>r.shift),
-        training:[...new Set(present.map(r=>r.id).filter(id=>!counted.has(id)))]});
+        training:[...new Set(present.filter(r=>!counted.has(r.id) && r.blocked.length).map(r=>r.id))],
+        unavailable:[...new Set(present.filter(r=>!counted.has(r.id) && r.unavailable.length).map(r=>r.id))]});
     }
   }
   return all.sort((a,b)=>a.day-b.day || a.start-b.start);
@@ -2319,7 +2322,7 @@ export function applyDecision(data, input, actor, stamp) {
           };
     if (
       (input.counts &&
-        (!Object.keys(input.counts).length ||
+        ((!input.female && !Object.keys(input.counts).length) ||
           Object.keys(input.counts).some(
             (id) =>
               !roleList(data).some(

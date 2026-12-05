@@ -86,18 +86,16 @@ let data,
 const publicationStatusByWeek = new Map();
 const activeStaff = () => data.people.filter((p) => !isArchived(data,p.id));
 const getPerson = (id) => data.people.find((p) => p.id === id);
-let coverDetails = [], lastCheckDay;
-function gaps() {
+function weekCoverage(sourceWeek=week) {
   const today=londonDay();
-  if (!weekMemo || lastCheckDay!==today) {
-    lastCheckDay=today;
-    const order = new Map(roleList(data).map((role, index) => [role.id, index]));
-    coverDetails = [];
-    weekMemo = activeStaffing(data, week, (segment) => coverDetails.push(segment)).sort((a, b) =>
-      a.day - b.day || (order.get(a.role) ?? -1) - (order.get(b.role) ?? -1) || a.start - b.start);
-  }
-  return weekMemo;
+  if (weekMemo?.week===sourceWeek && weekMemo.today===today) return weekMemo;
+  const order = new Map(roleList(data).map((role, index) => [role.id, index]));
+  const details=[];
+  const gaps=activeStaffing(data, sourceWeek, segment=>details.push(segment), today).sort((a,b)=>
+    a.day-b.day || (order.get(a.role) ?? -1) - (order.get(b.role) ?? -1) || a.start-b.start);
+  return weekMemo={week:sourceWeek,today,gaps,details};
 }
+const gaps=()=>weekCoverage().gaps;
 function toast(s) {
   $("#toast").textContent = s;
   clearTimeout(toastTimer);
@@ -449,15 +447,17 @@ function sessChip(s) {
 }
 function plannerGapCard(gap) {
   const title=(gap.need-gap.have)+" short · "+gapName(gap);
-  const training=gapSegments(gap).filter(s=>s.training.length).map(s=>{
-    const names=s.training.map(id=>getPerson(id).name).join(", ");
+  const segments=gapSegments(gap);
+  const peopleDuring=key=>segments.filter(s=>s[key].length).map(s=>{
+    const names=s[key].map(id=>getPerson(id).name).join(", ");
     return cardLine(gap.band==="Daily" ? names : short(s.day)+" · "+clock(s.start)+"–"+clock(s.end)+" · "+names);
-  });
+  }).join("");
   const time=plannerGapTime(gap);
   return plannerCard({style:"problem",title,time,icon:"alert",action:["day",gap.day],
     details:cardLine(short(gap.day))+detailSection("When",cardLine(time))+
       detailSection("Staffing",cardLine(gap.have+" available · "+gap.need+" required"))+
-      detailSection("Training affects cover",training.join(""))+
+      detailSection("Training affects cover",peopleDuring("training"))+
+      detailSection("Absent from training",peopleDuring("unavailable"))+
       (gap.check==="female" ? detailSection("Roles counted",cardLine(gap.roles.map(roleText).join(", "))) : "")});
 }
 function content() {
@@ -648,29 +648,31 @@ function gapTime(g) {
     ? "Daily cover"
     : (g.band ? g.band + " · " : "") + clock(g.start) + "–" + clock(g.end) + (g.end > 1440 ? " next day" : "");
 }
-function gapSegments(g) {
-  return coverDetails.filter(s => s.role === g.role && s.band === g.band &&
+function gapSegments(g, details=weekCoverage().details) {
+  return details.filter(s => s.role === g.role && s.band === g.band && gapShiftDay(s)===gapShiftDay(g) &&
     s.day*1440+s.start >= g.day*1440+g.start && s.day*1440+s.end <= g.day*1440+g.end);
 }
-function countedCover(g) {
-  const spans = gapSegments(g);
+function countedCover(g, details) {
+  const spans = gapSegments(g,details);
   if (!spans.length) return "";
   const names = (ids,span) => ids.map(id=>{
     const name=getPerson(id)?.name;
     if (!name) return "";
     const role=span.personRoles?.[id] ?? span.role;
-    return esc(g.clipDay!=null && role ? name+" ("+roleText(role)+")" : name);
+    return esc(role ? name+" ("+roleText(role)+")" : name);
   }).filter(Boolean).join(", ");
   return '<details class="cover-people"><summary>Who counts towards cover?</summary>' +
     spans.map(s => '<p>' + (spans.length > 1 ? clock(s.start) + "–" + clock(s.end) + " · " : "") +
       (s.counted.length ? "Counted: " + names(s.counted,s) : "Nobody counted") +
-      (s.training.length ? "<br>In training: " + names(s.training,s) : "") + '</p>').join("") + '</details>';
+      (s.training.length ? "<br>In training: " + names(s.training,s) : "") +
+      (s.unavailable.length ? "<br>Absent from training: " + names(s.unavailable,s) : "") + '</p>').join("") + '</details>';
 }
-function gapCard(g) {
-  const index=g.sourceIndex ?? gaps().indexOf(g);
-  const gapAction='data-gap="' + index + '"' + (g.clipDay == null ? "" : ' data-gapday="' + g.clipDay + '"');
-  const locked = payrollLocked(data.ledger, gapShiftDay(g)) || payrollLocked(data.ledger, g.day) ||
-    payrollLocked(data.ledger, g.day + Math.floor((g.end - 1) / 1440));
+function gapCard(source, coverage, day) {
+  const g = day===undefined ? source : gapOnDay(source,day);
+  if (!g) return "";
+  const gapAction='data-gap="' + esc(JSON.stringify(source)) + '" data-gapweek="' + coverage.week + '"' +
+    (day===undefined ? "" : ' data-gapday="' + day + '"');
+  const locked = lockedPeriod(data.ledger,g.day,g.day+Math.floor((g.end-1)/1440));
   return (
     '<div class="issue-card"><div><strong>' +
     esc(gapName(g)) +
@@ -683,7 +685,7 @@ function gapCard(g) {
     " of " +
     g.need +
     " in cover" +
-    "</p>" + (g.check === "female" ? '<p>Counting roles: ' + g.roles.map(id => esc(roleText(id))).join(", ") + '</p>' : "") + countedCover(g) + '</div>' +
+    "</p>" + (g.check === "female" ? '<p>Counting roles: ' + g.roles.map(id => esc(roleText(id))).join(", ") + '</p>' : "") + countedCover(g, coverage.details) + '</div>' +
     (locked ? "" : '<button class="btn" ' + gapAction + '>' + I("plus") + 'Add cover</button>') +
     "</div>"
   );
@@ -812,9 +814,9 @@ function checks() {
   return (
     '<div class="pane">' + sectionHeader("Staffing checks") +
     (gaps().length
-      ? gaps().map(gapCard).join("")
+      ? gaps().map(g=>gapCard(g,weekCoverage())).join("")
       : '<div class="impact">No current staffing gaps for this week.</div>') +
-    coverDetails.filter(s=>s.band==="Daily" && s.have>=s.need).map(s=>
+    weekCoverage().details.filter(s=>s.band==="Daily" && s.have>=s.need).map(s=>
       '<p class="impact">'+short(s.day)+" · Daily cover · "+esc(roleText(s.role))+" · "+s.have+" of "+s.need+"</p>").join("") +
     issueConflicts(data, week,londonDay())
       .map(agreementWarning)
@@ -1637,19 +1639,17 @@ function attendanceForm(session,person,record) {
 function dayPanel(d) {
   if (!closePanel()) return;
   active = "day";
-  const g = gaps().flatMap((x,sourceIndex) => {
-    const slice=gapOnDay(x,d);
-    return slice ? [{...slice,sourceIndex,clipDay:d}] : [];
-  }),
-    sh = dayAssignments(data, d);
+  const coverage=weekCoverage(weekOfDay(d));
+  const gapCards=coverage.gaps.map(g=>gapCard(g,coverage,d)).join("");
+  const sh = dayAssignments(data, d);
   const outcomes=new Map(data.ledger.actuals.map(row=>[row.id,row]));
   const credits=alongsideCredits();
   panel(
     long(d),
     "Day view",
     (d < londonDay() ? "" : "<h3>Cover intervals</h3>" +
-      (g.map(gapCard).join("") || '<div class="impact">All staffing targets met.</div>') +
-      coverDetails.filter(s=>s.day===d && s.band==="Daily" && s.have>=s.need).map(s=>
+      (gapCards || '<div class="impact">All staffing targets met.</div>') +
+      coverage.details.filter(s=>s.day===d && s.band==="Daily" && s.have>=s.need).map(s=>
         '<p class="impact">Daily cover · '+esc(roleText(s.role))+" · "+s.have+" of "+s.need+"</p>").join("")) +
       "<h3>" +
       countLabel(sh.length, "scheduled shift", "scheduled shifts") + "</h3>" +
@@ -1845,11 +1845,13 @@ document.addEventListener("click", async (ev) => {
     return;
   }
   if (b.dataset.gap !== undefined) {
-    let gap = gaps()[Number(b.dataset.gap)];
+    const coverage=weekCoverage(Number(b.dataset.gapweek));
+    let gap=coverage.gaps.find(g=>JSON.stringify(g)===b.dataset.gap);
+    if (!gap) { toast("This staffing gap has changed. Reopen Staffing checks for current cover."); return; }
     if (b.dataset.gapday !== undefined && gap) gap = gapOnDay(gap,Number(b.dataset.gapday));
     if (!gap || !closePanel()) return;
     if (gap.band==="Daily") {
-      const counted=coverDetails.find(s=>s.band==="Daily" && s.day===gap.day && s.role===gap.role)?.counted ?? [];
+      const counted=coverage.details.find(s=>s.band==="Daily" && s.day===gap.day && s.role===gap.role)?.counted ?? [];
       const candidates=activeStaff().filter(p=>p.eligible && !counted.includes(p.id) &&
         matchesStaffingGap(data,gap,p.id,roleOn(data,p,gap.day)));
       if (candidates.length) newShift(candidates[0].id,gap.day,{kind:"Custom",parts:[[480,960]],credit:480},candidates);
@@ -1858,15 +1860,16 @@ document.addEventListener("click", async (ev) => {
     }
     const parts = [[gap.start,gap.end % 1440]];
     const patch = {kind:gap.band, parts, credit:shiftCredit(parts)};
-    const available = activeStaff().find(p => {
+    const training = floorTraining(data);
+    const available = activeStaff().filter(p => {
       const role = roleOn(data,p,gap.day);
       if (!matchesStaffingGap(data,gap,p.id,role)) return false;
       const shift = {...patch,day:gap.day,person:p.id,status:"Confirmed"};
-      if (floorTraining(data).some(t => t.people.includes(p.id) && ranges(shift).some(r =>
+      if (training.some(t => t.people.includes(p.id) && ranges(shift).some(r =>
         overlaps(r,[t.day*1440+t.start,t.day*1440+t.end])))) return false;
       try { validate(data,shift); return true; } catch { return false; }
     });
-    if (available) newShift(available.id,gap.day,patch);
+    if (available.length) newShift(available[0].id,gap.day,patch,available);
     else panel("Add shift",short(gap.day),"<p>No available staff member meets this target for the full interval.</p>");
     return;
   }
@@ -2040,7 +2043,7 @@ async function start() {
     try { await showRecoveredDecision(); }
     catch { toast("Could not check the previous save. Refresh to check again."); }
     if (location.hash === "#editor") {
-      const id = affected(data, gaps()[0] || {},coverDetails)[0];
+      const id = affected(data, gaps()[0] || {},weekCoverage().details)[0];
       if (id) editor(data.shifts.find((a) => a.id === id));
     }
   } catch (e) {
@@ -2252,15 +2255,19 @@ function targetForm(day = week * 7, band = "Early") {
         )
         .join("") +
       '</fieldset><p class="sub">Targets apply from the selected date. Daily cover counts distinct people with confirmed working time.</p>',
-    () => ({
-      type: "target",
-      day:readDay("targetDay"),
-      band,
-      ...(band === "Daily" ? {} : {female:{minimum:$("#femaleMinimum").valueAsNumber,roles:tickValues("femaleRoles")}}),
-      counts: Object.fromEntries(
-        list.map((r, i) => [r.id, $("#need" + i).valueAsNumber]),
-      ),
-    }),
+    () => {
+      if (!edits.size) throw Error("Change a staffing target before saving.");
+      return {
+        type: "target",
+        day:readDay("targetDay"),
+        band,
+        ...([...edits.keys()].some(key=>key==="femaleMinimum" || key.startsWith("femaleRoles:"))
+          ? {female:{minimum:$("#femaleMinimum").valueAsNumber,roles:tickValues("femaleRoles")}} : {}),
+        counts: Object.fromEntries(
+          list.flatMap((r,i)=>edits.has("need:"+r.id) ? [[r.id,$("#need"+i).valueAsNumber]] : []),
+        ),
+      };
+    },
   );
   retainDatedEdits("targetDay",edits,next=>targetForm(next,band));
 }

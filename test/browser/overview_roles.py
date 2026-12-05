@@ -89,6 +89,18 @@ def run(page, manager, second, other, reader, staff, navigate, request, decision
         expect(row).to_contain_text(times)
         expect(row).to_contain_text("Counting roles: "+label)
         expect(row).to_contain_text("0 / 2")
+    # Earlier role targets still carry through later female-only and unrelated role edits.
+    navigate(page, "/settings?week=1")
+    act(manager,"rules")
+    manager.locator("#targetBand").select_option("Night")
+    manager.locator("#targetDay").fill("2026-12-11")
+    manager.get_by_role("spinbutton",name="Chef",exact=True).fill("3")
+    act(manager,"commitDecision")
+    expect(manager.locator("#toast")).to_have_text("Staffing targets saved")
+    decision("target", day=7, band="Night", counts={"Registered nurse":2})
+    navigate(second, "/overview?week=1")
+    section(other,"Night").locator('[data-cover-index="4"]').click()
+    expect(other.locator(".cover-detail").filter(has=other.get_by_role("heading",name="Registered Nurse"))).to_contain_text("0 / 2")
     print("PASS Night overview reflects the saved targets on each side of midnight",flush=True)
     print("PASS independent role selections, daily rows and targets, hidden shortages, shared settings and empty selections",flush=True)
 

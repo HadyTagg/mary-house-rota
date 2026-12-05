@@ -66,6 +66,8 @@ def journey(case):
 
         decision("payrollWindow", start=0, length=4)
         if case in ("direct", "corrected"):
+            # These scenarios inspect operational gaps on Wednesday of fixture week zero.
+            page.clock.set_fixed_time("2026-12-02T12:00:00Z")
             decision("target", band="Early", day=0, counts={"Registered nurse":1})
             corrected = case == "corrected"
             day = 1 if corrected else 2
