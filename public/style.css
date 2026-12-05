@@ -2762,7 +2762,7 @@ button.metric-alert:hover { border-color: #bb935d; background: #fbefd9; }
 .shift-type-section + .shift-type-section {margin-top:1.25rem}
 .shift-type-section h3 {margin:0 0 .5rem;color:var(--ink)}
 
-.settings-timeline {
+:is(.settings-timeline, .agreement-group) {
   margin-block: .8rem;
   border: 1px solid var(--line);
   border-radius: var(--button-radius);
@@ -2770,16 +2770,18 @@ button.metric-alert:hover { border-color: #bb935d; background: #fbefd9; }
   overflow-wrap: anywhere;
 }
 .shift-type-list .settings-timeline { grid-column: 1 / -1; margin: 0; }
-.settings-timeline > summary {
+:is(.settings-timeline, .agreement-group) > summary {
   display: flex; align-items: center; gap: .55rem;
   padding: .55rem .75rem; border-radius: inherit;
   background: var(--sky-pale); color: var(--ink);
 }
-.settings-timeline > summary::-webkit-details-marker { display: none; }
-.settings-timeline > summary > span { flex: 1; }
+:is(.settings-timeline, .agreement-group) > summary::-webkit-details-marker { display: none; }
+:is(.settings-timeline, .agreement-group) > summary > span { flex: 1; }
 .settings-timeline > summary small { display: block; color: var(--muted); font-weight: var(--weight-regular); }
-.settings-timeline > summary svg { flex: none; width: 1.05rem; height: 1.05rem; }
-.settings-timeline[open] > summary > svg:last-child { transform: rotate(180deg); }
+:is(.settings-timeline, .agreement-group) > summary svg { flex: none; width: 1.05rem; height: 1.05rem; }
+:is(.settings-timeline, .agreement-group)[open] > summary > svg:last-child { transform: rotate(180deg); }
+.agreement-group > .listitem { margin-inline: .8rem; }
+.agreement-group > .listitem:last-child { border-bottom: 0; }
 .settings-timeline-body { padding: .65rem .8rem; }
 .settings-events { list-style: none; padding: 0; margin: 0; }
 .settings-events > li {

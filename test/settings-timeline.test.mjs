@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {demoRota} from "../seed.mjs";
-import {shiftNameTimeline,shiftTargetTimeline,shiftTimeTimelines} from "../public/settings-timeline.js";
+import {contractHoursTimeline,shiftNameTimeline,shiftTargetTimeline,shiftTimeTimelines,staffRoleTimeline,weekendHoursTimeline} from "../public/settings-timeline.js";
 
 test("the target timeline groups effective changes, including partial and legacy saves on the same date", () => {
   const data=demoRota(), nurse="Registered nurse", band="Early";
@@ -74,5 +74,47 @@ test("time timelines follow booking defaults, including overnight finishes and s
     {day:4,lines:[{before:"12:00–15:00",value:"13:00–00:00 · Next day"}]},
     {day:10,lines:[{value:"13:00–00:00 · Next day"}]},
     {day:40,lines:[{value:"Shift retires"}]},
+  ]);
+});
+
+test("contract timelines use the agreed cycle and distinguish consecutive overrides, replacement and resumption", () => {
+  const data=demoRota(), person=data.people[0].id;
+  data.ledger.contracts[person]=2100;
+  const row=(week,once,...amounts)=>({person,week,once,pattern:amounts.map(h=>h*60)});
+  data.ledger.contractChanges=[
+    row(-2,false,36,24), row(0,false,36,24), // continuation of the same cycle
+    row(1,true,18), row(1,true,19), row(2,true,0), row(2,false,32,16,24),
+    {...row(4,true,80),person:"another"}, row(6,false,32,16,24), // restarts the cycle
+  ];
+  const timeline=contractHoursTimeline(data,person,1);
+  assert.deepEqual(timeline.map(e=>e.day),[-14,1,7,14,21,42]);
+  assert.deepEqual(timeline[1].lines,[
+    {value:"36 h this week · Week 1 of 2"},{value:"36 h / 24 h · Repeating pattern"},
+  ]);
+  assert.deepEqual(timeline[2].lines,[{value:"19 h this week only (usual 24 h)"}]);
+  assert.deepEqual(timeline[3].lines,[
+    {value:"0 h this week only (usual 32 h)"},
+    {before:"36 h / 24 h · Repeating pattern",value:"32 h / 16 h / 24 h · Repeating pattern",compactValue:"32 h · 3-week pattern"},
+  ]);
+  assert.deepEqual(timeline[4].lines,[{value:"16 h · Usual hours resume"}]);
+  assert.equal(timeline[5].lines[0].before,"16 h / 24 h / 32 h · Repeating pattern");
+  const duringOverride=contractHoursTimeline(data,person,18).find(e=>e.day===18);
+  assert.equal(duringOverride.lines[0].value,"0 h this week only (usual 32 h)");
+  data.ledger.contractChanges=[];
+  assert.deepEqual(contractHoursTimeline(data,person,5),[{day:5,lines:[{value:"35 h each week"}]}]);
+});
+
+test("role and weekend timelines use effective values, including the starting role and a zero-hour credit", () => {
+  const data=demoRota(), person=data.people[0];
+  data.ledger.roleDates={[person.id]:[{day:-100000000,role:"Support worker"},{day:12,role:"Chef"},
+    {day:12,role:"Senior support"},{day:14,role:"Senior support"}]};
+  assert.deepEqual(staffRoleTimeline(data,person,5),[
+    {day:5,lines:[{value:"Support Worker"}]},
+    {day:12,lines:[{before:"Support Worker",value:"Senior Support Worker"}]},
+  ]);
+  data.ledger.fridayLong=[{day:11,minutes:330},{day:4,minutes:360},{day:11,minutes:0},{day:18,minutes:0}];
+  assert.deepEqual(weekendHoursTimeline(data,5),[
+    {day:4,lines:[{before:"7 h",value:"6 h"}]},{day:5,lines:[{value:"6 h"}]},
+    {day:11,lines:[{before:"6 h",value:"0 h"}]},
   ]);
 });

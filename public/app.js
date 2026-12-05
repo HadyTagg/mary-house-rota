@@ -1,4 +1,5 @@
-import {recentSettingDays, shiftNameTimeline, shiftTargetTimeline, shiftTimeTimelines} from "./settings-timeline.js";
+import {contractHoursTimeline, recentSettingDays, shiftNameTimeline, shiftTargetTimeline, shiftTimeTimelines,
+  staffRoleTimeline, weekendHoursTimeline} from "./settings-timeline.js";
 import {weekShiftNames} from "./shift-names.js";
 import {readAgencyDirectory, agencyNameKey, bookingAgencyId} from "./agency-directory.js";
 import {uiIcon, setButtonLabel} from "./ui-icons.js";
@@ -2593,7 +2594,7 @@ function settingsTimeline(title, events, today, {compact=false, onlyChanges=fals
   let preview = "No upcoming changes";
   if (future.length) {
     const next = future[0];
-    preview = compact ? date(next.day)+" · "+esc(next.lines[0].value) : "Next change · "+date(next.day);
+    preview = compact ? date(next.day)+" · "+esc(next.lines[0].compactValue ?? next.lines[0].value) : "Next change · "+date(next.day);
   }
   return '<details class="settings-timeline"'+(!compact && hasChanges ? ' open' : '')+'>'+
     '<summary>'+I("history")+'<span><strong>'+title+'</strong><small>'+
@@ -2679,9 +2680,11 @@ function shiftSettings(day = settingsDate(), edits = new Map()) {
   retainDatedEdits("settingsDay",edits,shiftSettings);
 }
 function weekendSettings(day=week*7+4, edits=new Map()) {
+  const today = londonDay();
   decisionForm("Friday "+esc(shiftLabel("Long day",day))+" weekend hours","Settings",dateField("Effective from","premiumDay",day)+
     numHours("Weekend hours for a full Friday "+esc(shiftLabel("Long day",day)),"premiumHours",hours(fridayLongMinutes(data,day)))+
-    '<p class="sub">These hours run back from the scheduled '+esc(shiftLabel("Long day",day))+' finish. Only time worked in that portion earns weekend hours.</p>',
+    '<p class="sub">These hours run back from the scheduled '+esc(shiftLabel("Long day",day))+' finish. Only time worked in that portion earns weekend hours.</p>'+
+    settingsTimeline("Weekend hours timeline",weekendHoursTimeline(data,today),today,{compact:true,earlierLabel:"Earlier weekend hours"}),
     ()=>({type:"fridayLong",day:readDay("premiumDay"),minutes:enteredMinutes("premiumHours")}));
   retainDatedEdits("premiumDay",edits,weekendSettings);
 }
@@ -3890,6 +3893,7 @@ function profileRoleField(person,day,choice) {
 function profileForm(id) {
   if(id)auditView("profile",id).catch(e=>toast(e.message));
   let chosenRole;
+  const today = londonDay();
   const p = getPerson(id),
     m = data.ledger.profiles?.[id] || {};
   decisionForm(
@@ -3902,7 +3906,8 @@ function profileForm(id) {
       field("Email address (optional)", "staffEmail", m.email || "", "email") +
       field("Telephone number (optional)", "staffPhone", m.phone || "", "tel", 'maxlength="50"') +
       '</section><section class="directory-section"><h3>'+I("building")+'Employment</h3>' +
-      profileRoleField(p,week*7) + (p ? dateField("Role effective from", "roleDay", week * 7) : "") +
+      profileRoleField(p,week*7) + (p ? dateField("Role effective from", "roleDay", week * 7) +
+        settingsTimeline("Role timeline",staffRoleTimeline(data,p,today),today,{compact:true,earlierLabel:"Earlier role changes"}) : "") +
       field("Payroll reference", "payRef", m.payRef || "") +
       '</section><section class="directory-section"><h3>'+I("clock")+'Working arrangements</h3>' +
       (p ? '<div class="working-arrangements">'+command("Contract hours", "contract", id, "clock") +
@@ -3979,6 +3984,7 @@ function contractInputMinutes(value) {
 }
 function contractForm(id) {
   const drafts = new Map();
+  const today = londonDay();
   function proposal() {
     const mode = $("#contractMode").value;
     const selected = weekOfDay(readDay("contractWeek"));
@@ -3989,6 +3995,7 @@ function contractForm(id) {
   decisionForm("Contract hours", esc(getPerson(id).name),
     dateField("Week containing date", "contractWeek", week * 7) +
     '<p class="sub" id="currentContract"></p>' +
+    settingsTimeline("Contract hours timeline",contractHoursTimeline(data,id,today),today,{compact:true,earlierLabel:"Earlier contract changes"}) +
     select("Change", "contractMode", [
       ["once", "One week only"], ["pattern", "Usual hours or repeating pattern"], ["restore", "Remove one-week override"]
     ], "once") + field("Weekly hours", "patternHours", "") +
@@ -4052,15 +4059,25 @@ function agreementDetails(a) {
     '<p class="sub">' + esc(rules.join(" · ")) + '</p>';
 }
 function agreementList(id) {
-  const agreements = (data.ledger.agreements || []).filter(a => a.person === id)
-    .sort((a,b) => a.from - b.from || a.to - b.to);
+  const today = londonDay();
+  const agreements = (data.ledger.agreements || []).filter(a => a.person === id);
+  function group(title, entries, open) {
+    if (!entries.length) return "";
+    const rows = entries.map(a => '<div class="listitem">' + agreementDetails(a) + '<div class="actions">' +
+      command("Edit", "agreement", id + "," + a.id, "pencil") +
+      command("Delete", "deleteagreement", a.id, "trash") + '</div></div>').join("");
+    return '<details class="agreement-group"'+(open ? ' open' : '')+'><summary><span>'+title+
+      ' <small class="rolecount">'+entries.length+'</small></span>'+I("down")+'</summary>'+rows+'</details>';
+  }
+  const active = agreements.filter(a=>a.from<=today && today<=a.to).sort((a,b)=>a.to-b.to || a.from-b.from);
+  const upcoming = agreements.filter(a=>a.from>today).sort((a,b)=>a.from-b.from || a.to-b.to);
+  const ended = agreements.filter(a=>a.to<today).sort((a,b)=>b.to-a.to || b.from-a.from);
   panel(
     "Flexible working agreements",
     esc(getPerson(id).name),
     command("Add agreement", "agreement", id, "plus") +
-      (agreements.map(a => '<div class="listitem">' + agreementDetails(a) + '<div class="actions">' +
-        command("Edit", "agreement", id + "," + a.id, "pencil") +
-        command("Delete", "deleteagreement", a.id, "trash") + '</div></div>').join("") ||
+      (agreements.length ? (active.length ? group("Active now",active,true) : '<p class="sub">No active agreements today.</p>') +
+        group("Upcoming",upcoming,true) + group("Ended",ended,false) :
         "<p>No flexible working agreements recorded.</p>"),
   );
 }

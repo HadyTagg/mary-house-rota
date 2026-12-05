@@ -1,4 +1,6 @@
 """Exercise weekday scopes and consecutive limits through both sides of the planner."""
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 from playwright.sync_api import expect, sync_playwright
 from findings import act, commit, disposable_server, launch_browser, tab
 from review13 import iso, next_future_week, with_accounts
@@ -123,6 +125,20 @@ def run(page, view, signer, other, reader, staff, navigate, request, decision):
     assert request(reader, f"planner?week={week}&layout=compact") == issued
     rows = request(page,"audit",dict(export=True,record=agreement["id"]))["rows"]
     assert any(e["action"] == "deleteAgreement" and e["outcome"] == "completed" for e in rows)
+
+    today = (datetime.now(ZoneInfo("Europe/London")).date() - date.fromisoformat(iso(0))).days
+    for first, last, firm in [(-1, 0, True), (0, 2, False), (1, 8, True), (-9, -1, True)]:
+        decision("agreement", person=person, **{"from": today+first, "to": today+last}, firm=firm,
+                 days=list(range(7)), kinds=["Early"], start=None, end=None, limit=None, maxShifts=None, notes="")
+    agreements()
+    groups = view.locator(".agreement-group")
+    expect(groups.locator("summary")).to_have_text(["Active now 2", "Upcoming 1", "Ended 1"])
+    expect(groups.first.locator(".listitem strong")).to_have_text(["Firm restriction", "Preference"])
+    expect(groups.nth(1).get_by_role("button", name="Edit")).to_be_visible()
+    expect(groups.last.get_by_role("button", name="Edit", include_hidden=True)).to_be_hidden()
+    groups.last.locator("summary").click()
+    groups.last.get_by_role("button", name="Edit").click()
+    expect(view.locator("#agreeTo")).to_have_value(iso(today-1))
 
 
 if __name__ == "__main__":

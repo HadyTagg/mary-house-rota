@@ -1,6 +1,6 @@
-import {femaleTargetFor, targetFor, shiftName, shiftTemplates} from "./core.js";
-import {roleList} from "./workforce.js";
-import {validDay, shiftTimeRange} from "./rota-time.js";
+import {femaleTargetFor, fridayLongMinutes, hours, quarter, roleOn, targetFor, shiftName, shiftTemplates} from "./core.js";
+import {contractPatternAt, contractTerms, roleList, roleName} from "./workforce.js";
+import {validDay, validWeek, weekOfDay, shiftTimeRange} from "./rota-time.js";
 
 export const recentSettingDays = 30;
 
@@ -32,6 +32,55 @@ function settingValueTimeline(records, retirement, today, valueOn) {
 export function shiftNameTimeline(ledger, kind, today) {
   return settingValueTimeline(ledger.shiftNameChanges?.[kind] ?? [], ledger.shiftTypes?.[kind]?.retiredFrom,
     today, day=>shiftName(ledger,kind,day));
+}
+
+export function staffRoleTimeline(data, person, today) {
+  return settingValueTimeline(data.ledger.roleDates?.[person.id] ?? [],null,today,
+    day=>roleName(data,roleOn(data,person,day)));
+}
+
+export function weekendHoursTimeline(data, today) {
+  return settingValueTimeline(data.ledger.fridayLong ?? [],null,today,
+    day=>hours(fridayLongMinutes(data,day))+" h");
+}
+
+function contractPatternLabel(values) {
+  const labels = values.map(value=>hours(quarter(value))+" h");
+  return labels.length===1 ? labels[0]+" each week" : labels.join(" / ")+" · Repeating pattern";
+}
+
+export function contractHoursTimeline(data, person, today) {
+  const changes = (data.ledger.contractChanges ?? []).filter(c=>c.person===person && validWeek(c.week));
+  const patternWeeks = new Set(changes.filter(c=>!c.once).map(c=>c.week));
+  const dates = changes.flatMap(c=>c.once ? [{day:c.week*7},{day:(c.week+1)*7}] : [{day:c.week*7}]);
+  return effectiveTimeline(dates,null,today,-Infinity,(day,current)=>{
+    const week = weekOfDay(day), monday = day===week*7;
+    const terms = contractTerms(data,person,week);
+    const lines = [];
+    if (terms.override)
+      lines.push({value:hours(terms.minutes)+" h this week only (usual "+hours(terms.usualMinutes)+" h)"});
+
+    let patternChanged = false;
+    if (monday && patternWeeks.has(week)) {
+      // Compare the patterns from the same week in their cycles, including a restarted pattern.
+      const previous = contractPatternAt(data,person,week-1);
+      const before = contractPatternLabel([...previous.slice(1),previous[0]]);
+      const value = contractPatternLabel(contractPatternAt(data,person,week));
+      patternChanged = before !== value;
+      if (patternChanged) {
+        const line = {before,value};
+        if (terms.values.length>2) line.compactValue=hours(terms.usualMinutes)+" h · "+terms.values.length+"-week pattern";
+        lines.push(line);
+      }
+    }
+    if (!lines.length && monday && contractTerms(data,person,week-1).override)
+      lines.push({value:hours(terms.minutes)+" h · Usual hours resume"});
+    if (current && !lines.length)
+      lines.push({value:terms.values.length===1 ? contractPatternLabel(terms.values) :
+        hours(terms.minutes)+" h this week · Week "+(terms.offset+1)+" of "+terms.values.length});
+    if (current && terms.values.length>1 && !patternChanged) lines.push({value:contractPatternLabel(terms.values)});
+    return lines;
+  });
 }
 
 export function shiftTimeTimelines(data, kinds, today) {
