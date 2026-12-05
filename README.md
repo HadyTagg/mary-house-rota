@@ -1,6 +1,6 @@
 # Martha Trust · Mary House Rota 1.19.6-test.14
 
-The rota uses the [Martha Trust website’s](https://www.marthatrust.org.uk/) navy (`#1C3563`), sky blue (`#33A8DF`) and leaf green (`#76BA43`). The floral [web masthead artwork](https://www.marthatrust.org.uk/wp-content/uploads/MarthaTrustLogo@2x-1.png) is bundled locally and embedded in the standalone preview. The [press office](https://www.marthatrust.org.uk/about-us/news-and-media/media-and-press-office/) provides print and digital versions.
+The rota uses Martha Trust’s navy (`#1C3563`), sky blue (`#33A8DF`) and leaf green (`#76BA43`). The logo and the blue pelargonium, green and pink daisies and yellow geranium come from the Trust’s website. The application serves the artwork locally and embeds it in the offline preview. [Martha Trust](https://www.marthatrust.org.uk/) · [Original logo](https://www.marthatrust.org.uk/wp-content/uploads/MarthaTrustLogo@2x-1.png) · [Press office](https://www.marthatrust.org.uk/about-us/news-and-media/media-and-press-office/)
 
 This TEST release follows `1.19.6-test.13` at commit `36ca45b43aa5eaf94df88014bd58e7aee1a95b70`. The weekly planner retains attended training on its recorded date after a group moves. Direct-hours course durations are stored to the nearest minute. Payroll rounds paid training to the nearest quarter hour.
 

@@ -19,7 +19,15 @@ const bridge = `(()=>{
  window.addEventListener("message",e=>{if(e.source!==parent||e.data?.type!=="mh-result")return;const done=pending.get(e.data.id);if(!done)return;pending.delete(e.data.id);done({ok:e.data.ok,status:e.data.status,json:async()=>e.data.value});});
  window.MARY_SIM={path:()=>route.split("?")[0],search:()=>route.split("?")[1]||"",replaceRoute:path=>{route=path;parent.MarySimulator.replaceRoute(path,window);},navigate:path=>parent.postMessage({type:"mh-go",path},"*"),fetch:(url,init)=>new Promise(done=>{const id=++serial;pending.set(id,done);parent.postMessage({type:"mh-request",id,url,init},"*");})};
 })();`;
-const logoData = "data:image/png;base64," + readFileSync(new URL("./public/martha-trust-logo.png", import.meta.url)).toString("base64");
+const images = new Map();
+function embeddedImage(path) {
+  if (!images.has(path)) {
+    const bytes = readFileSync(new URL("./public" + path, import.meta.url));
+    images.set(path, "data:image/png;base64," + bytes.toString("base64"));
+  }
+  return images.get(path);
+}
+const logoData = embeddedImage("/martha-trust-logo.png");
 const page = (name, app) =>
   local(name)
     .replace(
@@ -32,7 +40,7 @@ const page = (name, app) =>
     .replace(/<script type="module" src="[^"]+"><\/script>/, () =>
       inline("(()=>{" + uiIcons + "\n" + plain(local("planner-card.js")) + "\n" + plain(local("staff-picker.js")) + "\n" + app + "})();"),
     )
-    .replaceAll("/martha-trust-logo.png", logoData);
+    .replace(/\/martha-[a-z-]+\.png/g, embeddedImage);
 const pages = {
   manager: page("index.html", plain(local("role-reorder.js")) + "\n" + core + "\n" + planner + "\n" + plain(local("app.js"))),
   portal: page("portal.html", time+"\n"+plain(local("audit-csv.js"))+"\n"+plain(local("portal.js"))),

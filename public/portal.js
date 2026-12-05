@@ -35,12 +35,15 @@ function login(reset = false) {
   if (reset) header();
   else mast.replaceChildren();
   main.innerHTML =
-    '<section class="login-card">' + (reset ? "" : A.logo) + '<div class="eyebrow">Mary House · Hastings</div><h1>' +
+    (reset ? '<section class="login-card">' :
+      '<section class="login-card access-card"><div class="access-banner"><div class="brand">' +
+      A.brandIdentity + '</div></div>') +
+    '<div' + (reset ? '' : ' class="access-form"') + '><h1>' +
     (reset ? "Set your password" : "Sign in to the rota") +
     '</h1><p class="sub">' +
     (reset
       ? "Choose a personal password of at least 12 characters."
-      : "Use your individual rota account.") +
+      : "Use your individual account for Mary House, Hastings.") +
     '</p><form id="loginForm">' +
     (reset
       ? ""
@@ -57,7 +60,7 @@ function login(reset = false) {
     (A.sim
       ? '<p class="demo-note">Simulated login · fictional accounts only.<br>Manager: <b>rowan.ellis</b> / <b>Rowan-Demo-26</b></p>'
       : '<p class="sub">For a password reset, contact a rota manager.</p>') +
-    "</section>";
+    "</div></section>";
   dollar("#loginForm").onsubmit = async (e) => {
     e.preventDefault();
     const btn = e.target.querySelector("button");
@@ -415,7 +418,7 @@ function auditSummary(e){
 }
 async function auditScreen(){
  header();
- main.innerHTML='<section class="pane"><h1>Audit Log</h1><p id="coverage"></p><form id="auditFilters" class="audit-filters">'+
+ main.innerHTML='<section class="board pane"><h1>Audit Log</h1><p id="coverage"></p><form id="auditFilters" class="audit-filters">'+
  [["q","Search","search"],["actor","Changed by","text"],["person","Affected staff member","text"],["since","Action from (UTC)","datetime-local"],["until","Action until (UTC)","datetime-local"],["first","Rota or payroll from","date"],["last","Rota or payroll through","date"],["action","Exact action","text"]].map(([id,label,type])=>'<label class="field">'+label+'<input name="'+id+'" type="'+type+'"></label>').join("")+
  '<label class="field">Outcome<select name="outcome"><option value="">All outcomes</option><option>completed</option><option>blocked</option><option>failed</option></select></label><button class="btn primary">' + uiIcon("search") + 'Search</button></form><div class="actions"><button class="btn" id="auditExport">' + uiIcon("download") + 'Export filtered CSV</button><button class="btn" id="auditPrev">' + uiIcon("left") + 'Previous</button><button class="btn" id="auditNext">' + uiIcon("right") + 'Next</button></div><p id="auditStatus" role="status"></p><div id="auditRows"></div></section>';
  const form=dollar("#auditFilters"),box=dollar("#auditRows"),status=dollar("#auditStatus");

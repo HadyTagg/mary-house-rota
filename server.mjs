@@ -32,6 +32,10 @@ const publicFiles = {
   "/portal.js": "portal.js",
   "/typography.css": "typography.css",
   "/martha-trust-logo.png": "martha-trust-logo.png",
+  "/martha-blue-pelargonium.png": "martha-blue-pelargonium.png",
+  "/martha-green-daisy.png": "martha-green-daisy.png",
+  "/martha-pink-daisy.png": "martha-pink-daisy.png",
+  "/martha-yellow-geranium.png": "martha-yellow-geranium.png",
   "/style.css": "style.css",
 };
 const managerFiles = {

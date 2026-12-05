@@ -199,9 +199,11 @@ import {currentWeek, isoDay, validWeek} from "./rota-time.js";
         (!hasPopovers || !document.querySelector(".note-popover:popover-open")) &&
         !document.querySelector("#drawer:not([hidden]), dialog[open]")) leavePlannerFullscreen();
   });
-  const logo = '<img class="trust-logo" src="/martha-trust-logo.png" width="260" height="239" alt="Martha Trust">';
+  const brandIdentity =
+    '<img class="trust-logo" src="/martha-trust-logo.png" width="260" height="239" alt="Martha Trust">' +
+    '<span class="brand-copy"><strong aria-hidden="true">Martha Trust</strong><span>Mary House rota</span></span>';
   window.MaryAccess = {
-    logo,
+    brandIdentity,
     managerTabs,
     withPlannerNote,
     plannerFullscreenButton: fullscreenButton(false),
@@ -226,7 +228,7 @@ import {currentWeek, isoDay, validWeek} from "./rota-time.js";
     header(element,me,week,current) {
       const brand = document.createElement("div");
       brand.className = "brand";
-      brand.innerHTML = logo + "<span>Mary House rota</span>";
+      brand.innerHTML = brandIdentity;
       const nav = document.createElement("nav");
       nav.className = "topright";
       nav.setAttribute("aria-label","Main menu");
