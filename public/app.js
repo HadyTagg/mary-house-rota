@@ -1641,16 +1641,18 @@ function quickShift(person, day = week * 7) {
   const selected = person || (matches.length === 1 ? matches[0].id : "");
   panel(
     "Add shift",
-    weekTitle(),
-    staffSelect(
+    long(day),
+    '<div class="directory-form quick-form"><div class="directory-section">'+staffSelect(
       "quickPerson",
       people,
       selected, {choices:[["","Choose a staff member"]],label:p=>pickerRoleLabel(p,day)},
     ) +
-      dateField("Shift date", "quickDay", day) +
-      '<p class="sub">'+(kinds.some(id=>id!=="Custom" && id!=="Split") ? "Choose a shift to add it to the working rota." : "Choose a staff member, then open Other shift options to enter the times.")+'</p><div class="quick-shifts" id="quickOptions"></div>' +
-      '<div id="error" class="err" role="alert"></div>',
-    button("Book agency cover","quickAgency","people")+button("Other shift options", "quickDetails", "sliders"),
+      dateField("Shift date", "quickDay", day) + '</div>'+
+      '<section class="directory-section"><h3>'+I("clock")+'Quick add</h3><p id="quickHint" class="sub" role="status"></p>'+
+      '<div class="quick-shifts" id="quickOptions"></div>'+
+      '<button class="btn quick-custom" data-action="quickDetails">'+I("sliders")+'<span><strong>Customise shift</strong><small>Change times, split a shift or add a note</small></span>'+I("right")+'</button>'+
+      '</section></div><div id="error" class="err" role="alert"></div>',
+    button("Book agency cover","quickAgency","people")+button("Cancel","close","x"),
   );
   const candidate = (kind) => {
     const [s, e] = shiftTemplates(data, readDay("quickDay"))[kind];
@@ -1665,50 +1667,49 @@ function quickShift(person, day = week * 7) {
       reason: "",
     };
   };
+  function quickOption(kind,locked) {
+    const shift=candidate(kind);
+    let disabled=!shift.person || locked, review=false, note="";
+    if (!disabled) {
+      try {
+        validate(data,shift);
+        note=agreementConflicts(data,shift).map(c=>c.text).join(" · ");
+      } catch (e) {
+        review=!!e.agreementConflict;
+        disabled=!review;
+        note=review ? "Outside agreement" : e.message;
+      }
+    }
+    return {shift,disabled,review,note};
+  }
   function options() {
     $("#error").textContent = "";
-    $("#quickOptions").innerHTML = activeShiftKinds(data.ledger,readDay("quickDay")).filter(id=>!isFixedShiftKind(id))
-      .map((kind) => {
-        const a = candidate(kind);
-        let conflict = "", reviewRestriction = false,
-          preference = "";
-        if (a.person)
-          try {
-            validate(data, a);
-            preference = agreementConflicts(data, a)
-              .map((c) => c.text)
-              .join(" · ");
-          } catch (e) {
-            reviewRestriction = !!e.agreementConflict;
-            conflict = reviewRestriction ? "Outside agreement" : e.message;
-          }
-        const [s, e] = a.parts[0];
-        return (
-          '<button class="quick-choice ' +
-          styleOf(kind)[0] +
-          '" data-quick="' +
-          kind +
-          '" ' +
-          (reviewRestriction ? 'data-review-kind="' + esc(kind) + '"' :
-            !a.person || conflict ? "disabled" : "") +
-          "><strong>" +
-          I(styleOf(kind)[1]) +
-          esc(reviewRestriction ? shiftLabel(kind,a.day) : "Add " + shiftLabel(kind,a.day).toLowerCase()) +
-          "</strong><span>" +
-          clock(s) +
-          "–" +
-          clock(e) +
-          (reviewRestriction ? "" : " · " + hours(quarter(a.credit)) + " h") +
-          "</span>" +
-          (conflict || preference
-            ? "<small>" + esc(conflict || preference) + "</small>"
-            : "") +
-          "</button>"
-        );
-      })
-      .join("");
-    drawer.querySelector('[data-action="quickDetails"]').disabled =
-      !$("#quickPerson").value || !Number.isInteger(readDay("quickDay")) || payrollLocked(data.ledger,readDay("quickDay"));
+    const date=readDay("quickDay"), valid=validDay(date), person=$("#quickPerson").value;
+    const locked=valid && payrollLocked(data.ledger,date);
+    const choices=valid ? activeShiftKinds(data.ledger,date).filter(id=>!isFixedShiftKind(id)).map(kind=>quickOption(kind,locked)) : [];
+    const allBlocked=choices.length>0 && choices.every(c=>c.disabled);
+    const sharedReason=allBlocked && choices.every(c=>c.note===choices[0].note) ? choices[0].note : "";
+    drawer.querySelector(".eyebrow").textContent=valid ? long(date) : "Week planner";
+    drawer.querySelector('[data-action="quickDetails"]').disabled = !person || !valid || locked;
+    drawer.querySelector('[data-action="quickAgency"]').disabled = !valid || locked;
+    let hint="Select an available shift to add it immediately.";
+    if (!valid) hint="Choose a valid shift date.";
+    else if (locked) hint="Payroll is locked for this date. Choose a date in an open period.";
+    else if (!people.length) hint="No eligible staff. You can book agency cover for this date.";
+    else if (!person) hint="Choose a staff member to enable shift booking.";
+    else if (!choices.length) hint="No shift templates are available for this date. Use Customise shift to enter times.";
+    else if (allBlocked) hint=sharedReason || "No quick-add shifts are available for this person and date.";
+    else if (choices.every(c=>c.review || c.disabled)) hint="Select a shift marked outside agreement to review its restriction.";
+    $("#quickHint").textContent=hint;
+    $("#quickOptions").innerHTML=choices.map(({shift,disabled,review,note})=>{
+      const [style,icon]=styleOf(shift.kind), kind=esc(shift.kind);
+      return '<button class="quick-choice '+style+'" data-quick="'+kind+'"'+(disabled ? ' disabled' : '')+
+        (review ? ' data-review-kind="'+kind+'" title="View the agreement restriction"' : '')+'>'+
+        '<strong>'+I(icon)+esc(shiftLabel(shift.kind,date))+'</strong>'+
+        '<div class="quick-times"><span>'+esc(briefDutyTime(ranges(shift),date))+'</span>'+
+        (review ? "" : '<b>'+hours(shift.credit)+' h</b>')+'</div>'+
+        (note && !sharedReason ? '<small>'+esc(note)+(review ? I("right") : "")+'</small>' : "")+'</button>';
+    }).join("");
   }
   $("#quickPerson").onchange = options;
   $("#quickDay").onchange = () => {
@@ -3175,43 +3176,48 @@ document.addEventListener("change", (ev) => {
   }
 });
 function removalDetails(a,{deficits,pay}) {
-  const effects=["Care hours","Exceptional hours","Training hours",...leaveTypes,"Weekend hours","Overtime hours","Total hours"]
-    .filter(key=>pay[key] || key==="Total hours")
-    .map(key=>esc(key)+" "+(pay[key]<0 ? "added" : "removed")+" · "+hours(Math.abs(pay[key]))+" h");
+  const parts=["Care hours","Training hours",...leaveTypes,"Exceptional hours","Weekend hours","Overtime hours"].filter(key=>pay[key]);
+  const total=pay["Total hours"];
+  const change=key=>esc(key)+" "+(pay[key]<0 ? "added" : "removed")+" · <strong>"+hours(Math.abs(pay[key]))+" h</strong>";
+  const simple=parts.length===1 && pay[parts[0]]===total;
+  const payroll='<section class="removal-section"><h3>'+I("clock")+'Payroll impact</h3><p>'+
+    (simple ? change(parts[0]) : total ? change("Total hours") : "Total hours unchanged")+'</p>'+
+    (!simple && parts.length ? '<details><summary>Hours breakdown</summary><ul>'+parts.map(k=>'<li>'+change(k)+'</li>').join("")+'</ul></details>' : '')+'</section>';
+  const cover='<section class="removal-section"><h3>'+I(deficits.length ? "alert" : "shield")+'Cover after deletion</h3>'+
+    (deficits.length ? '<details class="removal-gaps"'+(deficits.length<=2 ? ' open' : '')+'><summary>'+countLabel(deficits.length,"new or worsened shortfall","new or worsened shortfalls")+
+      '</summary><ul>'+deficits.map(g=>'<li><b>'+esc(gapName(g))+'</b> · '+short(g.day)+'<br>'+esc(gapTime(g,true))+
+        ' · <strong>'+g.have+' of '+g.need+'</strong></li>').join("")+'</ul></details>' :
+      '<p>No new or worsened shortfalls</p>')+'</section>';
   const attendance = data.ledger.actuals.find(r => r.id === a.id);
   const linked=(data.ledger.bookings ?? []).filter(b=>b.rows.some(r=>r.shift===a.id));
-  return (attendance ? "<p>The recorded attendance for this shift will be removed.</p>" : "") +
-      linked.map(b=>"<p>The linked " + esc(b.category) + " entry for this shift will be removed.</p>").join("") +
-      "<p>" +
-      effects.join("<br>") +
-      "</p><p>Republish the week to update the staff planner.</p><details open><summary>Cover after deletion</summary>" +
-      (deficits
-        .map(
-          (g) =>
-            esc(gapName(g)) + " · " + esc(shiftLabel(g.band,gapShiftDay(g))) +
-            " " +
-            short(g.day) +
-            " " +
-            esc(gapTime(g)) +
-            " · " +
-            g.have +
-            " of " +
-            g.need,
-        )
-        .join("<br>") || "No new or worsened shortfalls") +
-      "</details>";
+  const records=[...(attendance ? ["Attendance record"] : []),...linked.map(b=>b.category),
+    ...(data.ledger.shiftNotes?.[a.id] ? ["Shift note"] : [])];
+  const latestByWeek=new Map(data.ledger.publications.map(issue=>[issue.week,issue]));
+  const republish=[...latestByWeek.values()].filter(issue=>issue.shifts.some(s=>s.id===a.id))
+    .map(issue=>issue.week).sort((first,second)=>first-second);
+  return '<div class="removal-impact">'+payroll+cover+'</div>'+
+    (records.length ? '<p class="removal-note"><strong>Also removed from this shift</strong><br>'+records.map(esc).join(" · ")+'</p>' : '')+
+    (republish.length ? '<p class="removal-note">'+I("publish")+'Republish '+(republish.length===1 ? 'the week of ' : 'the weeks of ')+
+      republish.map(w=>short(w*7)).join(" and ")+' to update the staff planner.</p>' : '');
 }
-function shiftRemovalLabel(a) {
-  return esc(getPerson(a.person).name) + " · " + esc(shiftLabel(a.kind,a.day)) + " · " + esc(briefDutyTime(ranges(a),a.day));
+function removalShiftSummary(a) {
+  const [style,icon]=styleOf(a.kind);
+  return '<header class="removal-shift '+style+'">'+I(icon)+'<div><strong>'+esc(getPerson(a.person).name)+'</strong><p>'+
+    esc(shiftLabel(a.kind,a.day))+' · '+esc(briefDutyTime(ranges(a),a.day))+'</p><small>'+esc(roleText(assignedRole(data,a)))+
+    (a.status==="Confirmed" ? "" : ' · '+esc(a.status))+'</small></div></header>';
 }
 function openWithdrawal(a,reason="") {
   if (shiftLockedPeriod(data,a)) { toast("Unlock this period in Payroll before deleting the shift."); return; }
   const impact=withdrawalImpact(data,a);
-  decisionForm("Delete shift",short(a.day),
-    "<p>" + shiftRemovalLabel(a) + " · " + esc(a.status) + "</p><p>Deleting removes this assignment from the working rota.</p>" +
-    removalDetails(a,impact) + field("Reason for deletion","withdrawReason",reason),
+  decisionForm("Delete shift",long(a.day),
+    '<div class="directory-form removal-form">'+removalShiftSummary(a)+removalDetails(a,impact)+
+    field("Reason for deletion (required)","withdrawReason",reason,"text","required")+'</div>',
     () => ({type:"withdraw",id:a.id,shiftRev:a.rev,reviewedWithdrawal:impact.review,reason:$("#withdrawReason").value}),
-    decisionActions("Delete shift", "trash", "btn danger"));
+    decisionActions("Delete shift", "trash", "btn danger","Keep shift"));
+  const reasonInput=$("#withdrawReason"), confirm=drawer.querySelector('[data-action="commitDecision"]');
+  const checkReason=()=>{confirm.disabled=!reasonInput.value.trim();};
+  reasonInput.oninput=checkReason;
+  checkReason();
 }
 function openOverrideWithdrawal(id) {
   let impact;
@@ -3221,10 +3227,10 @@ function openOverrideWithdrawal(id) {
   const rev=data.ledger.rev;
   const label=removal ? "Withdraw override and remove shift" : "Withdraw override";
   decisionForm(label,short(shift.day),
-    "<p>"+shiftRemovalLabel(shift)+"</p>"+(removal ?
+    '<div class="directory-form removal-form">'+removalShiftSummary(shift)+(removal ?
       "<p>Withdrawing this override removes the shift from the working rota.</p>" +
       conflicts.map(c=>"<p>"+esc(c.text)+"</p>").join("") + removalDetails(shift,removal) :
-      "<p>This shift can stay assigned under the current agreements and approvals.</p>"),
+      "<p>This shift can stay assigned under the current agreements and approvals.</p>")+'</div>',
     () => ({type:"withdrawAgreementOverride",id,rev,reviewedWithdrawal:removal?.review ?? null}),
     decisionActions(label, "unavailable", "btn danger"));
 }
