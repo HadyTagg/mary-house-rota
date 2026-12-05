@@ -3,7 +3,7 @@ import {installCardStatuses, plannerCard, trainingCard, cardLine, detailSection,
 import {weekFromQuery, dayFromDateInput, isoDay, dayOfMinute, weekOfDay, minuteOfDay, wholeMinutesFromHours} from "./rota-time.js";
 import {groupTrainingAttendance, hasUnpublishedChanges} from "./published-planner.js";
 import {installRoleReordering} from "./role-reorder.js";
-import {comparePlannerStaff, installStaffPickers} from "./staff-picker.js";
+import {comparePlannerStaff, installStaffPickers, staffSearchMatcher} from "./staff-picker.js";
 import {
   roleList, orderedPlannerRoles, savedOverviewRoles, roleTitle, isArchived,
   roleName,
@@ -247,8 +247,8 @@ function staffSearchBox(value) {
     '<input type="search" aria-label="Find staff by name or ID" id="search" placeholder="Find staff" value="' +
     esc(value) + '"></label>';
 }
-function matchesStaff(person, search) {
-  return (person.name + " " + person.id).toLowerCase().includes(search.trim().toLowerCase());
+function staffSearchText(person) {
+  return person.name+" "+person.id;
 }
 function rememberSignedReport(handover=null) {
   const navigation=window.MaryAccess.sim ? parent.history : history;
@@ -695,6 +695,7 @@ function content() {
     "</tr></thead><tbody>";
   let matched = 0;
   const weeklyHours = plannerWeekHours(data,week);
+  const matchesQuery = staffSearchMatcher(query);
   const directory=weeklyDirectory(data,week,sess).sort(comparePlannerStaff);
   const alongside=alongsideCredits();
   const linkedRows=new Set(alongside.map(c=>c.row));
@@ -702,10 +703,10 @@ function content() {
   const shiftRoles=new Map(sh.map(s=>[s.id,assignedRole(data,s)]));
   orderedPlannerRoles(roleList(data), data.ledger.plannerRoleOrder).forEach(({ id: r, name }) => {
     if (role && role!==r) return;
-    const ppl=directory.filter(p=>matchesStaff(p,query) &&
+    const ppl=directory.filter(p=>matchesQuery(staffSearchText(p)) &&
       (p.role===r || p.dayRoles?.includes(r) || sh.some(s=>s.person===p.id && shiftRoles.get(s.id)===r)));
     const agency=agencyBookings().filter(b=>weekOfDay(b.day)===week && b.role===r &&
-      (!query || [b.agency,b.name,"Agency"].join(" ").toLowerCase().includes(query.toLowerCase())));
+      matchesQuery([b.agency,b.name,"Agency"].join(" ")));
     if (!ppl.length && !agency.length) return;
     matched += ppl.length+agency.length;
     out +=
@@ -1018,7 +1019,8 @@ function lockBanner(period) {
 }
 function bookingStaffFilter(prefix, selected) {
   const search = bookingSearch[prefix];
-  const people = search ? data.people.filter(p => matchesStaff(p, search)) : data.people;
+  const matches = staffSearchMatcher(search);
+  const people = search ? data.people.filter(p=>matches(staffSearchText(p))) : data.people;
   const ids = selected ? new Set([selected]) : search ? new Set(people.map(p => p.id)) : null;
   return {people, ids};
 }
@@ -1026,9 +1028,9 @@ const bookingScopes = [["week","Selected week"],["period","Current payroll perio
 function managementHeader(title, label, action, prefix, scope, person) {
   const search = bookingSearch[prefix];
   const showMatches = search ? 'Matching “' + search + '”' : "";
-  const options = [["","All staff"], ...data.people.map(p=>[p.id,p.name])];
-  if (search) options.unshift(["@matches",showMatches]);
-  const staff = staffSelect(prefix+"Staff", options, person || (search ? "@matches" : ""), {matchQuery: search});
+  const choices = [["","All staff"]];
+  if (search) choices.push(["@matches",showMatches]);
+  const staff = staffSelect(prefix+"Staff", data.people, person || (search ? "@matches" : ""), {choices, picker:{matchQuery:search}});
   const selection = getPerson(person)?.name || showMatches || "All staff";
   const summary = selection + " · " + bookingScopes.find(([id])=>id===scope)[1];
   return '<div class="pane"><header class="compact-head booking-head"><h3>' + title + '</h3>' +
@@ -1179,7 +1181,7 @@ document.addEventListener(
     if (!formChanged) return;
     if (
       target.matches(
-        '[data-action="commitDecision"],[data-action="close"],[data-access],#appendLeaveDay,#reviewAgreement,.booking-filter-toggle',
+        '[data-action="commitDecision"],[data-action="close"],[data-access],#appendLeaveDay,#reviewAgreement,[data-staff-picker-for],.booking-filter-toggle',
       )
     )
       return;
@@ -1251,13 +1253,14 @@ function field(label, id, value, type = "text", attr = "") {
     "></label>"
   );
 }
-function staffSelect(id, options, value, picker = true) {
-  return alphabeticalSelect("Staff member", id, options, value, picker);
+function staffSelect(id, people, value, {choices=[], label=p=>p.name, picker=true}={}) {
+  const options = [...choices, ...[...people].sort(comparePlannerStaff).map(p=>[p.id,label(p)])];
+  return select("Staff member", id, options, value, picker);
 }
-function alphabeticalSelect(label, id, options, value, staffPicker = false) {
+function alphabeticalSelect(label, id, options, value) {
   const ordered = [...options].sort(([a, nameA], [b, nameB]) =>
     a === "" ? -1 : b === "" ? 1 : nameA.localeCompare(nameB, "en-GB", {sensitivity:"base", numeric:true}));
-  return select(label, id, ordered, value, staffPicker);
+  return select(label, id, ordered, value);
 }
 function select(label, id, options, value, staffPicker = false) {
   return (
@@ -1357,11 +1360,8 @@ function editorForm(focus = true) {
       (a.id && a.status === "Confirmed" ? shiftOutcomePanel(a) : "") +
       staffSelect(
         "who",
-        (gapCandidates ?? data.people).filter((p) => !isArchived(data,p.id) || p.id === a.person).map((p) => [
-          p.id,
-          pickerRoleLabel(p,a.day,original),
-        ]),
-        a.person,
+        (gapCandidates ?? data.people).filter(p=>!isArchived(data,p.id) || p.id===a.person),
+        a.person, {label:p=>pickerRoleLabel(p,a.day,original)},
       ) +
       dateField("Shift date", "when", a.day) +
       select(
@@ -1505,10 +1505,11 @@ function quickShift(person, day = week * 7) {
   if (!activeStaff().length) return agencyForm({day});
   active = "quick";
   const people = activeStaff().filter((p) => p.eligible);
+  const matchesQuery = staffSearchMatcher(query);
   const matches = people.filter(
     (p) =>
       (!role || roleOn(data, p, day) === role) &&
-      matchesStaff(p, query),
+      matchesQuery(staffSearchText(p)),
   );
   const selected = person || (matches.length === 1 ? matches[0].id : "");
   panel(
@@ -1516,14 +1517,8 @@ function quickShift(person, day = week * 7) {
     weekTitle(),
     staffSelect(
       "quickPerson",
-      [
-        ["", "Choose a staff member"],
-        ...people.map((p) => [
-          p.id,
-          pickerRoleLabel(p,day),
-        ]),
-      ],
-      selected,
+      people,
+      selected, {choices:[["","Choose a staff member"]],label:p=>pickerRoleLabel(p,day)},
     ) +
       dateField("Shift date", "quickDay", day) +
       '<p class="sub">Choose a shift to add it to the working rota.</p><div class="quick-shifts" id="quickOptions"></div>' +
@@ -2563,7 +2558,7 @@ let payrollReturn=null;
 function revealShiftRow(shift) {
   const section = assignedRole(data, shift);
   if (role && role !== section) role = "";
-  if (!matchesStaff(getPerson(shift.person), query)) query = "";
+  if (!staffSearchMatcher(query)(staffSearchText(getPerson(shift.person)))) query = "";
   collapsed.delete(section);
 }
 function locateOpenShift(shift) {
@@ -2657,9 +2652,8 @@ function payrollView({periods,start,end,locked,openVersion,record}) {
   const pendingTraining = open ? trainingToReconcile(data,start,end) : [];
   const staffControl = staffSelect(
     "payPerson",
-    [["", "All staff"], ...report.map(p => [p.id,
-      p.name + " · " + (p.payRef || p.id + " · missing payroll reference")])],
-    selectedPerson,
+    report, selectedPerson,
+    {choices:[["","All staff"]], label:p=>p.name+" · "+(p.payRef || p.id+" · missing payroll reference")},
   );
   const handoverOptions = '<details class="head-menu"><summary>' + I("sliders") + 'Handover options</summary><div class="head-menu-panel">' +
     (periods.length ? select("Handover version", "handoverChoice", options, handoverChoice) : "") +
@@ -2983,20 +2977,11 @@ document.addEventListener("click", async (ev) => {
           "trHrs",
           existing ? hours(existing.credit) : 3,
         ) +
-        '</div><fieldset><legend>Attendees</legend><label class="field">Find attendees by name or ID<input type="search" id="attendeeSearch" autocomplete="off"></label><p id="attendeeEmpty" role="status" hidden>No matching staff.</p>' +
-        data.people.filter((p) => !isArchived(data,p.id) || existing?.people.includes(p.id))
-          .map(
-            (p) =>
-              '<label class="attendee"><input type="checkbox" name="trPeople" value="' +
-              p.id +
-              '" ' +
-              (existing?.people.includes(p.id) ? "checked" : "") +
-              "> " +
-              esc(p.name) +
-              "</label>",
-          )
-          .join("") +
-        "</fieldset>",
+        '</div><div class="field"><span>Attendees</span><button type="button" class="btn" data-staff-picker-for="trPeople" aria-haspopup="dialog"></button>' +
+        '<select multiple hidden id="trPeople" aria-label="Attendees">' +
+        data.people.filter(p=>!isArchived(data,p.id) || existing?.people.includes(p.id)).sort(comparePlannerStaff)
+          .map(p=>'<option value="'+esc(p.id)+'"'+(existing?.people.includes(p.id) ? " selected" : "")+'>'+esc(p.name)+'</option>').join("") +
+        '</select></div>',
       () => ({
         type: "session",
         id: existing?.id,
@@ -3005,9 +2990,7 @@ document.addEventListener("click", async (ev) => {
         // An amendment inherits its original training context.
         title: $("#trTitle").value,
         individual: false,
-        people: [...drawer.querySelectorAll("[name=trPeople]:checked")].map(
-          (n) => n.value,
-        ),
+        people: Array.from($("#trPeople").selectedOptions, option=>option.value),
         start: minutes($("#trStart").value),
         end: trainingFinish(minutes($("#trStart").value),minutes($("#trEnd").value)),
         unpaid: 0,
@@ -3016,18 +2999,16 @@ document.addEventListener("click", async (ev) => {
           ? existing.credit : wholeMinutesFromHours($("#trHrs").valueAsNumber),
       }),
     );
-    $("#attendeeSearch").oninput = event => {
-      event.stopPropagation();
-      const query = event.target.value.trim().toLowerCase();
-      let count = 0;
-      for (const checkbox of drawer.querySelectorAll('[name="trPeople"]')) {
-        const label = checkbox.closest("label");
-        label.hidden = !(label.textContent + " " + checkbox.value).toLowerCase().includes(query);
-        if (!label.hidden) count++;
-      }
-      $("#attendeeEmpty").hidden = count > 0;
+    const attendees = $("#trPeople");
+    const attendeeButton = $('[data-staff-picker-for="trPeople"]');
+    const showAttendees = () => {
+      const names = Array.from(attendees.selectedOptions,o=>o.textContent);
+      const label = names.length===0 ? "Choose attendees" : names.length===1 ? names[0] : names.length+" attendees selected";
+      setButtonLabel(attendeeButton,"people",label);
+      attendeeButton.setAttribute("aria-label","Choose attendees"+(names.length ? ", "+label : ""));
     };
-    $("#attendeeSearch").onchange = event => event.stopPropagation();
+    attendees.onchange = showAttendees;
+    showAttendees();
     $("#trMode").dispatchEvent(new Event("change", { bubbles: true }));
     watchBookingLock(()=>{
       const event=pendingDecision();
@@ -3443,8 +3424,9 @@ function staffList() {
     '</header><div id="staffRows">' + staffRows() + '</div></div>';
 }
 function staffRows() {
-  const matches = data.people.filter(p => (showArchived || !isArchived(data,p.id)) && matchesStaff(p, staffSearch));
-  return matches.map(p => {
+  const matchesQuery = staffSearchMatcher(staffSearch);
+  const matches = data.people.filter(p => (showArchived || !isArchived(data,p.id)) && matchesQuery(staffSearchText(p)));
+  return matches.sort(comparePlannerStaff).map(p => {
     const archived = isArchived(data, p.id);
     return '<div class="listitem flex"><div><strong>' + esc(p.name) +
       '</strong><div class="sub">' + esc(roleText(roleOn(data, p, week * 7))) +
@@ -4093,11 +4075,7 @@ function teamLeave() {
     "Leave",
     staffSelect(
       "chooseLeaveStaff",
-      [
-        ["", "Choose a staff member"],
-        ...activeStaff().map((p) => [p.id, p.name]),
-      ],
-      "",
+      activeStaff(), "", {choices:[["","Choose a staff member"]]},
     ),
   );
   $("#chooseLeaveStaff").onchange = (e) => {

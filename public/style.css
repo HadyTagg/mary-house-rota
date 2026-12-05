@@ -1768,7 +1768,12 @@ body:has(> #connectionVeil) > :not(#connectionVeil) {
   font-size: var(--text-compact);
   overflow-wrap: anywhere;
 }
-.staff-picker-results section button { overflow-wrap: anywhere; }
+.staff-picker-results button { overflow-wrap: anywhere; }
+.staff-picker-results [aria-pressed="true"] { background: var(--sky-pale); }
+.staff-picker-results [aria-pressed] svg { border: 1px solid var(--button-line); border-radius: 3px; }
+.staff-picker-results [aria-pressed="true"] svg { color: white; border-color: var(--action); background: var(--action); }
+.staff-picker-results [aria-pressed="false"] svg path { visibility: hidden; }
+.staff-picker footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; }
 .staff-picker-results button {
   width: 100%;
   min-height: 44px;

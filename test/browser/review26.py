@@ -3,7 +3,7 @@ from tab_controls import tab_control
 import sys
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
-from findings import act, commit, disposable_server, launch_browser, tab
+from findings import set_attendee, act, commit, disposable_server, launch_browser, tab
 from handover_pdf import assert_pdf_week, prepare_print, printed
 from review13 import iso, with_accounts
 from review15 import audit_events
@@ -150,7 +150,7 @@ def workflows(page,v,second,other,reader,staff,navigate,request,decision):
         v.locator("[data-editsession]").click()
         v.locator("#trTitle").fill("Fire Drill")
         v.locator("#trDay").fill(iso(7))
-        v.locator(f'[name="trPeople"][value="{a}"]').uncheck()
+        set_attendee(v,a,False)
         commit(v)
         attend(sid,a,1,keep="original")
         training(sid,1)

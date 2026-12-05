@@ -2,7 +2,7 @@ import {uiIcon, setButtonLabel} from "./ui-icons.js";
 import {installCardStatuses, plannerCard, trainingCard, cardLine, detailSection, detailTimeline, cardKey, styleOf} from "./planner-card.js";
 import {dateLabel, dayFromDateInput, isoDay, validWeek, weekFromQuery, weekOfDay, clock} from "./rota-time.js";
 import {auditCsv} from "./audit-csv.js";
-import {comparePlannerStaff, installStaffPickers} from "./staff-picker.js";
+import {comparePlannerStaff, installStaffPickers, staffSearchMatcher} from "./staff-picker.js";
 installStaffPickers();
 installCardStatuses();
 const A = window.MaryAccess,
@@ -105,13 +105,14 @@ function publishedCard(entry,day) {
 function grid() {
   if (!listing?.published)
     return '<p class="empty-published">This week’s planner hasn’t been published yet.</p>';
+  const matches = staffSearchMatcher(search);
   const groups = listing.groups
     .map(g => ({
       ...g,
       staff: g.staff.filter(
         (p) =>
           (!filter || g.role === filter) &&
-          p.name.toLowerCase().includes(search.toLowerCase()),
+          matches(p.name),
       ).sort(comparePlannerStaff),
     }))
     .filter((g) => g.staff.length);
@@ -246,7 +247,7 @@ async function planner() {
   }
   board.innerHTML =
     (listing.published
-      ? '<div class="toolbar planner-toolbar"><div class="filters"><label class="searchbox"><input id="find" aria-label="Find staff" placeholder="Find staff" value="' +
+      ? '<div class="toolbar planner-toolbar"><div class="filters"><label class="searchbox">' + uiIcon("search") + '<input type="search" id="find" aria-label="Find staff by name" placeholder="Find staff" value="' +
         safe(search) +
         '"></label><label class="ctrl"><select id="role" aria-label="Role filter"><option value="">All roles</option>' +
         [...listing.groups].sort((a,b) => a.role.localeCompare(b.role, "en-GB", {sensitivity:"base"}))
@@ -337,7 +338,7 @@ function accountForm(a) {
     (a
       ? "<p>Username · " + safe(a.username) + "</p>"
       : '<label class="field">Staff profile<select id="person" data-staff-picker aria-haspopup="dialog" required>' +
-        [...directory.people].sort((a,b) => a.name.localeCompare(b.name, "en-GB", {sensitivity:"base", numeric:true}))
+        [...directory.people].sort(comparePlannerStaff)
           .map(
             (p) =>
               '<option value="' +

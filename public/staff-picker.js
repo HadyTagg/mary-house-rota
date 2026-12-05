@@ -15,13 +15,28 @@ export function comparePlannerStaff(a, b) {
   return plannerNameOrder.compare(surnameA, surnameB) || plannerNameOrder.compare(givenA, givenB);
 }
 
+function foldStaffText(text) {
+  return text.toLocaleLowerCase("en-GB").normalize("NFD").replace(/\p{M}/gu,"");
+}
+
+export function staffSearchMatcher(query) {
+  const words = foldStaffText(query.trim()).split(/\s+/);
+  return text => {
+    const value = foldStaffText(text);
+    return words.every(word=>value.includes(word));
+  };
+}
+
 // Use the options from the open form so eligibility, archived profiles and signed names stay in scope.
 export function installStaffPickers() {
-  const selector = "select[data-staff-picker]:enabled";
-  function open(select, initial = "") {
+  const selector = "select[data-staff-picker]:enabled, button[data-staff-picker-for]:enabled";
+  function open(trigger, initial = "") {
+    const select = trigger.dataset.staffPickerFor ? document.getElementById(trigger.dataset.staffPickerFor) : trigger;
     const allowMatches = select.hasAttribute("data-match-query");
     const agency = select.dataset.staffPicker === "agency";
-    const title = agency ? "Choose an agency worker" : "Choose a staff member";
+    const multiple = select.multiple;
+    const chosen = new Set(Array.from(select.selectedOptions, option=>option.value));
+    const title = multiple ? "Choose attendees" : agency ? "Choose an agency worker" : "Choose a staff member";
     const searchLabel = agency ? "Search by worker or agency" : "Find staff by name or ID";
     const dialog = document.createElement("dialog");
     dialog.className = "staff-picker";
@@ -30,7 +45,8 @@ export function installStaffPickers() {
       '<button type="button" class="btn">' + uiIcon("x") + 'Cancel</button></header>' +
       '<label class="field">'+searchLabel+'<input type="search" autocomplete="off"></label>' +
       (allowMatches ? '<button type="button" class="btn apply-matches" hidden></button>' : '') +
-      '<div class="staff-picker-results"></div><p role="status"></p>';
+      '<div class="staff-picker-results"></div><p role="status"></p>' +
+      (multiple ? '<footer><output aria-label="Selected attendees"></output><button type="button" class="btn primary">'+uiIcon("check")+'Apply selection</button></footer>' : '');
     const input = dialog.querySelector("input");
     const list = dialog.querySelector(".staff-picker-results");
     const cancel = dialog.querySelector("button");
@@ -38,20 +54,19 @@ export function installStaffPickers() {
     const applyMatches = dialog.querySelector(".apply-matches");
     const options = Array.from(select.options).filter(option => !option.disabled && !option.hidden &&
       !(allowMatches && option.value === "@matches"));
-    const fold = text => text.toLocaleLowerCase("en-GB").normalize("NFD").replace(/\p{M}/gu,"");
     const searchEntries = options.map(option => {
       const group = option.closest("optgroup")?.label;
-      return {option,group,text:fold(option.label+" "+(agency ? group ?? "" : option.value))};
+      return {option,group,text:option.label+" "+(agency ? group ?? "" : option.value)};
     });
     let buttons = [];
     function filter() {
-      const query = fold(input.value.trim());
-      const terms = agency ? query.split(/\s+/) : [query];
+      const query = input.value.trim();
+      const matches = staffSearchMatcher(query);
       const fragment = document.createDocumentFragment();
       let section = fragment, previousGroup;
       buttons = [];
       for (const {option,group,text} of searchEntries) {
-        if (!terms.every(term=>text.includes(term))) continue;
+        if (!matches(text)) continue;
         if (group && group !== previousGroup) {
           section = document.createElement("section");
           section.setAttribute("aria-label",group);
@@ -70,8 +85,13 @@ export function installStaffPickers() {
           id.textContent = option.value;
           button.append(id);
         }
-        button.insertAdjacentHTML("beforeend", uiIcon(option.selected ? "check" : "right"));
-        if (option.selected) button.setAttribute("aria-current", "true");
+        if (multiple) {
+          button.setAttribute("aria-pressed",String(chosen.has(option.value)));
+          button.insertAdjacentHTML("beforeend", uiIcon("check"));
+        } else {
+          button.insertAdjacentHTML("beforeend", uiIcon(option.selected ? "check" : "right"));
+          if (option.selected) button.setAttribute("aria-current", "true");
+        }
         section.append(button);
         buttons.push(button);
       }
@@ -87,7 +107,7 @@ export function installStaffPickers() {
     function close() {
       dialog.close();
       dialog.remove();
-      if (select.isConnected && !select.disabled) select.focus();
+      if (trigger.isConnected && !trigger.disabled) trigger.focus();
     }
     if (applyMatches) applyMatches.onclick = () => {
       const query = input.value.trim();
@@ -96,9 +116,27 @@ export function installStaffPickers() {
     };
     cancel.onclick = close;
     dialog.oncancel = event => { event.preventDefault(); close(); };
+    const count = dialog.querySelector("output");
+    if (multiple) {
+      count.value = chosen.size+" selected";
+      dialog.querySelector("footer button").onclick = () => {
+        close();
+        if (!select.isConnected || select.disabled || options.every(o=>o.selected===chosen.has(o.value))) return;
+        for (const option of options) option.selected = chosen.has(option.value);
+        select.dispatchEvent(new Event("input", {bubbles:true}));
+        select.dispatchEvent(new Event("change", {bubbles:true}));
+      };
+    }
     list.onclick = event => {
       const button = event.target.closest("button");
       if (!button) return;
+      if (multiple) {
+        if (chosen.has(button.value)) chosen.delete(button.value);
+        else chosen.add(button.value);
+        button.setAttribute("aria-pressed",String(chosen.has(button.value)));
+        count.value = chosen.size+" selected";
+        return;
+      }
       close();
       if (!select.isConnected || select.disabled || select.value === button.value) return;
       select.value = button.value;
@@ -118,7 +156,7 @@ export function installStaffPickers() {
         else if (applyMatches && !applyMatches.hidden) applyMatches.click();
         else buttons[0]?.focus();
       }
-      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      if ((event.target===input || list.contains(event.target)) && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
         event.preventDefault();
         const index = buttons.indexOf(event.target);
         const next = index < 0 ? buttons[0] : buttons[index + (event.key === "ArrowDown" ? 1 : -1)];
@@ -135,12 +173,13 @@ export function installStaffPickers() {
   }
   // Keep the native select as the form control, including its label and current value.
   document.addEventListener("mousedown", event => {
-    if (event.button === 0 && event.target.matches(selector)) event.preventDefault();
+    if (event.button === 0 && event.target.closest(selector)) event.preventDefault();
   });
   document.addEventListener("click", event => {
-    if (!event.target.matches(selector)) return;
+    const trigger = event.target.closest(selector);
+    if (!trigger) return;
     event.preventDefault();
-    open(event.target);
+    open(trigger);
   });
   document.addEventListener("keydown", event => {
     if (!event.target.matches(selector) || event.ctrlKey || event.metaKey) return;

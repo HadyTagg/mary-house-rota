@@ -55,6 +55,15 @@ def set_exceptional_hours(view, value):
         view.locator("#additionalPay summary").click()
     view.locator("#extraPaid").fill(value)
 
+def set_attendee(view, person, selected=True):
+    view.locator('[data-staff-picker-for="trPeople"]').click()
+    picker = view.get_by_role("dialog",name="Choose attendees")
+    picker.get_by_role("searchbox").fill(person)
+    worker = picker.locator(".staff-picker-results button",has_text=person)
+    if (worker.get_attribute("aria-pressed") == "true") != selected:
+        worker.click()
+    picker.get_by_role("button",name="Apply selection").click()
+
 def commit(v):
     act(v,"commitDecision");expect(v.locator("#drawer")).to_be_hidden()
 
@@ -218,7 +227,7 @@ def server_checks(browser,staff_browser,base,password,new_findings=False):
     allocation(train,0,540,600)
     manager();tab(page,"training");act(page,"bookTraining")
     page.locator("#trTitle").fill("Practice workshop");page.locator("#trEnd").fill("10:00")
-    page.locator('[name=trPeople][value="'+train+'"]').check()
+    set_attendee(page,train)
     broken_refresh(lambda:act(page,"commitDecision"))
     work=next(s for s in state()["sessions"] if s["title"]=="Practice workshop")
     def attendance(mode):

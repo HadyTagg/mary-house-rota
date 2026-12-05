@@ -4,7 +4,7 @@ import json
 import sys
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
-from findings import act, commit, disposable_server, launch_browser, tab
+from findings import set_attendee, act, commit, disposable_server, launch_browser, tab
 from handover_pdf import assert_pdf_week, prepare_print, printed
 from review13 import iso, with_accounts
 from review15 import audit_events
@@ -74,7 +74,7 @@ def workflows(page,v,second,other,reader,staff,navigate,request,decision):
         v.locator("[data-editsession]").click()
         v.locator("#trDay").fill(iso(newday))
         if remove:
-            v.locator(f'[name="trPeople"][value="{remove}"]').uncheck()
+            set_attendee(v,remove,False)
         commit(v)
     def audit(action,pid,ref=None,day=None,outcome="completed",actor="rowan.ellis"):
         dates={} if day is None else {"first":iso(day),"last":iso(day)}
@@ -168,7 +168,7 @@ def workflows(page,v,second,other,reader,staff,navigate,request,decision):
         # Reattaching the person with signed attendance must still be refused.
         course(sid,30)
         v.locator("[data-editsession]").click()
-        v.locator(f'[name="trPeople"][value="{a}"]').check()
+        set_attendee(v,a)
         expect(v.locator('[data-action="commitDecision"]')).to_be_disabled()
         # Moving only the current attendee into a signed week is a different attempt.
         blocked=decision("session",422,id=sid,title="Open First Aid",day=4,people=[b],mode="timed",start=540,end=600)

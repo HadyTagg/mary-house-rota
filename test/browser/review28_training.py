@@ -3,7 +3,7 @@ from tab_controls import tab_control
 import sys
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
-from findings import act, commit, disposable_server, launch_browser, tab
+from findings import set_attendee, act, commit, disposable_server, launch_browser, tab
 from handover_pdf import assert_pdf_week, prepare_print, printed
 from review13 import iso, with_accounts
 from review15 import audit_events
@@ -44,7 +44,7 @@ def scenario(page,v,second,other,reader,staff,navigate,request,decision):
         v.locator("#trTitle").fill("Monday workshop "+person)
         v.locator("#trStart").fill("07:00")
         v.locator("#trEnd").fill("08:00")
-        v.locator(f'[name="trPeople"][value="{person}"]').check()
+        set_attendee(v,person)
         return v.locator('[data-action="commitDecision"]')
 
     def attend(person,course):

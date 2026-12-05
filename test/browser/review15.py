@@ -3,7 +3,7 @@ from tab_controls import tab_control
 import csv
 import json
 from playwright.sync_api import expect
-from findings import act, tab, commit, check_report
+from findings import set_attendee, act, tab, commit, check_report
 from review13 import iso
 from upgrade import prepare_source
 
@@ -173,7 +173,7 @@ def workflows(page,v,signer,signview,reader,staff,navigate,request,decision):
         if i:
             manager();tab(v,"training");act(v,"bookTraining")
             v.locator("#trTitle").fill("Default workshop");v.locator("#trDay").fill(iso(i))
-            v.locator("#trEnd").fill("10:00");v.locator(f'[name="trPeople"][value="{pid}"]').check();commit(v)
+            v.locator("#trEnd").fill("10:00");set_attendee(v,pid);commit(v)
             sid=next(c["id"] for c in state()["sessions"] if c["title"]=="Default workshop")
             whole(s);mark(pid,sid,"full")
         else:

@@ -3,7 +3,7 @@ from tab_controls import tab_control
 import sys
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
-from findings import act, commit, disposable_server, launch_browser, tab
+from findings import set_attendee, act, commit, disposable_server, launch_browser, tab
 from handover_pdf import assert_pdf_week, prepare_print, printed
 from review13 import iso, with_accounts
 from review15 import audit_events
@@ -180,7 +180,7 @@ def workflows(page,v,second,other,reader,staff,navigate,request,decision):
         assert not any(g["day"]==0 for g in first["gaps"])
         training(sid)
         v.locator("[data-editsession]").click()
-        v.locator('[name="trPeople"][value="MH003"]').check()
+        set_attendee(v,"MH003")
         commit(v)
         assert state()["ledger"]["attendance"]==before
         attendance(sid,"MH003","full");commit(v)
@@ -260,7 +260,7 @@ def workflows(page,v,second,other,reader,staff,navigate,request,decision):
         v.locator("#trTitle").fill("Night workshop")
         v.locator("#trStart").fill("23:00")
         v.locator("#trEnd").fill("00:00")
-        v.locator(f'[name="trPeople"][value="{rn}"]').check();commit(v)
+        set_attendee(v,rn);commit(v)
         sid=state()["sessions"][-1]["id"]
         attendance(sid,rn,"full");commit(v)
         training(sid)

@@ -221,7 +221,7 @@ Run `npm test`. Run `python test/browser/review18.py --postgres CASE` and repeat
 
 # Prior test release 1.19.4-test.8
 
-Staff dropdowns open a searchable list of the profiles available in that form. Type part of a name or staff ID, then select a person. The group training attendee search keeps checked attendees when the search changes.
+Staff dropdowns list the available profiles by surname. Search using all or part of a name or staff ID, in any order. For group training, open **Choose attendees**, select people across searches, then choose **Apply selection**. Cancel or Escape discards the changes made in the picker.
 
 # Prior test release 1.19.4-test.7
 

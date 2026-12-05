@@ -3,7 +3,7 @@ from tab_controls import tab_control
 import sys
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
-from findings import act, commit, disposable_server, launch_browser, login, tab
+from findings import set_attendee, act, commit, disposable_server, launch_browser, login, tab
 from handover_pdf import assert_pdf_week, prepare_print, printed
 from review13 import iso, with_accounts
 from review15 import audit_events
@@ -146,7 +146,7 @@ def workflows(page, view, second, other, reader, staff, navigate, request, decis
         view.locator("#trDay").fill(iso(28))
         view.locator("#trMode").select_option("direct")
         view.locator("#trHrs").fill("0.4")
-        view.locator('[name="trPeople"][value="MH004"]').check()
+        set_attendee(view,"MH004")
         commit(view)
         assert state()["sessions"][-1]["credit"]==24
         sid=decision("session",day=0,title="Historical course",people=[pid],mode="direct",credit=20)["session"]
@@ -190,7 +190,7 @@ def workflows(page, view, second, other, reader, staff, navigate, request, decis
         training(sid)
         view.locator("[data-editsession]").click()
         view.locator("#trDay").fill(iso(28))
-        view.locator(f'[name="trPeople"][value="{pid}"]').uncheck()
+        set_attendee(view,pid,False)
         commit(view)
         page.reload()
         manager()
@@ -225,7 +225,7 @@ def workflows(page, view, second, other, reader, staff, navigate, request, decis
             view.locator("#trDay").fill(iso(0))
             view.locator("#trMode").select_option("direct")
             view.locator("#trHrs").fill(raw)
-            view.locator(f'[name="trPeople"][value="{pid}"]').check()
+            set_attendee(view,pid)
             commit(view)
             session = state()["sessions"][-1]
             assert session["credit"] == minutes

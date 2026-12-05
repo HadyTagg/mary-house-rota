@@ -1,4 +1,5 @@
 """Acceptance cases on a fresh PostgreSQL server with independent manager and staff sessions."""
+from findings import set_attendee
 import csv
 import json
 from datetime import date,timedelta
@@ -190,7 +191,7 @@ def run(page,staff,base,manager,api,state,decision,allocation,payroll,report,pub
     for after in [True,False]:
         manager(3);tab(page,"training");act(page,"bookTraining")
         title="Lost receipt "+str(after);page.locator("#trTitle").fill(title)
-        page.locator('[name=trPeople][value="'+("MH041" if after else "MH042")+'"]').check()
+        set_attendee(page,"MH041" if after else "MH042")
         drop_then_retry(after);assert len([s for s in state()["sessions"] if s["title"]==title])==1
     manager(4);act(page,"publish");page.locator("#pubReason").fill("Reload a lost receipt")
     def lose_receipt(route):
