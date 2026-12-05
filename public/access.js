@@ -88,7 +88,7 @@ import {currentWeek, isoDay, validWeek} from "./rota-time.js";
         veil.id = "connectionVeil";
         veil.setAttribute("aria-labelledby", "connectionTitle");
         veil.innerHTML =
-          '<h2 id="connectionTitle">Connection paused</h2><p>Your form will reopen once your account is verified.</p><button class="btn">' + uiIcon("refresh") + 'Retry connection</button>';
+          '<header class="window-head"><h2 id="connectionTitle">Connection paused</h2></header><p>Your form will reopen once your account is verified.</p><button class="btn">' + uiIcon("refresh") + 'Retry connection</button>';
         veil.oncancel = event => event.preventDefault();
         document.body.append(veil);
         veil.showModal();
@@ -144,7 +144,7 @@ import {currentWeek, isoDay, validWeek} from "./rota-time.js";
       '<button type="button" class="note-indicator" popovertarget="' + id + '" aria-haspopup="dialog" aria-label="View note" title="View note">' +
       '<svg aria-hidden="true" viewBox="0 0 16 16"><path d="M3 2.5h10v7L9 13.5H3z M9 13.5v-4h4 M5.5 5.5h5 M5.5 8h2.5"/></svg></button>' +
       '<dialog popover id="' + id + '" class="note-popover" aria-label="Note" aria-describedby="' + id + '-text">' +
-      '<div class="note-heading"><strong>Note</strong><button type="button" class="iconbtn" autofocus aria-label="Close note" popovertarget="' + id + '" popovertargetaction="hide">' +
+      '<div class="note-heading window-head"><strong>Note</strong><button type="button" class="iconbtn" autofocus aria-label="Close note" popovertarget="' + id + '" popovertargetaction="hide">' +
       '<svg aria-hidden="true" viewBox="0 0 16 16"><path d="m4 4 8 8 M12 4l-8 8"/></svg></button></div>' +
       '<p id="' + id + '-text" dir="auto">' + escapedNote + '</p></dialog></div>';
   }

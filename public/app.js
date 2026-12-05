@@ -1132,7 +1132,7 @@ function panel(title, kicker, body, foot = "", focus = true) {
   if (drawer.hidden) originFocus = document.activeElement;
   drawer.hidden = false;
   drawer.innerHTML =
-    '<div class="drawer-head"><div><div class="eyebrow">' +
+    '<div class="drawer-head window-head"><div><div class="eyebrow">' +
     kicker +
     "</div><h2>" +
     title +

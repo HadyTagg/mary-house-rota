@@ -35,12 +35,10 @@ function login(reset = false) {
   if (reset) header();
   else mast.replaceChildren();
   main.innerHTML =
-    (reset ? '<section class="login-card">' :
+    (reset ? '<section class="login-card"><header class="window-head"><h1>Set your password</h1></header><div>' :
       '<section class="login-card access-card"><div class="access-banner"><div class="brand">' +
-      A.brandIdentity + '</div></div>') +
-    '<div' + (reset ? '' : ' class="access-form"') + '><h1>' +
-    (reset ? "Set your password" : "Sign in to the rota") +
-    '</h1><p class="sub">' +
+      A.brandIdentity + '</div></div><div class="access-form"><h1>Sign in to the rota</h1>') +
+    '<p class="sub">' +
     (reset
       ? "Choose a personal password of at least 12 characters."
       : "Use your individual account for Mary House, Hastings.") +
@@ -333,9 +331,9 @@ async function accounts(message = "") {
 }
 function accountForm(a) {
   main.innerHTML =
-    '<section class="login-card"><div class="eyebrow">Account management</div><h1>' +
+    '<section class="login-card"><header class="window-head"><div class="eyebrow">Account management</div><h1>' +
     (a ? safe(a.name) : "Create an account") +
-    '</h1><form id="settings">' +
+    '</h1></header><form id="settings">' +
     (a
       ? "<p>Username · " + safe(a.username) + "</p>"
       : '<label class="field">Staff profile<select id="person" data-staff-picker aria-haspopup="dialog" required>' +
@@ -384,7 +382,7 @@ function accountForm(a) {
       });
       if (r.temporaryPassword) {
         main.innerHTML =
-          '<section class="login-card"><h1>Temporary password</h1><p>Give this to <strong>' +
+          '<section class="login-card"><header class="window-head"><h1>Temporary password</h1></header><p>Give this to <strong>' +
           safe(r.username) +
           '</strong>. It expires in 24 hours. They will choose their own password at sign-in.</p><p class="credential">' +
           safe(r.temporaryPassword) +

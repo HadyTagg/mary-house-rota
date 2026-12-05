@@ -113,6 +113,11 @@ svg {
                 var(--flower-pink) right 0 bottom 3px / 20px no-repeat;
   }
 }
+@media screen and (45em < width < 75em) {
+  #mast {
+    background: linear-gradient(#1c3563cf, #1c3563cf), var(--flower-blue) 48% bottom -18px / 68px no-repeat, var(--navy-surface);
+  }
+}
 .navleft,
 .topright {
   gap: 23px;
@@ -1302,7 +1307,8 @@ summary {
 .login-card {
   max-width: 460px;
   margin: 8vh auto;
-  padding: clamp(18px, 4vw, 34px);
+  --window-padding: clamp(18px, 4vw, 34px);
+  padding: var(--window-padding);
   background: white;
   border: 1px solid #d4e0ea;
   border-radius: 16px;
@@ -1499,7 +1505,8 @@ body:has(> #connectionVeil) > :not(#connectionVeil) {
 }
 #connectionVeil {
   width: min(26rem, calc(100% - 2rem));
-  padding: var(--panel-padding);
+  --window-padding: var(--panel-padding);
+  padding: var(--window-padding);
   border: 1px solid var(--line);
   border-radius: 12px;
   color: var(--ink);
@@ -1572,21 +1579,6 @@ body:has(> #connectionVeil) > :not(#connectionVeil) {
 #drawer:has(.agency-form, .agency-summary, .agency-requests) {
   width: min(430px, 100%);
   container-type: inline-size;
-}
-#drawer:has(.agency-form, .agency-summary, .agency-requests) .drawer-head {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
-}
-#drawer:has(.agency-form, .agency-summary, .agency-requests) .drawer-head::before {
-  content: "";
-  position: absolute;
-  inset: 0 56px 0 auto;
-  width: 90px;
-  background: var(--flower-blue) center bottom -25px / 86px no-repeat;
-  opacity: .21;
-  pointer-events: none;
-  z-index: -1;
 }
 .agency-form { display: grid; gap: 18px; }
 .agency-section, .agency-team, #agencyPlan, #agencyActual { display: grid; gap: 10px; }
@@ -1759,7 +1751,8 @@ body:has(> #connectionVeil) > :not(#connectionVeil) {
 .staff-picker {
   width: min(26rem, calc(100% - 2rem));
   max-height: 85dvh;
-  padding: 16px;
+  --window-padding: 16px;
+  padding: var(--window-padding);
   border: 1px solid var(--line);
   border-radius: 12px;
   color: var(--ink);
@@ -1970,7 +1963,8 @@ body:has(> #connectionVeil) > :not(#connectionVeil) {
   width: min(19rem, calc(100vw - 16px));
   max-height: min(18rem, calc(100dvh - 16px));
   overflow: auto;
-  padding: 10px 14px;
+  --window-padding: 12px;
+  padding: var(--window-padding);
   background: white;
   color: var(--ink);
   border: 1px solid var(--line);
@@ -2440,15 +2434,46 @@ button.metric-alert:hover { border-color: #bb935d; background: #fbefd9; }
   .scroller thead button:focus-visible { outline-color: var(--brand-sky); outline-offset: -3px; }
   .dow { letter-spacing: .035em; }
   .role-row .first { box-shadow: inset 4px 0 var(--brand-sky); }
-  .drawer-head {
+  .window-head {
+    position: relative;
+    isolation: isolate;
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
     background: var(--navy-surface);
     color: var(--text-inverse);
     border-bottom: 3px solid;
     border-image: var(--brand-rule) 1;
   }
-  .drawer-head .eyebrow { color: #caeafa; }
-  .drawer-head .iconbtn { --button-fill: var(--brand-navy); --button-hover: #30527e; --button-edge: #7392b4; color: white; }
-  .drawer-head .iconbtn:focus-visible, .tab.active:focus-visible { outline-color: var(--brand-sky); }
+  .window-head::before {
+    content: "";
+    position: absolute;
+    inset: 0 var(--flower-inset, 56px) 0 auto;
+    width: 90px;
+    background: var(--flower-blue) center bottom -25px / 86px auto no-repeat;
+    opacity: .21;
+    pointer-events: none;
+    z-index: -1;
+  }
+  .window-head .eyebrow { color: #caeafa; }
+  .window-head :is(.btn, .iconbtn) {
+    --button-fill: var(--brand-navy);
+    --button-hover: #30527e;
+    --button-edge: #7392b4;
+    flex: none;
+    color: var(--text-inverse);
+  }
+  .window-head button:focus-visible, .tab.active:focus-visible { outline-color: var(--brand-sky); }
+  :is(.staff-picker, .note-popover, .login-card, #connectionVeil) > .window-head {
+    margin: calc(0px - var(--window-padding)) calc(0px - var(--window-padding)) 12px;
+    padding: 12px var(--window-padding);
+    border-radius: inherit;
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
+  }
+  .staff-picker > .window-head { --flower-inset: 90px; }
+  .note-heading.window-head { --flower-inset: 44px; }
+  :is(.login-card, #connectionVeil) > .window-head { --flower-inset: 8px; }
+  .login-card .window-head h1 { margin: 0; }
   .drawer-main fieldset { min-inline-size: 0; }
   :is(input, select, textarea) { accent-color: var(--action); }
   :is(.searchbox, .ctrl):focus-within { outline: 2px solid var(--action); outline-offset: 2px; }

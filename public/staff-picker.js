@@ -23,7 +23,7 @@ export function installStaffPickers() {
     const dialog = document.createElement("dialog");
     dialog.className = "staff-picker";
     dialog.setAttribute("aria-labelledby", "staffPickerTitle");
-    dialog.innerHTML = '<header><h2 id="staffPickerTitle">Choose a staff member</h2>' +
+    dialog.innerHTML = '<header class="window-head"><h2 id="staffPickerTitle">Choose a staff member</h2>' +
       '<button type="button" class="btn">' + uiIcon("x") + 'Cancel</button></header>' +
       '<label class="field">Find staff by name or ID<input type="search" autocomplete="off"></label>' +
       (allowMatches ? '<button type="button" class="btn apply-matches" hidden></button>' : '') +
