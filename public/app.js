@@ -1270,8 +1270,8 @@ function field(label, id, value, type = "text", attr = "") {
     "></label>"
   );
 }
-function staffSelect(id, people, value, {choices=[], label=p=>p.name, picker=true}={}) {
-  const options = [...choices, ...[...people].sort(comparePlannerStaff).map(p=>[p.id,label(p)])];
+function staffSelect(id, people, value, {choices=[], label=p=>p.name, searchAlias, picker=true}={}) {
+  const options = [...choices, ...[...people].sort(comparePlannerStaff).map(p=>[p.id,label(p),searchAlias?.(p)])];
   return select("Staff member", id, options, value, picker);
 }
 function alphabeticalSelect(label, id, options, value) {
@@ -1282,13 +1282,14 @@ function alphabeticalSelect(label, id, options, value) {
 function select(label, id, options, value, staffPicker = false) {
   return (
     '<label class="field"><span>' + label + '</span><select id="' +
-    id + '"' + (staffPicker ? ' data-staff-picker aria-haspopup="dialog"' : '') + (typeof staffPicker === 'object' ? ' data-match-query="' + esc(staffPicker.matchQuery) + '"' : '') + '>' +
+    id + '"' + (staffPicker ? ' data-staff-picker aria-haspopup="dialog"' : '') +
+    (staffPicker?.matchQuery != null ? ' data-match-query="' + esc(staffPicker.matchQuery) + '"' : '') +
+    (staffPicker?.searchLabel ? ' data-search-label="' + esc(staffPicker.searchLabel) + '"' : '') + '>' +
     options
       .map(
-        ([v, l]) =>
-          '<option value="' +
-          esc(v) +
-          '" ' +
+        ([v, l, alias]) =>
+          '<option value="' + esc(v) + '"' +
+          (alias ? ' data-search-alias="' + esc(alias) + '"' : '') + ' ' +
           (String(v) === String(value) ? "selected" : "") +
           ">" +
           esc(l) +
@@ -2795,7 +2796,7 @@ function payrollView({periods,start,end,locked,openVersion,record}) {
   const staffControl = staffSelect(
     "payPerson",
     report, selectedPerson,
-    {choices:[["","All staff"]], label:p=>p.name+" · "+(p.payRef || p.id+" · missing payroll reference")},
+    {choices:[["","All staff"]], searchAlias:p=>p.payRef, picker:{searchLabel:"Find staff by name, ID or payroll reference"}},
   );
   const handoverOptions = '<details class="head-menu"><summary>' + I("sliders") + 'Handover options</summary><div class="head-menu-panel">' +
     (periods.length ? select("Handover version", "handoverChoice", options, handoverChoice) : "") +
@@ -2808,7 +2809,7 @@ function payrollView({periods,start,end,locked,openVersion,record}) {
     (latest && !openVersion ? button("Unlock period", "unlockPay", "unlock") : "");
   return (
     '<div class="pane pay'+(selectedPerson ? ' individual-pay' : '')+'">'+tabTitleBar("Payroll",payrollActions)+
-    '<div class="tab-filters payroll-filters"><div class="head-fields">'+staffControl+handoverOptions+'</div></div><p class="period-dates">' +
+    '<div class="tab-filters"><div class="head-fields">'+staffControl+handoverOptions+'</div></div><p class="period-dates">' +
     periodLabel(start,end) +
     " · " +
     (locked

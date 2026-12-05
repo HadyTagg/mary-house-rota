@@ -2044,7 +2044,6 @@ body:has(> #connectionVeil) > :not(#connectionVeil) {
 }
 .tab-filters .field { min-width: 0; margin: 0; }
 .head-fields > .field { width: clamp(9rem, 15vw, 13rem); }
-.payroll-filters .head-fields > .field { width: clamp(10rem, 20vw, 20rem); }
 .head-fields > .field > span {
   position: absolute;
   width: 1px;
@@ -2118,7 +2117,7 @@ body:has(> #connectionVeil) > :not(#connectionVeil) {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .payroll-filters .head-fields { grid-template-columns: minmax(0, 1fr) auto; }
+  .head-fields > .head-menu { justify-self: end; max-width: 100%; }
   .tab-filters .head-fields > .field { width: 100%; }
 }
 @media screen {

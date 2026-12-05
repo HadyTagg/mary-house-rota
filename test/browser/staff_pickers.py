@@ -75,6 +75,7 @@ def exercise(browser, url, password, phone):
     tab(app, "training")
     choose("trainingStaff", "sask", "Saskia Barton")
     expect(app.locator("#trainingStaff")).to_have_value(saskia)
+    training_width = app.locator("#trainingStaff").bounding_box()["width"]
     act(app, "bookTraining")
     app.locator("#trTitle").fill("Fictional staff search workshop")
     attendees = app.get_by_role("button",name="Choose attendees")
@@ -102,8 +103,18 @@ def exercise(browser, url, password, phone):
     expect(app.locator(".listitem")).to_contain_text("2 attendees")
 
     tab(app, "payroll")
-    choose("payPerson", "sask", "Saskia Barton")
-    expect(app.locator(".payScroll caption")).to_contain_text("Saskia Barton")
+    pay = open_picker("payPerson")
+    assert abs(pay.bounding_box()["width"] - training_width) < 1
+    expect(search).to_have_accessible_name("Find staff by name, ID or payroll reference")
+    search.fill("demo-" + saskia.lower())
+    matches = dialog.locator(".staff-picker-results button")
+    expect(matches).to_have_count(1)
+    expect(matches).to_have_text("Saskia Barton" + saskia)
+    expect(matches.locator("small")).to_have_text(saskia)
+    search.press("Enter")
+    expect(pay).to_be_focused()
+    expect(pay.locator("option:checked")).to_have_text("Saskia Barton")
+    expect(app.locator(".payScroll caption")).to_contain_text("DEMO-" + saskia)
     choose("payPerson", "all staff", "All staff")
     expect(app.locator(".payScroll tfoot")).to_contain_text("All staff total")
 

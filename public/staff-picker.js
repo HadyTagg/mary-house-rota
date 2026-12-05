@@ -37,16 +37,17 @@ export function installStaffPickers() {
     const multiple = select.multiple;
     const chosen = new Set(Array.from(select.selectedOptions, option=>option.value));
     const title = multiple ? "Choose attendees" : agency ? "Choose an agency worker" : "Choose a staff member";
-    const searchLabel = agency ? "Find a worker by name" : "Find staff by name or ID";
+    const searchLabel = select.dataset.searchLabel || (agency ? "Find a worker by name" : "Find staff by name or ID");
     const dialog = document.createElement("dialog");
     dialog.className = "staff-picker";
     dialog.setAttribute("aria-labelledby", "staffPickerTitle");
     dialog.innerHTML = '<header class="window-head"><h2 id="staffPickerTitle">'+title+'</h2>' +
       '<button type="button" class="btn">' + uiIcon("x") + 'Cancel</button></header>' +
-      '<label class="field">'+searchLabel+'<input type="search" autocomplete="off"></label>' +
+      '<label class="field"><span></span><input type="search" autocomplete="off"></label>' +
       (allowMatches ? '<button type="button" class="btn apply-matches" hidden></button>' : '') +
       '<div class="staff-picker-results"></div><p role="status"></p>' +
       (multiple ? '<footer><output aria-label="Selected attendees"></output><button type="button" class="btn primary">'+uiIcon("check")+'Apply selection</button></footer>' : '');
+    dialog.querySelector("label > span").textContent = searchLabel;
     const input = dialog.querySelector("input");
     const list = dialog.querySelector(".staff-picker-results");
     const cancel = dialog.querySelector("button");
@@ -56,7 +57,8 @@ export function installStaffPickers() {
       !(allowMatches && option.value === "@matches"));
     const searchEntries = options.map(option => {
       const group = option.closest("optgroup")?.label;
-      return {option,group,text:option.label+" "+(agency ? group ?? "" : option.value)};
+      const text = [option.label, agency ? group : option.value, option.dataset.searchAlias].filter(Boolean).join(" ");
+      return {option,group,text};
     });
     let buttons = [];
     function filter() {
