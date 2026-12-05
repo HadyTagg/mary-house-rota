@@ -341,7 +341,7 @@ function render(keep = false) {
           "</button>",
       )
       .join("") +
-    '</div></div>' +
+    '</div>' +
     (tab === "rota"
       ? '<div class="toolbar planner-toolbar"><div class="filters">' + staffSearchBox(query) +
         '<label class="ctrl">' +
@@ -362,6 +362,7 @@ function render(keep = false) {
           .join("") +
         "</select></label></div>" + window.MaryAccess.plannerFullscreenButton + "</div>"
       : "") +
+    '</div>' +
     (payrollReturn && tab!=="payroll" ? '<div class="source-return">'+button("Return to Payroll", "returnPayroll", "left")+'</div>' : "") +
     '<div id="content"></div></section>';
   content();

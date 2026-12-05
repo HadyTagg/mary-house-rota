@@ -43,6 +43,15 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
             finally:
                 session.send("Page.setFontSizes", {"fontSizes": {"standard": 16}})
                 session.detach()
+        if width <= 390:
+            links = manager.get_by_role("navigation", name="Main menu").get_by_role("button").all()
+            assert len(links) == 5 and len({b.bounding_box()["y"] for b in links}) == 1
+        board = manager.locator(".rota-board .boardtop").bounding_box()
+        toolbar = manager.locator(".planner-toolbar").bounding_box()
+        assert board["x"] <= toolbar["x"] and toolbar["x"] + toolbar["width"] <= board["x"] + board["width"] + 1
+        if width == 1440:
+            tabs = manager.locator(".tabs").bounding_box()
+            assert abs((tabs["y"] + tabs["height"]/2) - (toolbar["y"] + toolbar["height"]/2)) < 1
     expect(manager.locator(".headingline")).to_have_text("Weekly rota")
     for label, icon in [("Copy week", "copy"), ("Publish week", "publish")]:
         manager.get_by_role("button", name=label, exact=True).locator(f'svg[data-icon="{icon}"]').click()
@@ -60,7 +69,7 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
         page.set_viewport_size({"width": width, "height": 900})
         items = manager.locator(".settings-group").first.locator(".setting-item").all()
         positions = [item.bounding_box()["y"] for item in items]
-        columns = 2 if width > 960 else 1
+        columns = 3 if width > 1024 else 1
         for index in range(1, len(positions)):
             assert (positions[index] == positions[index - 1]) == (index % columns != 0)
         assert manager.locator("html").evaluate("el => el.scrollWidth <= el.clientWidth")

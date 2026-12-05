@@ -232,11 +232,21 @@ import {currentWeek, isoDay, validWeek} from "./rota-time.js";
       const nav = document.createElement("nav");
       nav.className = "topright";
       nav.setAttribute("aria-label","Main menu");
-      function item(label,to,icon,selected=false) {
+      function item(label,to,icon,selected=false,compactLabel=label) {
         const button = document.createElement("button");
         button.className = "mast-link";
         button.dataset.access = to;
-        setButtonLabel(button, icon, label);
+        if (compactLabel !== label) {
+          button.innerHTML = uiIcon(icon);
+          const full = document.createElement("span");
+          full.className = "mast-full";
+          full.textContent = label;
+          const compact = document.createElement("span");
+          compact.className = "mast-compact";
+          compact.textContent = compactLabel;
+          button.append(full,compact);
+          button.setAttribute("aria-label",label);
+        } else setButtonLabel(button, icon, label);
         if (selected) button.setAttribute("aria-current","page");
         nav.append(button);
       }
@@ -246,10 +256,10 @@ import {currentWeek, isoDay, validWeek} from "./rota-time.js";
         identityLabel.textContent = me.label || me.username;
         nav.append(identityLabel);
         if (!me.temporary) {
-          if (me.access === "Manager") item("Manager workspace","/manager?week="+week,"grid",current==="manager");
-          item("Published planner","/planner?week="+week,"cal",current==="planner");
+          if (me.access === "Manager") item("Manager workspace","/manager?week="+week,"grid",current==="manager","Manager");
+          item("Published planner","/planner?week="+week,"cal",current==="planner","Published");
           if (me.access === "Manager") item("Settings","/settings?week="+week,"sliders",current==="settings");
-          if(me.access==="Manager")item("Audit Log","/audit?week="+week,"history",current==="audit");
+          if(me.access==="Manager")item("Audit Log","/audit?week="+week,"history",current==="audit","Audit");
         }
         item("Sign out","logout","exit");
       }
