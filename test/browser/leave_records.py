@@ -5,8 +5,15 @@ from review13 import iso
 
 
 def check_booking(page, url, password):
-    page.goto(url + "/leave?week=0")
+    page.goto(url + "/manager?week=0")
     login(page, "rowan.ellis", password)
+    categories = ("Annual leave", "Compassionate leave", "Maternity leave")
+    legend = {name: page.locator(".legend .key").filter(has_text=name).locator("svg").get_attribute("data-card-icon")
+              for name in categories}
+    page.goto(url + "/leave?week=0")
+    for name, icon in legend.items():
+        symbol = page.locator(".leave-breakdown dt").filter(has_text=name).locator("svg")
+        expect(symbol).to_have_attribute("data-card-icon", icon)
     drawer = page.locator("#drawer")
     act(page, "teamLeave")
     drawer.locator("#chooseLeaveStaff").select_option("MH001")
@@ -21,6 +28,7 @@ def check_booking(page, url, password):
 
     record = page.locator(".leave-item")
     expect(page.locator(".leave-total > strong")).to_have_text("4 h")
+    expect(record.locator(".leave-symbol svg")).to_have_attribute("data-card-icon", legend["Annual leave"])
     expect(record).to_contain_text("Part of a longer booking")
     record.locator("summary").click()
     expect(record.locator("li")).to_have_count(2)

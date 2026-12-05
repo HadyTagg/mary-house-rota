@@ -3187,9 +3187,6 @@ button.audit-latest:hover { border-color: var(--brand-sky); background: #f8fcff;
 }
 .leave-symbol { display: grid; place-items: center; }
 .leave-rollup .leave-symbol { padding: 0; }
-.leave-symbol-sun { color: #8a560d; background: #fff0bd; }
-.leave-symbol-heart { color: var(--brand-purple); background: #f4e7f5; }
-.leave-symbol-sprout { color: var(--text-success); background: #e5f2d8; }
 .leave-item .actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
 .leave-when { font-size: var(--text-compact); }
 .leave-days summary { color: var(--action); cursor: pointer; font-weight: var(--weight-semibold); }

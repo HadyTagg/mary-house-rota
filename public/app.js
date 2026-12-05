@@ -3,7 +3,7 @@ import {contractHoursTimeline, recentSettingDays, shiftNameTimeline, shiftTarget
 import {weekShiftNames} from "./shift-names.js";
 import {readAgencyDirectory, agencyNameKey, bookingAgencyId} from "./agency-directory.js";
 import {uiIcon, setButtonLabel} from "./ui-icons.js";
-import {installCardStatuses, plannerCard, trainingCard, cardLine, detailSection, detailTimeline, cardKey, leaveStyles, styleOf} from "./planner-card.js";
+import {installCardStatuses, plannerCard, trainingCard, cardLine, detailSection, detailTimeline, cardIcon, cardKey, leaveStyles, styleOf} from "./planner-card.js";
 import {weekFromQuery, dayFromDateInput, isoDay, dayOfMinute, weekOfDay, minuteOfDay, wholeMinutesFromHours, shiftTimeRange} from "./rota-time.js";
 import {groupTrainingAttendance, hasUnpublishedChanges} from "./published-planner.js";
 import {installRoleReordering} from "./role-reorder.js";
@@ -4577,8 +4577,7 @@ function leaveActions(entry) {
   return entry.booking ? command("View booking","booking",entry.booking,"cal") : command("View recorded leave","recordedleave",entry.actual,"cal");
 }
 function leaveSymbol(category) {
-  const icon = {"Annual leave":"sun", "Compassionate leave":"heart", "Maternity leave":"sprout"}[category] ?? "cal";
-  return '<span class="leave-symbol leave-symbol-'+icon+'" aria-hidden="true">'+I(icon)+'</span>';
+  return '<span class="leave-symbol" aria-hidden="true">'+cardIcon(styleOf(category)[1])+'</span>';
 }
 function leaveListItem(entry, personView=false) {
   const title = personView ? entry.category : entry.name;
