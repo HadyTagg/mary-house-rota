@@ -1151,17 +1151,33 @@ function refreshPickerRoles(select,day,original) {
 function shiftLeaveActions(a) {
   const linked=(data.ledger.bookings ?? []).filter(b=>b.rows.some(r=>r.shift===a.id));
   const buttons=linked.map(b=>command(b.category==="Sick leave" ? "Amend sickness" :
-    linked.length===1 ? "Manage leave" : "Amend "+b.category.toLowerCase(),"booking",b.id));
+    linked.length===1 ? "Manage leave" : "Amend "+b.category.toLowerCase(),"booking",b.id,
+    b.category==="Sick leave" ? "heart" : "cal"));
   if (linked.every(b=>b.category==="Annual leave" && b.week==null)) {
     const actual=data.ledger.actuals.find(r=>r.id===a.id);
     const hasSickness = (actual?.absence?.category ?? actual?.category) === "Sick leave";
-    buttons.push(command(hasSickness ? "Amend sickness" : "Record sickness", "sickness", a.id));
+    buttons.push(command(hasSickness ? "Amend sickness" : "Record sickness", "sickness", a.id, "heart"));
   }
   if (linked.every(b=>b.category==="Sick leave")) {
     const entry=recordedLeaveEntry(data.ledger.actuals.find(r=>r.id===a.id));
-    buttons.push(entry ? command("View recorded leave","payleave",a.id) : command("Book leave","shiftleave",a.id));
+    buttons.push(entry ? command("View recorded leave","payleave",a.id,"cal") : command("Book leave","shiftleave",a.id,"cal"));
   }
   return buttons.join("");
+}
+function shiftOutcomePanel(shift) {
+  const [, icon] = styleOf(shift.kind);
+  const times = shift.parts.map(part => part.map(clock).join("–")).join(" / ");
+  const attendance = bookingFor(data, shift.id) ? "" :
+    command("Record attendance", "shiftattendance", shift.id, "clock");
+  const credits = alongsideCredits().filter(credit => credit.shift.id === shift.id)
+    .map(credit => command(credit.label, "booking", credit.booking.id, "cal")).join("");
+  return '<section class="outcome"><header class="outcome-heading">' + I(icon) +
+    '<div><strong>Planned ' + esc(roleText(assignedRole(data, shift))) + '</strong>' +
+    '<div class="outcome-time">' + esc(shift.kind) + ' · ' + times + '</div></div></header>' +
+    outcomeLines(shift, workedEntries(data).get(shift.id)) +
+    '<div class="outcome-actions">' + attendance +
+    '<div class="outcome-leave-actions">' + shiftLeaveActions(shift) + '</div>' +
+    credits + '</div></section>';
 }
 function editorForm(focus = true) {
   const a = draft, original=data.shifts.find(s=>s.id===a.id);
@@ -1195,24 +1211,7 @@ function editorForm(focus = true) {
       agreementOverrideHistory(a.id) +
       (a.id ? noteDisplay(data.ledger.shiftNotes?.[a.id]) +
         command(data.ledger.shiftNotes?.[a.id] ? "Edit note" : "Add note","shiftnote",a.id) : "") +
-      (a.id && a.status === "Confirmed"
-        ? '<section class="outcome"><strong>Planned ' +
-          esc(roleText(assignedRole(data, a))) +
-          " · " +
-          esc(a.kind) +
-          " · " +
-          a.parts.map((r) => r.map(clock).join("–")).join(" / ") +
-          "</strong>" +
-          outcomeLines(
-            a,
-            workedEntries(data).get(a.id),
-          ) +
-          '<div class="actions">' +
-          alongsideCredits().filter(c=>c.shift.id===a.id).map(c=>command(c.label,"booking",c.booking.id)).join("")+
-          (!bookingFor(data,a.id) ? command("Record attendance","shiftattendance",a.id) : "")+
-          shiftLeaveActions(a) +
-          "</div></section>"
-        : "") +
+      (a.id && a.status === "Confirmed" ? shiftOutcomePanel(a) : "") +
       staffSelect(
         "who",
         (gapCandidates ?? data.people).filter((p) => !isArchived(data,p.id) || p.id === a.person).map((p) => [
@@ -3192,12 +3191,13 @@ function sessionTime(s) {
 }
 function dateField(label,id,day) { return field(label,id,isoDay(day),"date","required"); }
 function readDay(id) { return dayFromDateInput($("#"+id).valueAsNumber); }
-const command = (text, attr, id) =>
+const command = (text, attr, id, icon = "") =>
   '<button class="btn" data-' +
   attr +
   '="' +
   esc(id) +
   '">' +
+  (icon ? I(icon) : "") +
   esc(text) +
   "</button>";
 const roleText = (id) => roleName(data, id);
@@ -3415,10 +3415,10 @@ function agreementList(id) {
   panel(
     "Flexible working agreements",
     esc(getPerson(id).name),
-    command("Add agreement", "agreement", id) +
-      (agreements.map(a => '<div class="listitem">' + agreementDetails(a) +
-        command("Edit", "agreement", id + "," + a.id) + " " +
-        command("Delete", "deleteagreement", a.id) + '</div>').join("") ||
+    command("Add agreement", "agreement", id, "plus") +
+      (agreements.map(a => '<div class="listitem">' + agreementDetails(a) + '<div class="actions">' +
+        command("Edit", "agreement", id + "," + a.id, "pencil") +
+        command("Delete", "deleteagreement", a.id) + '</div></div>').join("") ||
         "<p>No flexible working agreements recorded.</p>"),
   );
 }

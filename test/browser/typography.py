@@ -37,10 +37,13 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     expect(manager.locator(".settings-group h2")).to_have_text(["Rota planning", "Payroll", "Staff administration"])
     for width in [320, 390, 768, 1024, 1440]:
         page.set_viewport_size({"width": width, "height": 900})
-        first, second = [item.bounding_box() for item in manager.locator(".settings-group").first.locator(".setting-item").all()]
-        assert (first["y"] == second["y"]) == (width > 960)
+        items = manager.locator(".settings-group").first.locator(".setting-item").all()
+        positions = [item.bounding_box()["y"] for item in items]
+        columns = 2 if width > 960 else 1
+        for index in range(1, len(positions)):
+            assert (positions[index] == positions[index - 1]) == (index % columns != 0)
         assert manager.locator("html").evaluate("el => el.scrollWidth <= el.clientWidth")
-    for action in ["shiftSettings", "rules", "editPeriod", "weekendSettings", "manageRoles"]:
+    for action in ["shiftSettings", "rules", "overviewRoles", "editPeriod", "weekendSettings", "manageRoles"]:
         act(manager, action)
         expect(manager.locator("#drawer")).to_be_visible()
         expect(manager.locator("#drawer .eyebrow")).to_have_css("text-transform", "none")

@@ -219,8 +219,8 @@ import {currentWeek, isoDay, validWeek} from "./rota-time.js";
     currentWeek,
     weekNavigation(week, title) {
       return '<nav class="week-title" aria-label="Week navigation">' +
-        '<div class="weeknav"><button class="arrowbtn" id="prev" data-action="prev" aria-label="Previous week"' + (validWeek(week - 1) ? "" : " disabled") + '>‹</button>' +
-        '<button class="arrowbtn" id="next" data-action="next" aria-label="Next week"' + (validWeek(week + 1) ? "" : " disabled") + '>›</button>' +
+        '<div class="weeknav"><button class="arrowbtn" id="prev" data-action="prev" aria-label="Previous week"' + (validWeek(week - 1) ? "" : " disabled") + '><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button>' +
+        '<button class="arrowbtn" id="next" data-action="next" aria-label="Next week"' + (validWeek(week + 1) ? "" : " disabled") + '><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>' +
         '<input type="date" id="jumpWeek" class="jump-date" aria-label="Go to week containing date" value="' + isoDay(week*7) + '"></div>' +
         '<span class="week-range" aria-live="polite">' + title + '</span>' + zoomControls() + fullscreenButton(true) + '</nav>';
     },
