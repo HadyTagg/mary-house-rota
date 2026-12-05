@@ -1,3 +1,4 @@
+import {shiftName, weekShiftNames} from "./shift-names.js";
 import {uiIcon, setButtonLabel} from "./ui-icons.js";
 import {installCardStatuses, plannerCard, trainingCard, cardLine, detailSection, detailTimeline, cardKey, styleOf} from "./planner-card.js";
 import {dateLabel, dayFromDateInput, isoDay, validWeek, weekFromQuery, weekOfDay, clock} from "./rota-time.js";
@@ -97,7 +98,7 @@ function publishedCard(entry,day) {
     (duty.requested ? cardLine("Cover requested") : "")+
     (duty.assignment ? detailSection("Assignment",cardLine(duty.assignment)) : "") :
     (time ? detailSection(kind==="Unavailable" ? "Unavailable" : "Published duty",cardLine(time)) : ""));
-  const card=plannerCard({style:"published-card "+style,title:listing.shiftLabels?.[kind] ?? kind,icon,markers,
+  const card=plannerCard({style:"published-card "+style,title:shiftName(listing,kind,day),icon,markers,
     iconMinutes:kind==="Unavailable" ? entry.minutes ?? coverDetails?.unavailableMinutes : undefined,
     time:headline || time || date,periodCount:entry.periodCount,summary:note,details});
   return A.withPlannerNote(card,safe(shiftNote));
@@ -183,7 +184,7 @@ function grid() {
     (!groups.length ? '<p class="no-match">No matching staff</p>' : "") +
     '</div><div class="legend">' +
     ["Early", "Late", "Long day", "Night", ...Object.keys(listing.shiftLabels ?? {}).filter(id=>id.startsWith("shift-"))]
-      .map(kind => cardKey(styleOf(kind)[1],listing.shiftLabels?.[kind] ?? kind))
+      .flatMap(kind => weekShiftNames(listing,kind,week).map(name => cardKey(styleOf(kind)[1],name)))
       .join("") +
     cardKey("book","Training") + cardKey("unavailable","Unavailable") +
     "</div>"

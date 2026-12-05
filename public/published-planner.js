@@ -3,7 +3,7 @@ import {originalDirectory} from "./team-directory.js";
 import {dayOfMinute,lastDutyDay} from "./rota-time.js";
 import {bookingRowShift,roleTitle,orderedPlannerRoles} from "./workforce.js";
 import {
-  clock, validWeek, quarter,
+  clock, validWeek, quarter, shiftName,
   roles,
   workingPublication,
   briefDutyTime, cardDates, elapsedLabel, intervalMinutes, cardTime, ranges, absentRanges, coverRanges, dutyPlacement, workInCell, splitDutyDays, dutyTime, actualGridDay, separateAbsence, gridAbsenceRanges, datedWholeAbsence,
@@ -68,7 +68,7 @@ export function publishedWeek(data, week, legacyDirectory=originalDirectory, vie
     throw Error("Choose a valid rota week.");
   const p = latestPublication(data.ledger, week);
   if (!p) return { week, published: false };
-  return {week, published:true, version:p.version, ...(p.shiftLabels ? {shiftLabels:p.shiftLabels} : {}), groups:publicationGroups(p,legacyDirectory,viewerPerson,compact)};
+  return {week, published:true, version:p.version, ...(p.shiftLabels ? {shiftLabels:p.shiftLabels} : {}), ...(p.shiftNameChanges ? {shiftNameChanges:p.shiftNameChanges} : {}), groups:publicationGroups(p,legacyDirectory,viewerPerson,compact)};
 }
 
 function publicationGroups(p,legacyDirectory,viewerPerson,compact,includeStaffIds=false) {
@@ -287,8 +287,9 @@ export function hasUnpublishedChanges(data,week) {
   const signature=groups=>JSON.stringify(groups.map(({role,staff})=>({
     role, staff:staff.sort(comparePlannerStaff),
   })));
-  const labelKeys = new Set([...Object.keys(working.shiftLabels ?? {}), ...Object.keys(issued.shiftLabels ?? {})]);
-  return [...labelKeys].some(id => working.shiftLabels?.[id] !== issued.shiftLabels?.[id]) ||
+  const kinds = new Set([working,issued].flatMap(p=>[...Object.keys(p.shiftLabels ?? {}),...Object.keys(p.shiftNameChanges ?? {})]));
+  return [...kinds].some(kind => Array.from({length:7},(_,i)=>week*7+i).some(day=>
+    shiftName(working,kind,day) !== shiftName(issued,kind,day))) ||
     signature(draft)!==signature(staffView(issued));
 }
 function historicalPlacement(p,shift,record) {

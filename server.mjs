@@ -23,6 +23,7 @@ const contentTypes = {
 const publicFiles = {
   "/": "portal.html",
   "/staff-picker.js": "staff-picker.js",
+  "/shift-names.js": "shift-names.js",
   "/rota-time.js": "rota-time.js",
   "/manager-routes.js": "manager-routes.js",
   "/planner-card.js": "planner-card.js",

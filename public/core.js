@@ -1,3 +1,5 @@
+import {shiftName} from "./shift-names.js";
+export {shiftName} from "./shift-names.js";
 import {readAgencyDirectory, manageAgencyProfile, resolveAgencyBooking} from "./agency-directory.js";
 import {latestEffective, dateLabel, clock, londonDay, validDay, validWeek, dayOfMinute, lastDutyDay, dutyDates, weekOfDay, dayOfWeek, minuteOfDay} from "./rota-time.js";
 export {epoch, dateAt, dateLabel, clock, londonDay, validDay, validWeek} from "./rota-time.js";
@@ -60,16 +62,13 @@ export const templates = {
   Custom: shiftTemplate(540, 1020),
   Split: shiftTemplate(450, 750),
 };
-export function shiftKinds(ledger) {
+export function shiftKinds(ledger, day) {
   const added = Object.keys(ledger?.shiftTypes ?? {}).filter(id => !Object.hasOwn(templates,id));
-  added.sort((a,b) => shiftName(ledger,a).localeCompare(shiftName(ledger,b),"en-GB"));
+  added.sort((a,b) => shiftName(ledger,a,day).localeCompare(shiftName(ledger,b,day),"en-GB"));
   return [...Object.keys(templates), ...added];
 }
-export function namedShiftKinds(ledger) {
-  return shiftKinds(ledger).filter(id => id !== "Custom" && id !== "Split");
-}
-export function shiftName(ledger, kind) {
-  return ledger?.shiftTypes?.[kind]?.name ?? kind;
+export function namedShiftKinds(ledger, day) {
+  return shiftKinds(ledger,day).filter(id => id !== "Custom" && id !== "Split");
 }
 function knownShift(ledger, kind) {
   return typeof kind === "string" && (Object.hasOwn(templates,kind) || Object.hasOwn(ledger?.shiftTypes ?? {},kind));
@@ -87,26 +86,32 @@ export function shiftTemplates(data, day) {
   }
   return values;
 }
-function saveShiftType(ledger, input) {
+function saveShiftType(ledger, input, stamp) {
   const creating = input.id == null;
   if (!creating && !knownShift(ledger,input.id)) throw Error("Choose an existing shift type.");
   const name = typeof input.name === "string" ? input.name.trim().replace(/\s+/g," ") : "";
   if (!name || name.length > 40) throw Error("Enter a shift name of up to 40 characters.");
   const reserved = ["Daily", "Daily cover", "Training", "Unavailable", "Times unconfirmed", ...leaveTypes];
-  const names = shiftKinds(ledger).filter(id => id !== input.id).map(id => shiftName(ledger,id));
-  if ([...reserved,...names].some(other => other.localeCompare(name,"en-GB",{sensitivity:"base"}) === 0))
-    throw Error("That name is already in use. Choose another shift name.");
-  const id = creating ? "shift-"+crypto.randomUUID() : input.id;
-  if (Object.hasOwn(templates,id) && name === id) {
-    if (ledger.shiftTypes) delete ledger.shiftTypes[id];
-    return;
-  }
-  const entry = {...ledger.shiftTypes?.[id], name};
+  // Clients predating the date field start a rename on the day it is saved.
+  const from = creating ? -Infinity : input.day === undefined ? londonDay(stamp) : input.day;
+  if (!creating && !validDay(from)) throw Error("Choose a valid effective date.");
+  const history = ledger.shiftNameChanges?.[input.id] ?? [];
+  const until = history.find(change=>change.day>from)?.day ?? Infinity;
+  const sameName = other => other.localeCompare(name,"en-GB",{sensitivity:"base"}) === 0;
+  // Test every name that overlaps this change, including already scheduled renames.
+  const collision = shiftKinds(ledger).some(id => id !== input.id &&
+    (sameName(shiftName(ledger,id,from)) || ledger.shiftNameChanges?.[id]?.some(change =>
+      from < change.day && change.day < until && sameName(change.name))));
+  if (reserved.some(sameName) || collision)
+    throw Error("That name is already in use for these dates. Choose another shift name.");
   if (creating) {
     shiftCredit([input.times]);
-    entry.parts = [[...input.times]];
+    (ledger.shiftTypes ??= {})["shift-"+crypto.randomUUID()] = {name,parts:[[...input.times]]};
+  } else {
+    const changes = history.filter(change=>change.day !== from);
+    if (shiftName(ledger,input.id,from-1) !== name) changes.push({day:from,name});
+    (ledger.shiftNameChanges ??= {})[input.id] = changes.sort((a,b)=>a.day-b.day);
   }
-  (ledger.shiftTypes ??= {})[id] = entry;
 }
 export function lockedPeriod(ledger, first, last = first) {
   const intersects = p => first < p.weeks*7 && last >= (p.start ?? 0)*7;
@@ -289,7 +294,7 @@ function shiftConflictMessage(data,a,b) {
   const describe=s=>{
     const r=data.ledger.actuals.find(a=>a.id===s.id);
     const label=r?.absence?.category ?? r?.category;
-    return shiftName(data.ledger,s.kind)+" "+dateLabel(s.day)+" "+s.parts.map(p=>p.map(clock).join("–")).join(", ")+
+    return shiftName(data.ledger,s.kind,s.day)+" "+dateLabel(s.day)+" "+s.parts.map(p=>p.map(clock).join("–")).join(", ")+
       (leaveTypes.includes(label) ? " · "+label : "")+" ("+s.id+")";
   };
   return "Overlapping work for "+data.people.find(p=>p.id===a.person).name+": "+describe(a)+" and "+describe(b)+". Review these assignments.";
@@ -947,7 +952,7 @@ export function affected(data,gap,details) {
 function timeOffConflict(data,shift,category,reference,first,last) {
   const person=data.people.find(p=>p.id===shift.person);
   const dates=dateLabel(first)+(first===last ? "" : " – "+dateLabel(last));
-  const message=person.name+" · "+shiftName(data.ledger,shift.kind)+" ("+shift.id+") conflicts with "+category+" on "+
+  const message=person.name+" · "+shiftName(data.ledger,shift.kind,shift.day)+" ("+shift.id+") conflicts with "+category+" on "+
     dates+" ("+reference+"). If the duty was missed, open the planner shift and select No hours worked in Record attendance. "+
     "If it was worked, amend or cancel the conflicting time off in Leave before confirming attendance.";
   return Object.assign(Error(message),{conflictExplanation:"Work overlaps booked time off",conflictScope:{
@@ -2156,7 +2161,7 @@ export function applyDecision(data, input, actor, stamp) {
     l.rev++; return;
   }
   if (input.type === "shiftType") {
-    saveShiftType(l,input);
+    saveShiftType(l,input,stamp);
     l.rev++;
     return;
   }
@@ -2178,7 +2183,7 @@ export function applyDecision(data, input, actor, stamp) {
       times[kind] = pair;
     }
     if (!(times.Early[0] < times.Late[0] && times.Late[0] < times.Night[0]))
-      throw Error(shiftBands.map(id => shiftName(l,id)).join(", ")+" must start in that order on the rota date.");
+      throw Error(shiftBands.map(id => shiftName(l,id,input.day)).join(", ")+" must start in that order on the rota date.");
     requireOpenEffective(l,input.day,(l.shiftTimes || []).map(r=>r.day));
     l.shiftTimes = [...(l.shiftTimes || []).filter((r) => r.day !== input.day), {day:input.day,times,actor,stamp}];
     l.rev++;
@@ -2549,7 +2554,7 @@ export function applyDecision(data, input, actor, stamp) {
       actor,
       stamp,
       reason,
-      gaps,
+      gaps:gaps.map(g=>gapShiftDay(g)<input.week*7 ? {...g,bandLabel:shiftName(l,g.band,gapShiftDay(g))} : g),
       dailyMet,
       warnings,
       minima: structuredClone(data.minima),
@@ -2651,11 +2656,19 @@ export function workingPublication(data,week,shifts=weekAssignments(data,week)) 
   const agencyDuties = (l.agencyBookings ?? []).filter(b=>agencyOnDuty(b) && weekOfDay(b.day)===week)
     .map(b=>({person:agencyPerson(b),name:b.name || "Name pending",day:b.day,role:b.role,kind:b.kind,time:cardTime(agencyCover(b),b.day)}));
   const visibleKinds = new Set([...shiftBands,"Long day",...shifts.map(s=>s.kind),...agencyDuties.map(b=>b.kind)]);
-  const labels = Object.entries(l.shiftTypes ?? {}).filter(([id])=>visibleKinds.has(id));
+  const shiftLabels = {}, shiftNameChanges = {};
+  const start = week*7;
+  for (const kind of visibleKinds) {
+    const name = shiftName(l,kind,start);
+    if (name !== kind) shiftLabels[kind] = name;
+    const changes = l.shiftNameChanges?.[kind]?.filter(c => start < c.day && c.day < start+7);
+    if (changes?.length) shiftNameChanges[kind] = changes.map(c=>({...c}));
+  }
   return {
     week,
     intervalsVersion: 18,
-    ...(labels.length ? {shiftLabels:Object.fromEntries(labels.map(([id,v])=>[id,v.name]))} : {}),
+    ...(Object.keys(shiftLabels).length ? {shiftLabels} : {}),
+    ...(Object.keys(shiftNameChanges).length ? {shiftNameChanges} : {}),
     agencyDuties,
     trainingBlocks: floorTraining(data,allActivities).filter(s=>weekOfDay(s.day)===week || dutyDays.has(s.day)),
     absences: publicationRecords(
@@ -2705,7 +2718,7 @@ export function scheduledAgreementConflicts(d, shifts = d.shifts, window) {
     const {duties,total}=assignment;
     const day=dayOfMinute(duties[0][0]);
     const label=d.people.find(p=>p.id===shift.person).name+" · "+
-      dateLabel(day,{weekday:"short",day:"numeric",month:"short"})+" · "+shiftName(d.ledger,shift.kind)+" "+
+      dateLabel(day,{weekday:"short",day:"numeric",month:"short"})+" · "+shiftName(d.ledger,shift.kind,shift.day)+" "+
       duties.map(pair=>pair.map(clock).join("–")).join(" / ");
     return agreementConflicts(d,shift,duties,total,actuals.get(shift.id)).map(c=>({...c,shift:shift.id,text:label+" · "+c.text}));
   });

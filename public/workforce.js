@@ -288,7 +288,7 @@ export function agreementConflicts(d, shift, duties, workingWeek, record, includ
         // Stored approvals use the original shift identifier in their restriction text.
         dutyReasons.push(prefix + restrictions.join(". "));
         dutyMessages.push(prefix + restrictions.map(text => restrictedKind && text === kindMessage(checkedKind)
-          ? kindMessage(shiftName(d.ledger,checkedKind)) : text).join(". "));
+          ? kindMessage(shiftName(d.ledger,checkedKind,shift.day)) : text).join(". "));
       }
     }
     // Weekly limits belong to the first working duty's week, once per assignment.

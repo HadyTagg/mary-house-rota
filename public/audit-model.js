@@ -353,6 +353,8 @@ export function auditSnapshot(d) {
         mergeAuditSpans([[first,last ?? first],...civilSpan(value.absence?.span),...(absenceDuties(null,value) || []).flatMap(civilSpan),...(value.intervals||[]).flatMap(civilSpan)]),
       value:pickAudit(value),privateNotes:value.notes, shiftNote:type==="shift" ? l.shiftNotes?.[id] : undefined, absenceReason:value.absenceReason,privateReason:value.reason,privateExtraReason:type==="outcome" ? value.extraReason || undefined : undefined});
   };
+  for (const [id,changes] of Object.entries(l.shiftNameChanges ?? {}))
+    for (const change of changes) add("shift name",id+"/"+change.day,change,null,change.day);
   for (const [id,entry] of Object.entries(l.shiftTypes ?? {})) add("shift type",id,entry);
   const directory=readAgencyDirectory(l);
   for (const a of directory.agencies) add("agency",a.id,{name:a.name,archived:a.archived,version:a.version});
