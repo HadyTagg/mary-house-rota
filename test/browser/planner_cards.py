@@ -83,7 +83,7 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     edit = manager.locator(f'.scroller [data-edit="{shift["id"]}"]')
     shift_card = edit.locator("..")
     statuses=["Compassionate leave · 2h","Annual leave alongside work · 1h15m","Sick leave · 1h",
-              "Unpaid absence · 15m","Training affects cover · 45m","Cover gap"]
+              "Unpaid absence · 15m","Training affects cover · 45m"]
     expect(shift_card.locator('.shiftline > [data-card-icon="clock"]:first-child')).to_be_visible()
     assert check_status_strip(shift_card,statuses)>0
     # Resize the same card in place, including while the overflow button has focus.
@@ -165,6 +165,7 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     manager.locator(".planner-card [data-booking]").click()
     expect(drawer.get_by_role("heading",name="Amend compassionate leave")).to_be_visible()
     drawer.get_by_role("button",name="Close panel").click()
+    manager.get_by_role("button",name="Week planner",exact=True).click()
     manager.locator(f'thead [data-day="{day}"]').click()
     duty=drawer.locator(f'[data-dutyday="{day}"][data-edit="{shift["id"]}"]').locator("..")
     check_status_strip(duty,statuses)

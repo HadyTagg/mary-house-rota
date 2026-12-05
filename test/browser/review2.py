@@ -153,7 +153,7 @@ def run(page,staff,base,manager,api,state,decision,allocation,payroll,report,pub
         decision("target",day=today-1,band="Night",counts={role:1})
         decision("target",day=today+1,band="Night",counts={role:0})
         go(today)
-        cell=page.locator("tr.gaprow").filter(has_text="Registered Nurse gap").locator("td").nth(today%7)
+        cell=page.locator("tr.gaprow").filter(has_text="short · Registered Nurse").locator("td").nth(today%7)
         morning=cell.locator("button").filter(has_text="00:00–08:00")
         expect(morning).to_have_count(1);expect(morning).to_contain_text("From")
         expect(cell.locator("button").filter(has_text="20:30–00:00")).to_have_count(1)

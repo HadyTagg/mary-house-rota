@@ -34,12 +34,25 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     expect(manager.locator("#drawer .dayline")).not_to_contain_text("Late · 14:30–21:00")
     act(manager, "close")
 
-    # A genuine interruption of Early cover should appear both on the duty and in Open cover.
+    # Training stays on the duty. The resulting shortage belongs in Open cover.
     decision("session", day=day, title="Morning training", mode="timed", context="auto",
              start=540, end=600, people=["MH001"])
     navigate(page, f"/manager?week={week}")
     expect(cell.locator(".planner-card")).to_have_count(2)
-    expect(early_card).to_contain_text("Early · 09:00–10:00")
+    early_gap = cell.locator(".planner-card").filter(has_text="Early · 09:00–10:00")
+    expect(early_gap.locator(".card-title")).to_have_text("1 short · Registered Nurse")
+    early_gap.locator("summary").click()
+    detail = early_gap.locator(".detail-section").filter(has_text="Training affects cover")
+    expect(detail).to_contain_text("09:00–10:00")
+    name = next(p["name"] for p in request(page,"rota")["people"] if p["id"]=="MH001")
+    expect(detail).to_contain_text(name)
+    expect(early_card.get_by_role("img",name="Training affects cover",exact=False)).to_be_visible()
+    expect(early_card.locator("[data-warning]")).to_have_count(0)
+    expect(early_card).not_to_contain_text("Cover gap")
+    early_gap.locator("[data-day]").click()
+    expect(manager.locator("#drawer .issue-card").first).to_contain_text("0 of 1 in cover")
+    expect(manager.locator("#drawer .dayline .shift-card [data-warning]")).to_have_count(0)
+    act(manager,"close")
     expect(early_card).not_to_contain_text("Late · 14:30–21:00")
 
     request(page, "shift", dict(person="MH002", day=day, kind="Late", parts=[[840, 1260]]))

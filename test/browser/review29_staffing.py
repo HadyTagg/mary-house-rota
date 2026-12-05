@@ -62,8 +62,11 @@ def run(page, view, other, other_view, reader, staff, navigate, request, decisio
             def slot(surface):
                 return surface.locator(".personrow").filter(has_text=names[pid]).locator("td").nth(day)
             expect(slot(staff)).to_be_visible()
+            if week==4:
+                for surface in [view,staff]:
+                    expect(slot(surface).locator(".planner-card")).to_have_count(0)
             if week==3:
-                expect(slot(view).get_by_role("img",name="Cover gap",exact=False)).to_be_visible()
+                expect(slot(view).get_by_role("img",name="Cover gap",exact=False)).to_have_count(0)
                 expect(slot(view).locator("summary")).to_contain_text("5 h 30 min")
                 for surface in [view,staff]:
                     card=slot(surface)
@@ -82,7 +85,6 @@ def run(page, view, other, other_view, reader, staff, navigate, request, decisio
         assert "Unavailable" in public[pid,3] and "00:00–02:00" in public[pid,3]
         assert "Compassionate" not in public[pid,3] and "02:00–08:00" in public[pid,3]
         assert "Compassionate leave" in private[pid,3] and "02:00–08:00" in private[pid,3]
-        assert public[pid,4].strip()==private[pid,4].strip()=="–"
     assert all(prev in request(page,"rota")["ledger"]["publications"] for prev in previous)
     gaps=[g for g in issue[4]["gaps"] if g["day"]==28 and g.get("shiftDay")==27]
     assert [(g["start"],g["end"],g["have"],g["need"]) for g in gaps]==[(0,120,0,2)],gaps

@@ -1633,7 +1633,6 @@ body:has(> #connectionVeil) > :not(#connectionVeil) {
   padding: 7px 8px;
   border-radius: 7px;
 }
-.chip.leave-chip.problem { border-color: #ad704c; }
 .chip.leave-chip .shiftline { font-weight: var(--weight-bold); }
 .chip.leave-chip svg { flex-shrink:0; }
 .segment.leave-segment {

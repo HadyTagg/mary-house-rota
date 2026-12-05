@@ -265,7 +265,7 @@ def server_checks(browser,staff_browser,base,password,new_findings=False):
     decision("role",name="Visiting Practitioner");role=state()["ledger"]["roleList"][-1]["id"]
     decision("target",day=84,band="Early",counts={role:1})
     decision("target",day=84,band="Night",counts={"Registered nurse":1})
-    manager(12);expect(page.locator(".chip.problem").filter(has_text="Visiting Practitioner gap")).to_have_count(7)
+    manager(12);expect(page.locator(".chip.problem").filter(has_text="short · Visiting Practitioner")).to_have_count(7)
     for day,window in [(84,"20:30–00:00"),(85,"00:00–08:00")]:
         page.locator('thead [data-day="'+str(day)+'"]').click()
         card=page.locator(".issue-card").filter(has_text="Night").filter(has_text=window).first
