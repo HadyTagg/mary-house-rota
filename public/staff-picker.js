@@ -81,7 +81,9 @@ export function installStaffPickers() {
         const button = document.createElement("button");
         button.type = "button";
         button.value = option.value;
-        button.textContent = option.label;
+        const name = document.createElement("span");
+        name.textContent = option.label;
+        button.append(name);
         if (!agency && option.value) {
           const id = document.createElement("small");
           id.textContent = option.value;

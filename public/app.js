@@ -1361,6 +1361,7 @@ function closePanel(force = false) {
   originFocus?.focus?.({ preventScroll: true });
   if (returnToShift && originFocus?.isConnected)
     originFocus.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+  originFocus = null;
   return true;
 }
 let formChanged = false;
@@ -1574,7 +1575,7 @@ function editorForm(focus = true) {
       (a.id ? noteDisplay(data.ledger.shiftNotes?.[a.id]) +
         command(data.ledger.shiftNotes?.[a.id] ? "Edit note" : "Add note", "shiftnote", a.id, "note") : "") +
       (a.id && a.status === "Confirmed" ? shiftOutcomePanel(a) : "") +
-      staffSelect(
+      '<fieldset><legend>Shift details</legend>'+staffSelect(
         "who",
         (gapCandidates ?? data.people).filter(p=>!isArchived(data,p.id) || p.id===a.person),
         a.person, {label:p=>pickerRoleLabel(p,a.day,original)},
@@ -1586,8 +1587,8 @@ function editorForm(focus = true) {
         bookingChoices(a.day,original),
         a.kind,
       ) +
-      times + (a.kind==="Split" ? splitDateChoice("secondDayOffset",a.secondDayOffset) : "") +
-      '<p class="badge-line" id="creditHint" aria-live="polite"></p>' +
+      '</fieldset><fieldset><legend>Working times</legend>'+times + (a.kind==="Split" ? splitDateChoice("secondDayOffset",a.secondDayOffset) : "") +
+      '<p class="badge-line" id="creditHint" aria-live="polite"></p></fieldset>' +
       (a.id ? "" : shiftNoteField(a.shiftNote)) +
       '<div id="error" role="alert" class="err"></div>',
     (a.id ? command("Delete shift", "withdraw", a.id, "trash") : "") +
@@ -1861,11 +1862,10 @@ function sessionPanel(id) {
       (needTimes.length
         ? '<p class="impact">Training timing unresolved. Enter attendance times or record absence for '+needTimes.map(p=>esc(p.name)).join(", ")+'.</p>'
         : "") +
-      (period ? lockBanner(period) : '<div class="actions">' + command("Amend training session", "editsession", s.id, "pencil") +
-      (deletionLock ? "" : command("Delete training session", "deletesession", s.id, "trash")) + "</div>") +
+      (period ? lockBanner(period) : "") +
       (!period && deletionLock ? '<p class="sub">Deleting this session would remove attendance from the signed handover for '+
         periodLabel(deletionLock.start??0,deletionLock.weeks)+'.</p>' : "") +
-      '<h3 class="training-attendees-title">'+I("people")+'Attendees</h3>'+
+      '<section class="window-group"><h3 class="window-group-head">'+I("people")+'Attendees <span class="rolecount">'+participants.length+'</span></h3>'+
       participants.map(({id,name}) => {
           const a = data.ledger.attendance[s.id + "-" + id];
           const facts = a && attendanceFacts(s,a);
@@ -1885,7 +1885,7 @@ function sessionPanel(id) {
                 (title !== s.title ? " · " + esc(title) : "") +
                 (a.reason ? " · " + esc(a.reason) : "")
               : "Awaiting attendance") +
-            (a?.absenceReason ? noteDisplay(a.absenceReason,"Absence reason · managers only") : "") + "</p>" +
+            "</p>" + (a?.absenceReason ? noteDisplay(a.absenceReason,"Absence reason · managers only") : "") +
             (a?.history?.length
               ? "<details><summary>Previous decisions</summary>" +
                 a.history
@@ -1907,7 +1907,9 @@ function sessionPanel(id) {
             esc(s.id+","+id) + '">' + I("clock") + (a?.review ? "Review attendance" : a ? "Edit attendance" : "Record attendance") + '</button>') + "</div>"
           );
         })
-        .join(""),
+        .join("")+'</section>'+
+      (deletionLock ? "" : '<div class="session-removal">'+command("Delete training session","deletesession",s.id,"trash")+'</div>'),
+    period ? "" : command("Amend training session","editsession",s.id,"pencil","btn primary"),
   );
 }
 function attendanceSummary({minutes,paidMinutes,recordedOnly,sickInterval,unpaidIntervals}) {
@@ -2014,18 +2016,17 @@ function dayPanel(d) {
   panel(
     long(d),
     "Day view",
-    (d < londonDay() ? "" : "<h3>Cover intervals</h3>" +
+    (d < londonDay() ? "" : '<h3 class="window-group-head">'+I("shield")+'Cover intervals</h3>' +
       (gapCards ? '<div class="day-gaps">'+gapCards+'</div>' : '<div class="impact">'+(hasStaffingTargetOnDay(data,d) ? "All shift staffing targets met." : "No shift staffing targets apply on this date.")+'</div>') +
       dailyTargetsMet(coverage.details.filter(s=>s.day===d),false)) +
-      "<h3>" +
+      '<h3 class="window-group-head">'+I("clock")+
       countLabel(sh.length+agencies.filter(agencyOnDuty).length, "scheduled shift", "scheduled shifts") + "</h3>" +
       agencies.map(agencyChip).join("")+
       sh
         .map(
           ({ shift: a, available, work, carryIn, exclusion }) =>
             '<div class="dayline"><span>' +
-            esc(getPerson(a.person).name+" ("+roleText(assignedRole(data,a))+")") +
-            " · " +
+            '<strong>'+esc(getPerson(a.person).name)+'</strong><small>'+esc(roleText(assignedRole(data,a)))+'</small>' +
             (carryIn ? "Carry-in · " : "") +
             (a.status === "Requested" ? "Legacy request · " : "") +
             (available.length
@@ -2448,7 +2449,8 @@ document.addEventListener("change", (ev) => {
   }
 });
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && !drawer.hidden && !document.querySelector("dialog[open]")) {
+  if (e.key === "Escape" && !e.defaultPrevented && !drawer.hidden && !document.querySelector("dialog[open]") &&
+      !(CSS.supports("selector(:popover-open)") && document.querySelector(":popover-open"))) {
     e.preventDefault();
     dismissPanel();
   }
@@ -2571,6 +2573,9 @@ function watchBookingLock(getPeriod) {
   form.addEventListener("input",check);
   check();
 }
+function decisionNotice(icon, message, destructive = false) {
+  return '<div class="decision-notice'+(destructive ? ' destructive' : '')+'">'+I(icon)+'<p>'+esc(message)+'</p></div>';
+}
 function decisionActions(label, icon, style = "btn primary", dismiss = "Cancel") {
   return button(dismiss, "close", "x") + button(label, "commitDecision", icon, style);
 }
@@ -2588,19 +2593,20 @@ function decisionForm(title, context, body, collect, footer) {
   );
 }
 function openPublish() {
-    decisionForm(
-      "Publish week",
-      weekTitle(),
-      '<p class="badge-line">' +
-        countLabel(gaps().length,"staffing gap","staffing gaps") +
-        ". Publishing freezes the current week.</p>" +
-        issueConflicts(data, week)
-          .map(agreementWarning)
-          .join("") +
-        field("Reason for publishing with gaps", "pubReason", "") + publicationList(),
-      () => ({ type: "publish", week, reason: $("#pubReason").value }),
-      decisionActions("Publish week", "publish"),
-    );
+  const gapCount = gaps().length;
+  const history = publicationList();
+  decisionForm(
+    "Publish week",
+    weekTitle(),
+    decisionNotice("publish","Staff will see this version of the rota. Publish again to share later changes.")+
+      '<p class="badge-line">'+countLabel(gapCount,"staffing gap","staffing gaps")+'</p>'+
+      issueConflicts(data,week).map(agreementWarning).join("")+
+      field(gapCount ? "Reason for publishing with gaps (required)" : "Publication note (optional)","pubReason","","text",gapCount ? "required" : "")+
+      (history ? '<section class="window-group publication-history"><h3 class="window-group-head">'+I("history")+
+        'Published versions</h3>'+history+'</section>' : ""),
+    () => ({type:"publish",week,reason:$("#pubReason").value}),
+    decisionActions("Publish week","publish"),
+  );
 }
 function publicationList() {
   return data.ledger.publications
@@ -2708,7 +2714,7 @@ function manageShiftTypes() {
   const kinds = activeShiftKinds(data.ledger,today);
   const sections = [false,true].map(fixed => {
     const rows = kinds.filter(id=>isFixedShiftKind(id)===fixed).map(shiftRow);
-    return rows.length ? '<section class="shift-type-section"><h3>'+(fixed ? "Locked shift types" : "Named shift types")+
+    return rows.length ? '<section class="window-group shift-type-section"><h3 class="window-group-head">'+(fixed ? "Locked shift types" : "Named shift types")+
       '</h3><ul class="shift-type-list">'+rows.join("")+'</ul></section>' : "";
   });
   panel("Shift types","Rota planning",sections.join(""),
@@ -2719,7 +2725,7 @@ function confirmShiftTypeDeletion(id) {
   const day = data.ledger.shiftTypes?.[id]?.retiredFrom ?? londonDay();
   decisionForm("Retire "+esc(name)+"?", "Shift types",
     dateField("Retire from","retireFrom",day)+
-    "<p>From this date, the type is hidden from new bookings and Shift Staffing Targets. Earlier targets and all existing bookings are kept.</p>",
+    decisionNotice("archive","From this date, the type is hidden from new bookings and Shift Staffing Targets. Earlier targets and all existing bookings are kept."),
     ()=>({type:"deleteShiftType",id,day:readDay("retireFrom")}),decisionActions("Retire shift type","archive","btn danger"));
 }
 function shiftTypeForm(id) {
@@ -2753,7 +2759,7 @@ function shiftSettings(day = settingsDate(), edits = new Map()) {
   const values = shiftTemplates(data,day);
   const kinds = activeShiftKinds(data.ledger,day).filter(id=>!isFixedShiftKind(id));
   const timelines = shiftTimeTimelines(data,kinds,today);
-  decisionForm("Shift settings", "Default shift times",
+  decisionForm("Shift times", "Settings",
     dateField("Effective from","settingsDay",day) +
     kinds.map((k,i) => '<fieldset><legend>'+esc(shiftLabel(k,day))+'</legend><div class="pair">' +
       field("Start","setStart"+i,clock(values[k][0]),"time",'data-setting="start:'+esc(k)+'"') +
@@ -2816,11 +2822,12 @@ function targetForm(day = settingsDate(), band) {
         '<p class="sub">Each available person whose profile records Female counts once across the selected roles.</p>' +
         '<fieldset><legend>Roles that count</legend>' +
         ticks("femaleRoles",list.map(r => [r.id,r.name + (r.archived ? " · Archived" : "")]),female.roles) + '</fieldset></fieldset>') +
-      '<fieldset><legend>Role targets</legend>' +
+      '<fieldset class="role-target-list"><legend>Role targets</legend>' +
       list
         .map((r, i) =>
           targetField(
-            esc(r.name) + (r.archived ? " · Archived" : ""),
+            '<span class="target-identity"><span class="arrangement-icon">'+I(r.icon)+'</span><span>'+
+              esc(r.name)+(r.archived ? " · Archived" : "")+'</span></span>',
             "need" + i, r.id,
             targetFor(data, day, band, r.id),
             'data-setting="need:'+esc(r.id)+'"',
@@ -2971,30 +2978,34 @@ function directoryProfile(type,record,agencyId) {
     else effect=parent?.archived ? "This restores the worker’s profile. Restore their agency to make them available for new bookings." :
       "This worker will be available for new bookings with their agency.";
     const icon=action==="delete" ? "trash" : action==="archive" ? "archive" : "refresh";
-    decisionForm(title+"?",esc(record.name),'<div class="agency-confirm '+action+'">'+I(icon)+'<p>'+esc(effect)+'</p></div>',()=>change(action),
+    decisionForm(title+"?",esc(record.name),decisionNotice(icon,effect,action==="delete"),()=>change(action),
       decisionActions(title,icon,action==="delete" ? "btn danger" : "btn primary"));
   };
 }
 
 function settingsView() {
   const start = payStart ?? nextPayrollStart(data.ledger,week,periodWeeks);
-  const link = '<button class="btn" data-access="/accounts?week='+week+'">' + I("people") + 'Manage accounts</button>';
-  const item = (title, detail, action) =>
-    '<div class="setting-item"><div><h3>' + title + '</h3><p>' + detail + '</p></div>' + action + '</div>';
+  const item = (label, detail, icon, target) => {
+    const accountLink = target.startsWith("/");
+    const hintId = "settings-hint-"+(accountLink ? "accounts" : target);
+    return '<button type="button" class="setting-item" '+(accountLink ? 'data-access' : 'data-action')+'="'+esc(target)+
+      '" aria-label="'+esc(label)+'" aria-describedby="'+hintId+'"><span class="arrangement-icon">'+I(icon)+
+      '</span><span class="arrangement-label"><strong>'+esc(label)+'</strong><small id="'+hintId+'">'+esc(detail)+'</small></span>'+I("right")+'</button>';
+  };
   const group = (title, items) =>
     '<section class="settings-group"><h2>' + title + '</h2><div class="settings-items">' + items + '</div></section>';
   return '<header class="martha-page-header"><h1>Settings</h1></header><div class="settings-list">' +
     group("Rota planning",
-      item("Shift types", "Name the shifts used on the rota and create new shift types.", button("Manage shift types", "shiftTypes", "clock")) +
-      item("Shift times", "Default start and finish times for each shift.", button("Edit shift times", "shiftSettings", "clock")) +
-      item("Shift Staffing Targets", "Required cover by role and minimum female staffing for each shift.", button("Edit Shift Staffing Targets", "rules", "shield")) +
-      item("Shift overview", "Choose the roles shown for each shift and daily cover.", button("Choose overview roles", "overviewRoles", "overview"))) +
+      item("Manage shift types", "Create, rename or retire shifts.", "clock", "shiftTypes") +
+      item("Edit shift times", "Default start and finish times.", "clock", "shiftSettings") +
+      item("Edit Shift Staffing Targets", "Required cover by role and minimum female staffing.", "shield", "rules") +
+      item("Choose overview roles", "Roles shown for each shift and daily cover.", "overview", "overviewRoles")) +
     group("Payroll",
-      item("Payroll period", periodLabel(start,start+periodWeeks), button("Edit payroll period", "editPeriod", "cal")) +
-      item("Friday "+esc(shiftLabel("Long day",week*7+4))+" weekend hours", hours(fridayLongMinutes(data,week*7+4))+" h of weekend credit for a full Friday "+esc(shiftLabel("Long day",week*7+4))+".", button("Edit weekend hours", "weekendSettings", "clock"))) +
+      item("Edit payroll period", periodLabel(start,start+periodWeeks), "cal", "editPeriod") +
+      item("Edit weekend hours", hours(fridayLongMinutes(data,week*7+4))+" h of weekend credit for a full Friday "+shiftLabel("Long day",week*7+4)+".", "clock", "weekendSettings")) +
     group("Staff administration",
-      item("Staff roles", "Choose role icons, create roles and manage their status.", button("Manage roles", "manageRoles", "people")) +
-      item("Accounts", "Manage sign-ins, passwords and access levels.", link)) + '</div>';
+      item("Manage roles", "Role names, icons and archive status.", "people", "manageRoles") +
+      item("Manage accounts", "Individual sign-ins and access levels.", "shield", "/accounts?week="+week)) + '</div>';
 }
 function displayedHandover() {
   const periods = payrollPeriods(data.ledger);
@@ -3345,7 +3356,7 @@ document.addEventListener("click", (e) => {
     const period = payrollPeriods(data.ledger).findLast(p => p.weeks === end && (p.start ?? 0) === start);
     if (!period) return;
     decisionForm("Unlock payroll period",periodLabel(start,end),
-      '<div class="pay-confirm">'+I("unlock")+'<p>Managers can edit this period again. Signed v'+period.version+" stays available to view and print.</p></div>"+
+      decisionNotice("unlock","Managers can edit this period again. Signed v"+period.version+" stays available to view and print.")+
       field("Reason for unlocking","unlockReason",""),
       () => ({type:"unlock",weeks:end,version:period.version,reason:$("#unlockReason").value}),
       decisionActions("Unlock period", "unlock"));
@@ -3386,7 +3397,7 @@ document.addEventListener("click", async (ev) => {
       firstDestination=locked.weeks;
     }
     decisionForm("Copy allocated shifts",weekTitle(),dateField("Destination week","copyTo",firstDestination*7)+
-      "<p>Copy the planned employee shifts. Book agency cover separately for the destination week. Leave, sickness and training are entered separately.</p>"+
+      '<p class="sub">This copies planned employee shifts. Enter agency cover, leave, sickness and training separately for the destination week.</p>'+
       '<p id="copyRetired" class="sub" aria-live="polite"></p>',
       ()=>({type:"copyWeek",week,to:weekOfDay(readDay("copyTo"))}), decisionActions("Copy week", "copy"));
     const showOmitted = () => {
@@ -3423,9 +3434,9 @@ document.addEventListener("click", async (ev) => {
     const removal=trainingRemovalCredit(data,session);
     decisionForm("Delete training session",esc(session.title),
       "<p>"+short(session.day)+" · "+sessionTime(session)+" · "+countLabel(session.people.length,"booking","bookings")+
-      "</p><p>Remove this session from Training and the working rota. This removes "+
+      "</p>"+decisionNotice("trash","Removing this session from Training and the working rota also removes "+
       countLabel(removal.count,"attendance record","attendance records")+" and "+
-      hours(removal.paid)+" h of training credit"+(removal.sick ? " and "+hours(removal.sick)+" h of sick leave" : "")+". Cover and payroll will be recalculated.</p>",
+      hours(removal.paid)+" h of training credit"+(removal.sick ? " and "+hours(removal.sick)+" h of sick leave" : "")+". Cover and payroll will be recalculated.",true),
       () => ({type:"deleteTraining",id:session.id}), decisionActions("Delete session", "trash", "btn danger"));
     return;
   }
@@ -3540,8 +3551,8 @@ document.addEventListener("click", async (ev) => {
     const prior = reopenedPeriod(data.ledger,end);
     const resign = prior && prior.start === start;
     decisionForm(resign ? "Re-sign unlocked period" : "Sign off period",periodLabel(start,end),
-      '<div class="pay-confirm">'+I("lock")+'<p>'+(resign ? "Issue version "+(prior.version+1)+" for all staff. The original signed dates stay reserved." :
-        "Sign this handover for all staff. These dates will be locked for payroll.")+'</p></div>',
+      decisionNotice("lock",resign ? "Issue version "+(prior.version+1)+" for all staff. The original signed dates stay reserved." :
+        "Sign this handover for all staff. These dates will be locked for payroll."),
       () => ({type:"close",start,weeks:end,...(resign ? {resignVersion:prior.version} : {})}),
       decisionActions(resign ? "Re-sign period" : "Sign off period","check"));
   }
@@ -3713,6 +3724,7 @@ document.addEventListener("click", async (ev) => {
 
     } catch (e) {
       $("#decisionError").textContent = e.message;
+      $("#decisionError").scrollIntoView({block:"nearest"});
       b.disabled = false;
     } finally {
       formBody.inert = false;
@@ -3941,8 +3953,8 @@ function sessionTime(s) {
 }
 function dateField(label,id,day) { return field(label,id,validDay(day) ? isoDay(day) : "","date","required"); }
 function readDay(id) { return dayFromDateInput($("#"+id).valueAsNumber); }
-const command = (text, attr, id, icon) =>
-  '<button class="btn" data-' +
+const command = (text, attr, id, icon, style = "btn") =>
+  '<button class="'+style+'" data-' +
   attr +
   '="' +
   esc(id) +
@@ -4292,10 +4304,10 @@ function agreementList(id) {
   panel(
     "Flexible working agreements",
     esc(getPerson(id).name),
-    command("Add agreement", "agreement", id, "plus") +
-      (active.length || upcoming.length || ended.length ? (active.length ? group("Active now",active,true) : '<p class="sub">No active agreements today.</p>') +
+    (active.length || upcoming.length || ended.length ? (active.length ? group("Active now",active,true) : '<p class="sub">No active agreements today.</p>') +
         group("Upcoming",upcoming,true) + group("Ended",ended,false) :
         "<p>No flexible working agreements recorded.</p>"),
+    command("Add agreement", "agreement", id, "plus", "btn primary"),
   );
 }
 function confirmAgreementDeletion(key) {
@@ -4800,7 +4812,7 @@ function leaveHome(id) {
   const entries=leaveEntries(new Set([id]),()=>true);
   panel("Leave",esc(getPerson(id).name),'<div class="leave-history">'+(entries.map(e=>leaveListItem(e,true)).join("") ||
     '<p>No leave recorded for this staff member.</p>')+'</div>',
-    isArchived(data,id) ? "" : command("Book leave","newleave",id,"plus"));
+    isArchived(data,id) ? "" : command("Book leave","newleave",id,"plus","btn primary"));
 }
 function openShiftSickness(shift,day) {
   const booking=bookingFor(data,shift.id,"Sick leave");
@@ -5248,8 +5260,9 @@ document.addEventListener("click", (ev) => {
     archiveperson: () => {
       const id = k.archiveperson, archived = !isArchived(data,id);
       decisionForm(archived ? "Archive staff member" : "Restore staff member",esc(getPerson(id).name),
-        archived ? "<p>Hide this person from new bookings and deactivate their linked login. Existing shifts, leave, training and payroll records are retained.</p>" :
-        "<p>Show this person for new bookings again. You can reactivate their login separately in Accounts.</p>",
+        decisionNotice(archived ? "archive" : "refresh", archived ?
+          "This hides the staff member from new bookings and deactivates their linked login. Their existing shifts, leave, training and payroll records are retained." :
+          "This makes the staff member available for new bookings. You can reactivate their login separately in Accounts."),
         () => ({type:"archiveStaff",person:id,archived}),
         archived ? decisionActions("Archive staff member", "archive", "btn danger") :
           decisionActions("Restore staff member", "refresh"));

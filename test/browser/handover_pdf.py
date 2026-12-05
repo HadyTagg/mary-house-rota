@@ -32,4 +32,6 @@ def assert_pdf_week(text,week_index,expected):
     block=text.split(f"Week {week_index+1} ·",1)[1].split("Week ",1)[0].split("Period total",1)[0]
     # Dates wrap in the first column. Numeric payroll columns are on a single row.
     lines=[re.findall(r"(?<!\S)-?\d+(?:\.\d+)?(?!\S)",line) for line in block.splitlines()]
-    assert any(len(nums)>=12 and all(float(nums[-12:][k])==x for k,x in expected.items()) for nums in lines),block
+    # All current reports include the two unpaid leave columns.
+    columns = 14
+    assert any(len(nums) >= columns and all(float(nums[-columns:][k]) == x for k,x in expected.items()) for nums in lines),block

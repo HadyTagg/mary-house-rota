@@ -67,18 +67,28 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     expect(manager.locator(".settings-group h2")).to_have_text(["Rota planning", "Payroll", "Staff administration"])
     for width in [320, 390, 768, 1024, 1440]:
         page.set_viewport_size({"width": width, "height": 900})
-        items = manager.locator(".settings-group").first.locator(".setting-item").all()
-        positions = [item.bounding_box()["y"] for item in items]
-        columns = 3 if width > 1024 else 1
-        for index in range(1, len(positions)):
-            assert (positions[index] == positions[index - 1]) == (index % columns != 0)
+        groups = manager.locator(".settings-group").all()
+        top = [group.bounding_box()["y"] for group in groups]
+        assert (len(set(top)) == 1) == (width >= 1120)
+        rows = groups[0].locator(".setting-item").all()
+        assert all(row.bounding_box()["height"] >= 44 for row in rows)
         assert manager.locator("html").evaluate("el => el.scrollWidth <= el.clientWidth")
-    for action in ["shiftSettings", "rules", "overviewRoles", "editPeriod", "weekendSettings", "manageRoles"]:
-        act(manager, action)
-        expect(manager.locator("#drawer")).to_be_visible()
-        expect(manager.locator("#drawer .eyebrow")).to_have_css("text-transform", "none")
-        check_actions(manager)
-        act(manager, "close")
+    for width in (320, 1440):
+        page.set_viewport_size({"width": width, "height": 760})
+        for action in ["shiftTypes", "shiftSettings", "rules", "overviewRoles", "editPeriod", "weekendSettings", "manageRoles"]:
+            trigger = manager.locator(f'.setting-item[data-action="{action}"]')
+            trigger.click()
+            dialog = manager.get_by_role("dialog")
+            expect(dialog).to_be_visible()
+            expect(dialog.locator(".eyebrow")).to_have_css("text-transform", "none")
+            close = dialog.get_by_role("button", name="Close panel")
+            expect(close).to_be_focused()
+            assert dialog.locator(".drawer-main").evaluate("el => el.scrollWidth <= el.clientWidth")
+            footer = dialog.locator(".drawer-foot").bounding_box()
+            assert footer and footer["y"] + footer["height"] <= 761
+            check_actions(manager)
+            close.press("Escape")
+            expect(trigger).to_be_focused()
     manager.get_by_role("button", name="Manage accounts").click()
     expect(manager.get_by_role("heading", name="Accounts", exact=True)).to_be_visible()
     check_actions(manager)

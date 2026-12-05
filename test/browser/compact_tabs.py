@@ -46,7 +46,8 @@ def run(page, view, signer, other, reader, staff, navigate, request, decision):
                 assert report.evaluate("e => e.scrollWidth <= e.clientWidth + 1"), width
                 categories = view.get_by_role("checkbox", name="Show hour categories")
                 categories.check()
-                expect(columns).to_have_count(13)
+                expect(columns).to_have_count(report.locator("thead th").count())
+                expect(columns).to_contain_text(["Dependants’ leave (unpaid)", "Unpaid leave"])
                 categories.uncheck()
                 expect(primary).to_be_disabled()
                 expect(view.locator("#payRefIssues summary")).to_contain_text("1 staff member")
