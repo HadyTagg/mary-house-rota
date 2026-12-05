@@ -2680,20 +2680,20 @@ button.metric-alert:hover { border-color: #bb935d; background: #fbefd9; }
 .directory-archive { gap: 7px; min-height: 38px; font-size: var(--text-compact); cursor: pointer; }
 .directory-archive input { width: 1rem; height: 1rem; margin: 0; }
 .member-actions { display: flex; align-items: center; gap: 8px; }
-.working-arrangements {
+:is(.working-arrangements, .role-list) {
   min-width: 0; border: 1px solid var(--line); border-radius: var(--button-radius);
 }
-.drawer-main .working-arrangements h3 {
+.drawer-main :is(.working-arrangements, .role-list) h3 {
   margin: 0; padding: .5rem .8rem; border-radius: var(--button-radius) var(--button-radius) 0 0;
   background: var(--sky-pale); color: var(--brand-navy); font-size: var(--text-body);
 }
-.working-arrangements > .btn {
+:is(.working-arrangements, .role-list) > .btn {
   width: 100%; display: grid; grid-template-columns: auto minmax(0,1fr) auto;
   align-items: center; gap: .65rem; text-align: start; min-height: 48px; padding: .55rem .8rem;
   border: 0; border-top: 1px solid var(--line); border-radius: 0; box-shadow: none;
 }
-.working-arrangements > .btn:last-child { border-radius: 0 0 var(--button-radius) var(--button-radius); }
-.working-arrangements > .btn:focus-visible { outline-offset: -3px; }
+:is(.working-arrangements, .role-list) > .btn:last-child { border-radius: 0 0 var(--button-radius) var(--button-radius); }
+:is(.working-arrangements, .role-list) > .btn:focus-visible { outline-offset: -3px; }
 .arrangement-icon {
   display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: var(--button-radius);
   color: var(--action); background: var(--sky-pale);
@@ -3391,3 +3391,32 @@ summary.leave-summary-head:focus-visible { outline: 3px solid var(--brand-sky); 
 @media screen and (max-width: 760px) {
   .booking-filters .field:has(#trainingStatus) { grid-column: 1/-1; }
 }
+
+#currentRoleIcon { display: inline-flex; align-items: center; gap: .6rem; }
+.role-list .btn { font-size: var(--text-body); }
+.role-list .role-edit { display: inline-flex; align-items: center; gap: .3rem; color: var(--action); font-size: var(--text-compact); }
+.role-list .rolecount { margin-inline-start: .25rem; }
+.role-list > p { margin: 0; padding: .7rem .8rem; color: var(--muted); }
+.archived-role-list { margin-top: .85rem; }
+.archived-role-list summary { padding: .7rem .8rem; color: var(--muted); cursor: pointer; font-weight: var(--weight-semibold); }
+.archived-role-list summary:focus-visible { outline-offset: -3px; }
+.directory-mark svg { width: 1.1rem; height: 1.1rem; }
+.role-icon-picker { min-inline-size: 0; }
+.role-icon-picker summary {
+  display: flex; align-items: center; justify-content: space-between; min-height: 44px;
+  padding: 0 .75rem; border-radius: var(--button-radius); background: var(--sky-pale); color: var(--action);
+  cursor: pointer; font-weight: var(--weight-semibold);
+}
+.role-icon-picker summary::-webkit-details-marker { display: none; }
+.role-icon-picker details[open] summary > svg { transform: rotate(180deg); }
+.role-icon-picker h3 { margin: 1rem 0 .4rem; font-size: var(--text-compact); }
+.role-icon-options { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(9rem,100%),1fr)); gap: .35rem; }
+.role-icon-options label {
+  display: flex; align-items: center; gap: .4rem; padding: .45rem; min-height: 44px;
+  border: 1px solid var(--line); border-radius: var(--button-radius); font-size: var(--text-compact); cursor: pointer;
+}
+.role-icon-options svg, .role-icon-picker summary svg { width: 1.1rem; height: 1.1rem; flex: none; }
+.role-icon-options input { margin: 0; width: 1rem; height: 1rem; flex: none; accent-color: var(--action); }
+.role-icon-options label:has(:checked) { background: var(--sky-pale); border-color: var(--action); color: var(--action); }
+.role-icon-options label:focus-within { outline: 2px solid var(--action); outline-offset: 1px; }
+.gline svg:nth-of-type(2) { flex: none; width: 1rem; height: 1rem; color: var(--action); }

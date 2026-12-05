@@ -144,7 +144,7 @@ function grid() {
           !collapsed.has(g.role) +
           '">' +
           uiIcon(collapsed.has(g.role) ? "right" : "down") +
-          safe(g.role) +
+          uiIcon(g.icon ?? "people") + safe(g.role) +
           ' <span class="rolecount">' +
           g.staff.length +
           '</span></button></td><td colspan="7"></td></tr>' +

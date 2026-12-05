@@ -287,3 +287,18 @@ test("Planner order uses stable role IDs and leaves new roles and older issues u
   assert.equal(d.ledger.publications[0].plannerRoleOrder, undefined);
   assert.deepEqual(d.ledger.publications[1].plannerRoleOrder, reordered);
 });
+
+test("role icons default by stable role ID, survive older role edits and record icon-only changes", () => {
+  const data = demoRota(), id = "Registered nurse";
+  const list = roleList(data);
+  assert.equal(new Set(list.map(r=>r.icon)).size,list.length);
+  const before = auditSnapshot(data);
+  manager(data,{type:"role",id,name:"Registered nurse",icon:"pill"});
+  const [event] = auditChanges(before,auditSnapshot(data),"role","edit-icon");
+  assert.deepEqual(event.changes,{icon:{before:"stethoscope",after:"pill"}});
+  manager(data,{type:"role",id,name:"Duty nurse",archived:true});
+  assert.equal(roleList(data).find(r=>r.id===id).icon,"pill");
+  assert.throws(()=>manager(data,{type:"role",id,name:"Duty nurse",icon:"constructor"}),/Choose an icon/);
+  manager(data,{type:"role",name:"Relief staff"});
+  assert.equal(roleList(data).find(r=>r.name==="Relief Staff").icon,"people");
+});

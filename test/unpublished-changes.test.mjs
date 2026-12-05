@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {demoRota, originalDirectory} from "../seed.mjs";
 import {applyDecision} from "../public/core.js";
-import {hasUnpublishedChanges} from "../public/published-planner.js";
+import {hasUnpublishedChanges,publishedWeek} from "../public/published-planner.js";
 
 function decide(data,type,fields) {
   applyDecision(data,{type,rev:data.ledger.rev,...fields},"manager","2026-12-03T10:00:00Z");
@@ -69,4 +69,20 @@ test("historical issues use their original directory when checking for changes",
   assert.equal(hasUnpublishedChanges(d,0),false);
   d.people[0].name="Amended name";
   assert.equal(hasUnpublishedChanges(d,0),true);
+});
+
+test("a role icon changes on the staff planner only when the week is reissued",()=>{
+  const d=demoRota();
+  publish(d,0);
+  const issuedIcon=()=>publishedWeek(d,0).groups.find(g=>g.role==="Registered Nurse").icon;
+  // Older issued weeks did not store an icon.
+  for (const role of d.ledger.publications[0].roleLabels) delete role.icon;
+  assert.equal(issuedIcon(),"stethoscope");
+  assert.equal(hasUnpublishedChanges(d,0),false);
+  decide(d,"role",{id:"Registered nurse",name:"Registered nurse",icon:"pill"});
+  assert.equal(issuedIcon(),"stethoscope");
+  assert.equal(hasUnpublishedChanges(d,0),true);
+  publish(d,0);
+  assert.equal(issuedIcon(),"pill");
+  assert.equal(hasUnpublishedChanges(d,0),false);
 });

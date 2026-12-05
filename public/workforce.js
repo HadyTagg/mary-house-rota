@@ -1,3 +1,4 @@
+import {resolvedRoleIcon, roleIconLabels} from "./role-icons.js";
 import {contactPhone} from "./agency-directory.js";
 import {latestEffective, londonDay, dayOfMinute, lastDutyDay, dutyDates, weekOfDay, dayOfWeek, minuteOfDay} from "./rota-time.js";
 import {
@@ -34,7 +35,7 @@ export function roleTitle(name, id) {
 export function roleList(d) {
   return (
     d.ledger.roleList || roles.map((id) => ({ id, name: id, archived: false }))
-  ).map(r=>({...r,name:roleTitle(r.name, r.id)})).sort((a,b) => a.name.localeCompare(b.name,"en-GB",{sensitivity:"base"}));
+  ).map(r=>({...r,name:roleTitle(r.name, r.id),icon:resolvedRoleIcon(r.id,r.icon)})).sort((a,b) => a.name.localeCompare(b.name,"en-GB",{sensitivity:"base"}));
 }
 // Callers supply the alphabetical list so new roles follow the saved groups.
 export function orderedPlannerRoles(labels, order) {
@@ -929,9 +930,12 @@ export function workforceDecision(d, x, actor, stamp) {
       )
     )
       throw Error("Enter a unique role name of up to 70 characters.");
+    if (x.icon !== undefined && (typeof x.icon !== "string" || !Object.hasOwn(roleIconLabels, x.icon)))
+      throw Error("Choose an icon from the role icon list.");
     l.roleList = list
       .filter((r) => r !== old)
       .concat({
+        icon: x.icon ?? old?.icon ?? "people",
         id: old?.id ?? "role-" + (l.rev + 1),
         name,
         archived: !!x.archived,
