@@ -3912,7 +3912,8 @@ function profileForm(id) {
       '</section><section class="directory-section"><h3>'+I("clock")+'Working arrangements</h3>' +
       (p ? '<div class="working-arrangements">'+command("Contract hours", "contract", id, "clock") +
         command("Flexible working agreements", "agreements", id, "file") + '</div>'
-        : numHours("Usual weekly contracted hours", "baseHours", 35)) + '</section></div>',
+        : numHours("Usual weekly contracted hours", "baseHours", 35)+
+          '<p class="sub">After saving the profile, open Contract hours to set a repeating pattern or change a single week.</p>') + '</section></div>',
     () => ({
       type: "profile",
       person: id || null,
@@ -3993,13 +3994,17 @@ function contractForm(id) {
       ...(mode === "restore" ? {removeOverride:true} : {pattern:$("#patternHours").value.split(",").map(contractInputMinutes)})};
   }
   decisionForm("Contract hours", esc(getPerson(id).name),
+    '<div class="directory-form contract-form"><section class="directory-section">'+
     dateField("Week containing date", "contractWeek", week * 7) +
-    '<p class="sub" id="currentContract"></p>' +
+    '<div class="contract-saved" id="currentContract"></div>' +
     settingsTimeline("Contract hours timeline",contractHoursTimeline(data,id,today),today,{compact:true,earlierLabel:"Earlier contract changes"}) +
-    select("Change", "contractMode", [
+    '</section><section class="directory-section"><h3>'+I("pencil")+'Change hours</h3>'+
+    select("Apply change to", "contractMode", [
       ["once", "One week only"], ["pattern", "Usual hours or repeating pattern"], ["restore", "Remove one-week override"]
-    ], "once") + field("Weekly hours", "patternHours", "") +
-    '<p class="sub" id="contractHelp"></p><div class="impact" id="contractPreview" aria-live="polite"></div>', proposal);
+    ], "once") + field('<span id="contractInputLabel">Hours this week</span>', "patternHours", "", "text", 'aria-describedby="contractHelp"') +
+    '<p class="sub" id="contractHelp"></p></section><section class="directory-section contract-preview">'+
+    '<h3>'+I("cal")+'Next four weeks after saving</h3><div id="contractPreview" aria-live="polite"></div></section></div>',
+    proposal, decisionActions("Save hours","check"));
   const mode = $("#contractMode"), input = $("#patternHours"), preview = $("#contractPreview");
   function showPreview() {
     try {
@@ -4009,11 +4014,13 @@ function contractForm(id) {
       const weeks = [];
       for (let w = edit.week; w < edit.week + 4 && validWeek(w); w++) {
         const terms = contractTerms(projected, id, w);
-        weeks.push('<li>' + short(w * 7) + ' · <strong>' + hours(terms.minutes) + ' h</strong>' +
-          (terms.override ? ' · One-week override' : '') + '</li>');
+        const saved = contractAt(data,id,w);
+        weeks.push('<li><time datetime="'+isoDay(w*7)+'">'+short(w*7)+'</time><strong>'+hours(terms.minutes)+' h</strong>'+
+          (saved!==terms.minutes ? '<small>Was '+hours(saved)+' h</small>' : '')+
+          (terms.override ? '<small>One-week override</small>' : '')+'</li>');
       }
       preview.classList.remove("warn");
-      preview.innerHTML = '<strong>Next four weeks after saving</strong><ul>' + weeks.join("") + '</ul>';
+      preview.innerHTML = '<ul>'+weeks.join("")+'</ul>';
     } catch (err) {
       preview.classList.add("warn");
       preview.textContent = err.message;
@@ -4021,17 +4028,21 @@ function contractForm(id) {
   }
   function refresh() {
     const selected = weekOfDay(readDay("contractWeek"));
+    const terms = validWeek(selected) ? contractTerms(data,id,selected) : null;
+    mode.querySelector('option[value="restore"]').disabled = !terms?.override;
+    if (mode.value==="restore" && !terms?.override) mode.value="once";
     const once = mode.value === "once", restore = mode.value === "restore";
     input.closest("label").hidden = restore;
-    $("#contractHelp").textContent = restore ? "This week will follow the usual contract again." : once ?
-      "Applies to this week only. Hours round to the nearest quarter hour." :
-      "Enter the weekly hours in order, separated by commas. The first value applies to the selected week. Hours round to the nearest quarter hour.";
-    if (validWeek(selected)) {
-      const terms = contractTerms(data, id, selected);
-      $("#currentContract").textContent = "Week beginning " + long(selected * 7) + " · " +
-        hours(terms.minutes) + " h contracted" + (terms.override ? " · One-week override (usual " + hours(terms.usualMinutes) + " h)" : "") +
-        (terms.values.length > 1 ? " · Week " + (terms.offset + 1) + " of " + terms.values.length : "");
-      mode.querySelector('option[value="restore"]').disabled = !terms.override;
+    input.inputMode = once ? "decimal" : "text";
+    $("#contractInputLabel").textContent = once ? "Hours this week" : "Hours in weekly order";
+    $("#contractHelp").textContent = restore ? "Restore the usual contract for the selected week." : once ?
+      "Applies to the selected week only. Hours round to the nearest quarter hour." :
+      "Enter one value for fixed hours, or a repeating sequence such as 36, 24. The sequence starts in the selected week. Hours round to the nearest quarter hour.";
+    if (terms) {
+      $("#currentContract").innerHTML = '<div><span>Saved contract</span><strong>'+hours(terms.minutes)+' h</strong></div>'+
+        '<p>Week beginning '+long(selected*7)+'</p>'+
+        (terms.override ? '<small>One-week override · usual '+hours(terms.usualMinutes)+' h</small>' : '')+
+        (terms.values.length>1 ? '<small>Week '+(terms.offset+1)+' of '+terms.values.length+' in the pattern</small>' : '');
       input.value = drafts.get(mode.value) ?? (once ? hours(terms.minutes) :
         contractPatternAt(data, id, selected).map(hours).join(", "));
     } else {
@@ -4043,20 +4054,43 @@ function contractForm(id) {
   mode.onchange = $("#contractWeek").onchange = refresh;
   refresh();
 }
+const agreementDateFormat = new Intl.DateTimeFormat("en-GB",{day:"numeric",month:"short",year:"numeric",timeZone:"UTC"});
 function agreementDetails(a) {
-  const days = a.days.length === 7 ? "All days" : a.days.map(day => dayNames[day]).join(", ") || "No days";
-  const rules = [
-    a.selectedDaysOnly ? "Applies on " + days : a.days.length === 7 ? "Any day" : (a.firm === false ? "Preferred days · " : "Working days · ") + days,
-    !agreementAllowsAllKinds(a) && (a.kinds.map(id=>shiftLabel(id,a.from)).join(", ") || "No shift types"),
-    a.start != null && "From " + clock(a.start), a.end != null && "Finish by " + clock(a.end),
-    a.limit != null && hours(a.limit) + " h per week maximum",
-    a.maxShifts != null && a.maxShifts + " shifts per week maximum",
-    a.maxConsecutive != null && a.maxConsecutive + " consecutive shifts maximum"
-  ].filter(Boolean);
-  const format = {day:"numeric",month:"short",year:"numeric"};
-  return '<strong>' + (a.firm ? "Firm restriction" : "Preference") + '</strong> · ' +
-    dateLabel(a.from,format) + " – " + dateLabel(a.to,format) +
-    '<p class="sub">' + esc(rules.join(" · ")) + '</p>';
+  const days = dayNames.filter((_,i)=>a.days.includes(i)), allDays = days.length===7;
+  const limitedDays = !allDays && !a.selectedDaysOnly;
+  const dayText = days.join(", ");
+  let scope = "Any day";
+  if (a.selectedDaysOnly) scope = allDays ? "Applies every day" : "Applies on "+dayText;
+  else if (limitedDays) scope = days.length ? (a.firm ? "Roster only on " : "Prefers to work ")+dayText :
+    (a.firm ? "No agreed working days" : "No preferred working days");
+  const rows = [];
+  function row(label,value) {
+    rows.push('<div><dt>'+label+'</dt><dd>'+esc(value)+'</dd></div>');
+  }
+  if (!agreementAllowsAllKinds(a)) {
+    const asOf = Math.max(a.from,Math.min(londonDay(),a.to));
+    row(a.firm ? "Agreed shifts" : "Preferred shifts",a.kinds.map(id=>shiftLabel(id,asOf)).join(", ") || "None");
+  }
+  if (a.start!=null && a.end!=null)
+    row("Working window",clock(a.start)+"–"+clock(a.end)+(a.end<=a.start ? " · Next day" : ""));
+  else if (a.start!=null) row("Earliest start",clock(a.start));
+  else if (a.end!=null) row("Latest finish",clock(a.end));
+  const weekly = [];
+  if (a.limit!=null) weekly.push(hours(a.limit)+" h");
+  if (a.maxShifts!=null) weekly.push(countLabel(a.maxShifts,"shift","shifts"));
+  if (weekly.length) row(a.selectedDaysOnly && !allDays ? "Weekly limits on selected days" : "Weekly limits",weekly.join(" · "));
+  if (a.maxConsecutive!=null) row("Shift runs",countLabel(a.maxConsecutive,"consecutive shift","consecutive shifts")+" maximum");
+  const outside = dayNames.filter(day=>!days.includes(day)).join(", ");
+  let effect = a.firm ? "Scheduling outside these terms requires an override." : "Scheduling outside these preferences shows a warning.";
+  if (limitedDays && !rows.length) effect = (a.firm ? "Override required on " : "Preference warning on ")+outside+".";
+  if (!limitedDays && !rows.length) effect = "No shift, time or workload limits set.";
+  const dates = agreementDateFormat.formatRange(dateAt(a.from),dateAt(a.to));
+  return '<div class="agreement-card"><header><strong class="agreement-kind'+(a.firm ? ' firm' : '')+'">'+
+    I(a.firm ? "shield" : "sprout")+(a.firm ? "Firm restriction" : "Preference")+'</strong><span>'+dates+'</span></header>'+
+    '<h4>'+esc(scope)+'</h4>'+(rows.length ? '<dl>'+rows.join("")+'</dl>' : '')+
+    '<p class="agreement-effect">'+esc(effect)+'</p>'+
+    (a.notes ? '<details class="agreement-notes"><summary>Private notes</summary><p>'+esc(a.notes)+'</p></details>' : '')+'</div>';
+
 }
 function agreementList(id) {
   const today = londonDay();

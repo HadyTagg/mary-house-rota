@@ -2800,3 +2800,37 @@ button.metric-alert:hover { border-color: #bb935d; background: #fbefd9; }
 .settings-event-value strong { font-weight: var(--weight-semibold); }
 .settings-more > summary { color: var(--action); padding-block: .35rem; }
 .settings-more[open] > .settings-events { margin-block: .25rem .7rem; }
+
+/* Working arrangements in the manager's staff directory. */
+.agreement-card { display: grid; gap: .5rem; }
+.agreement-card header { display: flex; align-items: center; flex-wrap: wrap; gap: .3rem .65rem; }
+.agreement-card header > span { color: var(--muted); font-size: var(--text-caption); }
+.agreement-kind {
+  display: inline-flex; align-items: center; gap: .3rem; width: fit-content;
+  padding: .18rem .5rem; border-radius: 1rem;
+  background: var(--sky-pale); color: var(--action); font-size: var(--text-caption);
+}
+.agreement-kind.firm { background: var(--brand-navy); color: white; }
+.agreement-kind svg { width: 1em; height: 1em; }
+.agreement-card h4, .agreement-card p, .agreement-card dl, .agreement-card dd { margin: 0; }
+.agreement-card dl { display: grid; gap: .3rem; font-size: var(--text-compact); }
+.agreement-card dl > div { display: grid; grid-template-columns: minmax(5.5rem, .8fr) minmax(0, 1.2fr); gap: .5rem; }
+.agreement-card dt, .agreement-effect { color: var(--muted); }
+.agreement-effect, .agreement-notes { font-size: var(--text-compact); }
+.agreement-notes p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.agreement-group .listitem > .actions { margin-top: .65rem; }
+.contract-form .settings-timeline, .contract-form .sub { margin: 0; }
+.contract-form .directory-section { min-width: 0; }
+.contract-saved {
+  border-inline-start: 3px solid var(--brand-sky); border-radius: var(--button-radius);
+  padding: .6rem .8rem; background: linear-gradient(105deg,var(--sky-pale),var(--canvas));
+}
+.contract-saved:empty { display: none; }
+.contract-saved > div { display: flex; align-items: baseline; justify-content: space-between; gap: .7rem; font-weight: var(--weight-semibold); }
+.contract-saved strong { font-size: var(--text-section); }
+.contract-saved p, .contract-saved small { margin: 0; display: block; color: var(--muted); font-size: var(--text-compact); }
+.contract-preview ul { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .45rem; list-style: none; margin: 0; padding: 0; }
+.contract-preview li { display: grid; align-content: start; padding: .5rem .65rem; border: 1px solid var(--line); border-radius: var(--button-radius); }
+.contract-preview time, .contract-preview small { color: var(--muted); font-size: var(--text-caption); }
+.contract-preview strong { font-size: var(--text-subheading); font-variant-numeric: tabular-nums; }
+.contract-preview .warn { color: var(--text-warning); font-size: var(--text-compact); }
