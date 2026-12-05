@@ -2849,3 +2849,84 @@ button.metric-alert:hover { border-color: #bb935d; background: #fbefd9; }
 .contract-preview time, .contract-preview small { color: var(--muted); font-size: var(--text-caption); }
 .contract-preview strong { font-size: var(--text-subheading); font-variant-numeric: tabular-nums; }
 .contract-preview .warn { color: var(--text-warning); font-size: var(--text-compact); }
+
+/* Payroll uses the same report for the compact overview, category detail and print. */
+.pay-confirm { display: flex; align-items: flex-start; gap: .65rem; background: var(--sky-pale); border-inline-start: 3px solid var(--brand-sky); border-radius: var(--button-radius); padding: .8rem; margin-bottom: .8rem; }
+.pay-confirm p { margin: 0; }
+.pay-period-title, .pay-status { display: inline-flex; align-items: center; gap: .45rem; }
+.pay-period-title svg { color: var(--action); }
+.pay-status { font-weight: var(--weight-semibold); }
+.period-dates > small { display: block; }
+
+@media screen {
+  .pay .period-dates { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .8rem; padding: .8rem 0; margin: 0; }
+  .pay .period-dates > small { width: 100%; color: var(--muted); overflow-wrap: anywhere; }
+  .pay-status { background: var(--sky-pale); color: var(--action); padding: .2rem .55rem; border-radius: 1rem; font-size: var(--text-caption); }
+  .pay-status.signed { background: #e9f3e4; color: var(--text-success); }
+  .pay-status.unlocked { background: #faf0db; color: var(--text-warning); }
+  .pay-status svg { width: 1em; height: 1em; }
+  .pay .pay-controls { position: relative; z-index: 8; padding-block: .45rem; }
+  .pay .head-menu-panel { min-width: min(15rem,calc(100vw - 48px)); }
+  .pay .head-menu-panel .btn { justify-content: start; }
+  .pay-overview dl { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .5rem; margin: .75rem 0 1rem; }
+  .pay-overview dl > div { display: flex; flex-direction: column; justify-content: space-between; min-width: 0; padding: .65rem .85rem; border-radius: var(--button-radius); border: 1px solid var(--line); background: var(--canvas); }
+  .pay-overview dl > div:first-child { background: var(--navy-surface); color: white; border-color: var(--brand-navy); }
+  .pay-overview dt { display: flex; align-items: center; gap: .4rem; font-size: var(--text-compact); font-weight: var(--weight-semibold); }
+  .pay-overview dt svg { width: 1.1em; height: 1.1em; }
+  .pay-overview dd { margin: .2rem 0 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; font-weight: var(--weight-bold); font-size: var(--text-section); }
+  .pay-overview dd small { font-weight: var(--weight-regular); font-size: var(--text-compact); }
+  .pay-report-head, .pay-entry-heading { display: flex; justify-content: space-between; align-items: center; gap: .45rem .75rem; flex-wrap: wrap; }
+  .pay-report-head h3, .pay-entries h3 { margin: 0; font-size: var(--text-subheading); }
+  .pay-report-head label { display: flex; align-items: center; gap: .4rem; min-height: 38px; font-size: var(--text-compact); cursor: pointer; }
+  .pay-report-head input { width: 1rem; height: 1rem; margin: 0; }
+  .payScroll { margin: .25rem 0 .7rem; isolation: isolate; }
+  .payScroll table { min-width: 70rem; }
+  .payScroll.pay-condensed table { min-width: 32rem; }
+  .pay-condensed tr > :nth-child(n+6) { display: none; }
+  .payScroll :is(td,th) { padding-inline: .75rem; }
+  .payScroll th.first { width: clamp(8rem,20vw,17rem); }
+  .payScroll caption { padding: .65rem .75rem; }
+  .payScroll [data-personpay] { display: grid; gap: 1px; width: 100%; min-height: 38px; align-content: center; color: var(--action); font-weight: var(--weight-semibold); text-decoration: none; overflow-wrap: anywhere; }
+  .payScroll [data-personpay]:is(:hover,:focus-visible) span { text-decoration: underline; }
+  .payScroll [data-personpay] small { color: var(--muted); font-weight: var(--weight-regular); overflow-wrap: anywhere; }
+  .payScroll tbody tr:nth-child(even) > * { background: var(--canvas); }
+  .payScroll tbody tr:focus-within > * { background: var(--sky-pale); }
+  .payScroll tbody td:nth-child(3) { font-weight: var(--weight-bold); }
+  .pay-disclosure { margin: .45rem 0; border: 1px solid var(--line); border-radius: var(--button-radius); padding-inline: .75rem; }
+  .pay-disclosure summary { padding: .65rem 0; color: var(--action); }
+  .pay-disclosure summary svg { width: 1.05em; height: 1.05em; margin-inline: .25rem .4rem; vertical-align: middle; }
+  .pay-disclosure p { margin: 0 0 .6rem; font-size: var(--text-compact); }
+  .pay-entries { margin-top: 1.15rem; }
+  .pay .pay-entry { display: grid; gap: .45rem; justify-content: stretch; border: 1px solid var(--line); border-radius: var(--button-radius); padding: .65rem .8rem; margin-top: .55rem; }
+  .pay-entry small, .pay-entry b { display: block; }
+  .pay-entry small, .pay-entry p { color: var(--muted); }
+  .pay-entry p { margin: 0; }
+  .pay-entry-heading > strong { font-size: var(--text-body); }
+  .pay-entry .actions { margin: 0; }
+  .pay .training-review { border-inline-start: 3px solid var(--text-warning); }
+}
+@media screen and (min-width: 60em) {
+  .pane.pay:has(.period-dates) { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; }
+  .pane.pay > * { grid-column: 1 / -1; min-width: 0; }
+  .pane.pay .period-dates { grid-column: 1; }
+  .pane.pay .pay-controls { grid-column: 2; margin: 0; padding-inline: .75rem 0; border: 0; }
+}
+@media screen and (max-width: 40em) {
+  .pay-overview dl { gap: .3rem; }
+  .pay-overview dl > div { padding: .5rem; }
+  .pay-overview dt { font-size: var(--text-caption); }
+  .pay-overview dt svg { display: none; }
+  .pay-period-title { align-items: flex-start; font-size: var(--text-compact); }
+  .payScroll.pay-condensed table { min-width: 0; }
+  .pay-condensed :is(th,td) { padding-inline: .4rem; }
+}
+@media screen and (max-width: 35em) {
+  .pay-condensed tr > :nth-child(n+4) { display: none; }
+  .payScroll.pay-condensed th.first { width: 43%; }
+}
+@media print {
+  .pay-overview, .pay-report-head, .pay-entries { display: none !important; }
+  .pay-rules::details-content { content-visibility: visible; }
+  .payScroll [data-personpay] small { display: block; }
+  .pay-period-title, .pay-status { margin-inline-end: .8rem; }
+}
