@@ -39,6 +39,17 @@ def run(page, view, signer, other, reader, staff, navigate, request, decision):
             if positions:
                 assert positions == nav, (width, name, positions, nav)
             positions = nav
+            if name == "payroll":
+                report = view.locator("#payReport")
+                columns = report.locator("thead th:visible")
+                expect(columns).to_have_count(3 if width <= 560 else 5)
+                assert report.evaluate("e => e.scrollWidth <= e.clientWidth + 1"), width
+                categories = view.get_by_role("checkbox", name="Show hour categories")
+                categories.check()
+                expect(columns).to_have_count(13)
+                categories.uncheck()
+                expect(primary).to_be_disabled()
+                expect(view.locator("#payRefIssues summary")).to_contain_text("1 staff member")
             if name == "staff":
                 group = view.locator("#staffRows .directory-group").first
                 role = group.locator(".directory-identity").bounding_box()
@@ -161,6 +172,7 @@ def run(page, view, signer, other, reader, staff, navigate, request, decision):
     act(view, "printPay")
     pdf = printed(page, view)
     assert caption.split(" · ")[0] in pdf and "Signed v1" in pdf
+    assert "Weekend hours" in pdf and "Exceptional hours" in pdf
     assert "Handover options" not in pdf and "Unlock period" not in pdf
     print("PASS booking filters and totals, directory, archived staff and signed handover PDF", flush=True)
 

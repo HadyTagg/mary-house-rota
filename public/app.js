@@ -36,7 +36,7 @@ import {
   projectActualAttendance, attendanceLock,
   workedEntries, payCreditFor,
   shiftCredit, intervalMinutes, shiftTemplates, payrollLocked, lockedPeriod, shiftLockedPeriod, validWeek,
-  sumReportColumns, sessionContext, handoverColumns, handoverRow, trainingFinish, trainingLockedPeriods, trainingBookingLock, canRecordAttendance, hasRoleTarget,
+  sumReportColumns, sessionContext, handoverColumns, handoverRow, handoverRulesVersion, trainingFinish, trainingLockedPeriods, trainingBookingLock, canRecordAttendance, hasRoleTarget,
   leaveTypes,
   ranges,
   roles,
@@ -532,8 +532,8 @@ function agencyHours(periodBookings) {
   if (!periodBookings.length) return "";
   const recorded=periodBookings.filter(b=>b.status==="Attended");
   const total=recorded.reduce((sum,b)=>sum+intervalMinutes(b.intervals),0);
-  return '<details class="training-review"><summary>Agency hours · '+hours(total)+' h attended</summary>'+
-    '<p>Only recorded attendance contributes to this total.</p>'+
+  return '<details class="pay-disclosure agency-hours"><summary>'+I("building")+'Agency hours · '+hours(total)+' h attended</summary>'+
+    '<p>Recorded attendance for agency invoice checks. Employee payroll totals exclude these hours.</p>'+
     periodBookings.map(b=>'<p>'+esc([short(b.day),b.agency,b.name || "Name pending",roleText(b.role),shiftLabel(b.kind,b.day),b.status].join(" · "))+
       (b.intervals ? ' · '+hours(intervalMinutes(b.intervals))+' h' : '')+'</p>').join("")+'</details>';
 }
@@ -2973,8 +2973,15 @@ function openExceptionalPay(id,day) {
   const credit=payCreditFor(data.ledger,{id,person,day}) ?? source;
   if (!credit || !closePanel()) return;
   decisionForm("Exceptional paid hours",esc(getPerson(person).name)+" · "+short(day),
+    '<div class="directory-form"><section class="directory-section"><h3>'+I("clock")+'Additional pay</h3>'+
+    '<p class="sub">Use this for an approved payment when the recorded shift times are correct. Exceptional hours increase total hours and are excluded from the overtime calculation. For extra time worked, update attendance on the Week planner.</p>'+
     field("Additional paid hours","extraPaid",hours(credit.extraPaid ?? 0),"number",'required min="0" max="24" step="0.25"')+
-    field("Approval or correction reason (required)","extraReason",credit.extraReason ?? ""),
+    '<p class="sub">Enter the total exceptional hours for this entry. Enter zero to remove the credit.</p>'+
+    field("Approval or correction reason (required)","extraReason",credit.extraReason ?? "")+
+    '<details class="pay-disclosure"><summary>Short-notice cover example</summary>'+
+    '<p><strong>Approved extra payment.</strong> A worker covers 14:00–21:00 and receives an extra hour for taking the shift at short notice. Enter 1 here and give the reason “Approved short-notice cover payment”. This records 7 care hours and 1 exceptional paid hour.</p>'+
+    '<p><strong>Extra time worked.</strong> If the worker stays until 22:00 for handover, open the shift on the Week planner, choose <strong>Record attendance</strong> and set the actual finish to 22:00. All 8 care hours then count towards the weekly overtime threshold.</p>'+
+    '</details></section></div>',
     ()=>{
       const amount=$("#extraPaid");
       if (!amount.validity.valid) throw Error("Enter between 0 and 24 hours in quarter hours.");
@@ -2982,16 +2989,68 @@ function openExceptionalPay(id,day) {
     });
   watchBookingLock(()=>attendanceLock(data,day,source && data.shifts.find(s=>s.id===id),{current:source}));
 }
+function payEntryCard(entry) {
+  let label=payLabel(entry.category);
+  if (entry.creditOnly) label="Exceptional paid credit";
+  else if (entry.trainingUnpaid) label="Care hours after training absence";
+  else if (entry.trainingSickness) label="Care hours after sickness";
+  else if (entry.trainingDeduction) label="Care hours after training";
+  else if (entry.assumed) label="Worked as rostered";
+  const notes=[];
+  if (entry.absence) notes.push(entry.absence.category+" "+hours(entry.absence.minutes)+" h");
+  if (entry.trainingUnpaid) notes.push("Unpaid training absence "+hours(entry.trainingUnpaid)+" h");
+  if (entry.annualMinutes!=null) notes.push("Annual leave "+hours(entry.annualMinutes)+" h");
+  if (entry.trainingSickness) notes.push("Sick leave during training "+hours(entry.trainingSickness)+" h");
+  if (entry.exceptional && !entry.creditOnly) notes.push("Exceptional paid credit "+hours(entry.exceptional)+" h");
+  return '<div class="dayline pay-entry"><div class="pay-entry-heading"><div><small>'+short(entry.day)+'</small> <b>'+esc(label)+
+    '</b></div> <strong>'+hours(entry.creditOnly ? entry.exceptional : entry.minutes)+' h</strong></div>'+
+    (notes.length ? '<p>'+esc(notes.join(" · "))+'</p>' : '')+payEntryActions(entry)+'</div>';
+}
+function payrollStamp(stamp) {
+  const date = new Date(stamp);
+  return Number.isFinite(date.getTime()) ? date.toLocaleString("en-GB",{
+    day:"numeric",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit",timeZone:"Europe/London",timeZoneName:"short"
+  }) : String(stamp ?? "");
+}
+let showPayCategories = false;
 let printingHandover = false;
+function payrollCalculationGuide(locked) {
+  const introduction = '<details class="pay-disclosure pay-rules"><summary>'+I("file")+'How hours are calculated</summary>'+
+    '<p><strong>Total hours</strong> = care hours + paid training + recorded leave + exceptional paid hours. '+
+    '<strong>Variance</strong> = total hours minus contracted hours. A positive variance means hours above contract. '+
+    'Total hours already include the hours shown as weekend and overtime.</p>';
+  if (locked && locked.payRules !== handoverRulesVersion) {
+    return introduction+'<p><strong>Historical handover.</strong> Use the contracted, weekend and overtime hours saved in this signed version. '+
+      'The rules in force at sign-off may have excluded some leave from overtime. Each signed version keeps its own figures.</p></details>';
+  }
+  return introduction+(locked ? '<p>This signed handover shows the figures saved at sign-off. The guide below explains the current rules.</p>' : '')+'<dl>'+
+    '<div><dt>Care and training</dt><dd>Payroll credits the rostered hours of confirmed shifts, including future shifts. Recorded attendance and absence take precedence. '+
+    'Payroll uses paid training from recorded attendance. Training during a shift replaces the overlapping care hours. '+
+    'Time recorded as missed and unpaid earns zero hours. Time recorded as sick goes into sick leave.</dd></div>'+
+    '<div><dt>Leave and exceptional hours</dt><dd>Annual, compassionate, maternity and sick leave each count once. '+
+    'Taking time off a shift replaces the affected care hours with leave. If annual leave is booked alongside work, both credits count. '+
+    'Exceptional hours are a separate approved credit. They increase total hours and variance and are excluded from the overtime calculation.</dd></div>'+
+    '<div><dt>Contract and overtime</dt><dd>For each person, use the contract for that Monday–Sunday week, including their repeating pattern or a one-week override. '+
+    'Add care, paid training and recorded leave. Any amount above that week’s contract is overtime. '+
+    'Period overtime is the sum of the weekly overtime hours. A short week cannot reduce overtime earned in another week.</dd></div>'+
+    '<div><dt>Weekend hours</dt><dd>Care worked on a shift starting on Saturday or Sunday qualifies, including a Sunday night continuing into Monday. '+
+    'For the standard Friday shifts, early earns zero weekend hours, late and night qualify throughout, and the long day uses its configured final portion. '+
+    'For custom, split and additional shift types, Friday duties qualify from the late-shift start time in force that day. '+
+    'The same hour can qualify as both weekend and overtime. Payroll applies pay rates separately.</dd></div>'+
+    '<div><dt>Rounding and dates</dt><dd>The rota shows decimal hours. For example, 7.25 h means 7 h 15 min. '+
+    'Shift credit rounds to the nearest 15 minutes after adding the working intervals, including both parts of a split shift. '+
+    'Overnight care and leave linked to the shift stay in its original rota week. Training uses its recorded attendance date.</dd></div>'+
+    '</dl><p class="pay-example"><strong>Worked example</strong> · One person has a 35 h contract, 30 h of care (including 6 weekend hours), '+
+    '2 h of paid training, 5 h of annual leave and 1 exceptional paid hour. The handover shows <strong>38 total hours</strong> and '+
+    '<strong>+3 h variance</strong>. Of those hours, 37 count towards the weekly threshold, giving <strong>2 h overtime</strong>. '+
+    'The 6 weekend hours are already in care.</p>'+
+    '<p>Agency attendance is reported separately for invoice checks and is excluded from employee totals.</p></details>';
+}
 function payrollView({periods,start,end,locked,openVersion,record}) {
   const unlockEvent = locked && data.ledger.unlocks?.find(u=>u.weeks===locked.weeks && u.version===locked.version);
-  const options = periods.map((p) => [
+  const options = [...periods].reverse().map((p) => [
     p.weeks + "/" + p.version,
-    short((p.start || 0) * 7) +
-      " – " +
-      short(p.weeks * 7 - 1) +
-      " · signed v" +
-      p.version,
+    periodLabel(p.start ?? 0,p.weeks) + " · signed v" + p.version,
   ]);
   for (const u of data.ledger.unlocks || [])
     if (reopenedPeriod(data.ledger,u.weeks) === u)
@@ -3003,16 +3062,15 @@ function payrollView({periods,start,end,locked,openVersion,record}) {
     '.</p>'+select("Handover version","handoverChoice",options,handoverChoice)+'</div>';
   const report = locked?.report || periodReport(data, start, end, selectedPerson);
   if (selectedPerson && !report.some(p=>p.id===selectedPerson)) selectedPerson="";
-  const rows = report.filter((p) => !selectedPerson || p.id === selectedPerson);
+  const rows = report.filter((p) => !selectedPerson || p.id === selectedPerson).sort(comparePlannerStaff);
   const cols = handoverColumns;
+  const totals = sumReportColumns(rows.map(p=>handoverRow(p.total)),cols);
   const row = (label, v) =>
-    '<tr><th class="first">' +
-    label +
-    "</th>" +
-    cols.map((k) => "<td>" + hours(v[k] || 0) + "</td>").join("") +
-    "</tr>";
+    '<tr><th class="first" scope="row">'+label+'</th>'+
+    cols.map(k=>'<td>'+hours(v[k] || 0)+'</td>').join("")+'</tr>';
   const open = data.people.length > 0 && !locked;
-  const entries = rows[0]?.entries ?? [];
+  const unlocked = openVersion?.start===start;
+  const entries = [...(rows[0]?.entries ?? [])].sort((a,b)=>a.day-b.day);
   const latest =
     locked && periods.filter((p) => p.weeks === locked.weeks).at(-1) === locked;
   const issues = locked ? [] : payrollIssues(data);
@@ -3024,28 +3082,24 @@ function payrollView({periods,start,end,locked,openVersion,record}) {
   );
   const handoverOptions = '<details class="head-menu"><summary>' + I("sliders") + 'Handover options</summary><div class="head-menu-panel">' +
     (periods.length ? select("Handover version", "handoverChoice", options, handoverChoice) : "") +
+    button(locked || unlocked ? "Configure payroll period" : "Choose payroll dates","editPeriod","cal")+
     '<button class="btn" data-action="printPay" data-person="'+esc(selectedPerson)+'" data-first="'+(start*7)+
     '" data-last="'+(end*7-1)+'" data-record="'+esc(record)+'"'+(printingHandover ? ' disabled' : '')+'>' + I("print") + 'Print handover</button>' +
     '</div></details>';
+  const blockers = [pendingTraining.length && "pendingTraining",issues.length && "payRefIssues"].filter(Boolean);
   const payrollActions =
-    (open ? '<button class="btn" data-action="closePay"'+(pendingTraining.length ? ' disabled aria-describedby="pendingTraining"' : '')+'>'+
-      I("check") + (openVersion && openVersion.start===start ? "Re-sign unlocked period" : "Sign off period")+'</button>' : "") +
+    (open ? '<button class="btn primary" data-action="closePay"'+(blockers.length ? ' disabled aria-describedby="'+blockers.join(" ")+'"' : '')+'>'+
+      I("check") + (unlocked ? "Re-sign unlocked period" : "Sign off period")+'</button>' : "") +
     (latest && !openVersion ? button("Unlock period", "unlockPay", "unlock") : "");
   return (
     '<div class="pane pay'+(selectedPerson ? ' individual-pay' : '')+'">'+tabTitleBar("Payroll",payrollActions)+
-    '<div class="tab-filters"><div class="head-fields">'+staffControl+handoverOptions+'</div></div><p class="period-dates">' +
-    periodLabel(start,end) +
-    " · " +
-    (locked
-      ? "Signed v" +
-        locked.version +
-        " · " +
-        esc(locked.actor) +
-        " · " +
-        esc(locked.stamp)
-      : openVersion && openVersion.start===start ? "Unlocked by "+esc(openVersion.actor)+'<span class="period-note"> · '+esc(openVersion.reason)+"</span>" : "Open payroll handover") +
-    "</p>" +
-    (unlockEvent ? '<p class="sub">Unlocked by '+esc(unlockEvent.actor)+' · '+esc(unlockEvent.stamp)+' · '+esc(unlockEvent.reason)+'</p>' : "") +
+    '<div class="period-dates"><div class="pay-period-title">'+I("cal")+'<strong>'+periodLabel(start,end)+'</strong></div> '+
+    '<span class="pay-status'+(locked ? ' signed' : unlocked ? ' unlocked' : '')+'">'+I(locked ? "lock" : unlocked ? "unlock" : "file")+
+    (locked ? "Signed v"+locked.version : unlocked ? "Unlocked period" : "Open payroll handover")+'</span> '+
+    (locked ? '<small>Signed by '+esc(locked.actor)+' · '+esc(payrollStamp(locked.stamp))+'</small>' :
+      unlocked ? '<small>Unlocked by '+esc(openVersion.actor)+'<span class="period-note"> · '+esc(openVersion.reason)+'</span></small>' : '')+
+    '</div><div class="tab-filters pay-controls"><div class="head-fields">'+staffControl+handoverOptions+'</div></div>'+
+    (unlockEvent ? '<p class="sub">Unlocked by '+esc(unlockEvent.actor)+' · '+esc(payrollStamp(unlockEvent.stamp))+' · '+esc(unlockEvent.reason)+'</p>' : "")+
     (locked?.change === "deleteTraining"
       ? '<div class="impact">Correction to v'+locked.prior+' · Deleted training · '+esc(locked.sessionTitle)+
         '<br>'+esc(locked.reason)+locked.changes.map(c=>'<br>'+esc(c.person)+' · '+esc(c.payRef||"")+' · '+
@@ -3071,66 +3125,49 @@ function payrollView({periods,start,end,locked,openVersion,record}) {
           .join(" · ") +
         "</p>"
       : "") +
-    (!selectedPerson ? agencyHours(locked ? (locked.agencyBookings ?? []) : agencyBookings().filter(b=>b.day>=start*7 && b.day<end*7)) : "") +
     (pendingTraining.length ? '<details class="training-review" id="pendingTraining"><summary>Reconcile training attendance before sign-off · '+
       countLabel(pendingTraining.length,"record","records")+'</summary><ul>'+pendingTraining.map(r=>
         '<li>'+command(r.person+' · '+r.title+' · '+short(r.day)+(r.reason?' · '+r.reason:''), "paytraining", JSON.stringify([r.session,r.personId,r.day]), "book")+'</li>').join("")+'</ul></details>' : "") +
-    (issues.length
-      ? '<p class="impact">Missing or duplicate payroll references: ' +
-        esc(issues.join(", ")) +
-        "</p>"
-      : "") +
-    '<p class="sub pay-rules">Total hours include shift work, paid training, all recorded leave (including sickness) and exceptional paid credits. Variance is total hours minus contracted hours. ' + (locked && locked.payRules !== 4 ? "This signed version retains the overtime rules used at sign-off." : "All recorded leave counts towards the weekly overtime threshold.") + ' Weekend and overtime hours are already included where applicable.</p><div class="payScroll"><table>' +
+    (issues.length ? '<details class="training-review" id="payRefIssues"><summary>Check payroll references before sign-off · '+
+      countLabel(issues.length,"staff member","staff members")+'</summary><p>Missing or duplicate payroll references. Update these in Staff → Edit profile.</p><ul>'+
+      issues.map(issue=>'<li>'+esc(issue)+'</li>').join("")+'</ul></details>' : '')+
+    '<div class="pay-overview"><dl aria-label="Period hours for '+esc(selectedPerson ? rows[0].name : "all staff")+'">'+[
+      ["Total hours","clock"],["Contracted hours","file"],["Variance","overview"]
+    ].map(([key,icon])=>'<div><dt>'+I(icon)+key+'</dt><dd>'+hours(totals[key]).toLocaleString("en-GB")+' <small>h</small></dd></div>').join("")+'</dl></div>'+
+    '<div class="pay-report-head"><h3>'+(selectedPerson ? "Weekly breakdown" : "Staff hours")+'</h3>'+
+    '<label><input type="checkbox" id="payCategories" aria-controls="payReport"'+(showPayCategories ? ' checked' : '')+'> Show hour categories</label></div>'+
+    '<div id="payReport" class="payScroll'+(showPayCategories ? '' : ' pay-condensed')+'" role="region" aria-label="Payroll hours" tabindex="0"><table>'+
     (selectedPerson && rows[0] ? '<caption>' + esc(rows[0].name) + ' · ' + esc(rows[0].payRef || rows[0].id) + '</caption>' : '') +
-    '<thead><tr><th class="first">' + (selectedPerson ? "Payroll week" : "Payroll recipient") + '</th>' +
-    cols.map((c) => "<th>" + payLabel(c) + "</th>").join("") +
+    '<thead><tr><th class="first" scope="col">' + (selectedPerson ? "Payroll week" : "Payroll recipient") + '</th>' +
+    cols.map(c=>'<th scope="col">'+payLabel(c)+"</th>").join("") +
     "</tr></thead><tbody>" +
     rows
       .map(
         (p) =>
           selectedPerson ? p.rows.map((w,i) => row(
             "Week " + (i+1) + " · " + short((start+i)*7) + " – " + short((start+i)*7+6),handoverRow(w))).join("") :
-            row('<button data-personpay="' + esc(p.id) + '">' + I("file") + esc(p.name) + ' · ' +
-              esc(p.payRef || p.id + " · missing payroll reference") + '</button>',handoverRow(p.total))
-      ).join("") + '</tbody><tfoot>' +
-    row(selectedPerson ? "Period total" : "All staff total",
-    sumReportColumns(rows.map(p => handoverRow(p.total)), cols),
-    ) +
-    "</tfoot></table></div>" +
-    (selectedPerson && rows[0] ? '<details class="threshold"><summary>Weekly overtime calculation</summary>' +
-      rows[0].rows.map((w,i)=>'<p>Week '+(i+1)+' · '+hours(w["Overtime qualifying"] ?? w["Hours towards contract"] ?? 0)+
-        ' h qualifying · '+hours(w.Contract)+' h contracted · '+hours(w.Overtime)+' h overtime</p>').join("") + '</details>' : "") +
+            row('<button data-personpay="'+esc(p.id)+'"><span>'+esc(p.name)+'</span> <small>'+
+              esc(p.payRef || p.id+" · missing payroll reference")+'</small></button>',handoverRow(p.total))
+      ).join("") + '</tbody><tfoot>'+row(selectedPerson ? "Period total" : "All staff total",totals)+'</tfoot></table></div>'+
+    payrollCalculationGuide(locked)+
+    (!selectedPerson ? agencyHours(locked ? (locked.agencyBookings ?? []) : agencyBookings().filter(b=>b.day>=start*7 && b.day<end*7)) : "") +
+    (selectedPerson && rows[0] ? '<details class="threshold pay-disclosure"><summary>'+I("clock")+'Weekly overtime calculation</summary>' +
+      rows[0].rows.map((w,i)=>'<p>Week '+(i+1)+' · '+
+        (w["Overtime qualifying"] != null ? hours(w["Overtime qualifying"])+' h qualifying · ' : '')+
+        hours(w.Contract)+' h contracted · '+hours(w.Overtime)+' h overtime</p>').join("") + '</details>' : "") +
     (!locked && selectedPerson
-      ? "<h4>Shift hours and exceptions</h4>" +
-        entries
-          .map(
-            (a) => a.creditOnly ? '<div class="dayline">'+short(a.day)+' · Exceptional paid credit · '+hours(a.exceptional)+' h'+payEntryActions(a)+'</div>' :
-              '<div class="dayline">' +
-              short(a.day) +
-              " · " +
-              (a.trainingUnpaid ? "Care hours after training absence" : a.trainingSickness ? "Care hours after sickness" : a.trainingDeduction ? "Care hours after training" : a.assumed ? "Worked as rostered" : esc(payLabel(a.category))) +
-              " · " +
-              hours(a.minutes) +
-              " h " +
-              (a.absence
-                ? " · " +
-                  esc(a.absence.category) +
-                  " " +
-                  hours(a.absence.minutes) +
-                  " h"
-                : "") +
-              (a.trainingUnpaid ? " · Unpaid training absence "+hours(a.trainingUnpaid)+" h" : "")+
-              (a.annualMinutes!=null ? " · Annual leave "+hours(a.annualMinutes)+" h" : "")+
-              (a.trainingSickness ? " · Sick leave during training "+hours(a.trainingSickness)+" h" : "") +
-              (a.exceptional ? " · Exceptional paid credit "+hours(a.exceptional)+" h " : "") +
-              payEntryActions(a)+"</div>",
-          )
-          .join("")
+      ? '<section class="pay-entries"><h3>Shift hours and exceptions</h3>'+
+        (entries.length ? entries.map(payEntryCard).join("") : '<p class="sub">No shift entries or exceptional paid hours in this period.</p>')+'</section>'
       : "") +
     "</div>"
   );
 }
 document.addEventListener("change", (ev) => {
+  if (ev.target.id === "payCategories") {
+    showPayCategories = ev.target.checked;
+    $("#payReport").classList.toggle("pay-condensed",!showPayCategories);
+    return;
+  }
   if (ev.target.id === "handoverChoice") {
     handoverChoice = ev.target.value;
     content();
@@ -3203,7 +3240,7 @@ document.addEventListener("click", (e) => {
     const period = payrollPeriods(data.ledger).findLast(p => p.weeks === end && (p.start ?? 0) === start);
     if (!period) return;
     decisionForm("Unlock payroll period",periodLabel(start,end),
-      "<p>Managers can edit this period again. Signed v"+period.version+" stays available to view and print.</p>"+
+      '<div class="pay-confirm">'+I("unlock")+'<p>Managers can edit this period again. Signed v'+period.version+" stays available to view and print.</p></div>"+
       field("Reason for unlocking","unlockReason",""),
       () => ({type:"unlock",weeks:end,version:period.version,reason:$("#unlockReason").value}),
       decisionActions("Unlock period", "unlock"));
@@ -3258,7 +3295,7 @@ document.addEventListener("click", async (ev) => {
   }
   if (cmd === "editPeriod") {
     const start = nextPayrollStart(data.ledger,payStart ?? week,periodWeeks);
-    decisionForm("Payroll period","Settings",dateField("Week beginning","payStart",start*7) +
+    decisionForm("Payroll period",tab==="payroll" ? "Payroll" : "Settings",dateField("Week beginning","payStart",start*7) +
       select("Period length","payWeeks",[[4,"4 weeks"],[5,"5 weeks"]],periodWeeks)+
       '<p id="payRange" class="sub" aria-live="polite"></p>',
       () => ({type:"payrollWindow",start:readDay("payStart")/7,length:Number($("#payWeeks").value)}));
@@ -3294,7 +3331,8 @@ document.addEventListener("click", async (ev) => {
     const sections=b.dataset.person ? ".tab-titlebar,.period-dates,.pay-rules,.payScroll,.threshold" : "*";
     for (const child of panel.children)
       if (child.matches(sections)) snapshot.append(child.cloneNode(true));
-    snapshot.querySelectorAll(".tab-filters, .tab-titlebar > button").forEach(node=>node.remove());
+    snapshot.querySelector(".pay-rules")?.setAttribute("open","");
+    snapshot.querySelectorAll(".pay-overview, .pay-report-head, .tab-filters, .tab-titlebar > button").forEach(node=>node.remove());
     if (b.dataset.person) snapshot.querySelector(".period-note")?.remove();
     snapshot.querySelectorAll("[id]").forEach(node=>node.removeAttribute("id"));
     snapshot.classList.add("pay-print");
@@ -3396,9 +3434,10 @@ document.addEventListener("click", async (ev) => {
     const prior = reopenedPeriod(data.ledger,end);
     const resign = prior && prior.start === start;
     decisionForm(resign ? "Re-sign unlocked period" : "Sign off period",periodLabel(start,end),
-      resign ? "<p>Issue version "+(prior.version+1)+" of this handover. The original signed dates stay reserved.</p>" :
-        "<p>Sign this handover for all staff and reserve these dates for payroll?</p>",
-      () => ({type:"close",start,weeks:end,...(resign ? {resignVersion:prior.version} : {})}));
+      '<div class="pay-confirm">'+I("lock")+'<p>'+(resign ? "Issue version "+(prior.version+1)+" for all staff. The original signed dates stay reserved." :
+        "Sign this handover for all staff. These dates will be locked for payroll.")+'</p></div>',
+      () => ({type:"close",start,weeks:end,...(resign ? {resignVersion:prior.version} : {})}),
+      decisionActions(resign ? "Re-sign period" : "Sign off period","check"));
   }
   if (b.dataset.attend) {
     const [session, person] = b.dataset.attend.split(","),

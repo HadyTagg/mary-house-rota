@@ -1176,6 +1176,7 @@ export const payColumns = [
   "Training to review",
 ];
 export const leaveTypes = payColumns.slice(6, 10);
+export const handoverRulesVersion = 4;
 // Project both current and historical payroll snapshots into the manual handover.
 export const handoverColumns = ["Contracted hours", "Total hours", "Variance", "Overtime hours",
   "Care hours", "Training hours", ...leaveTypes, "Weekend hours", "Exceptional hours"];
@@ -2682,7 +2683,7 @@ export function applyDecision(data, input, actor, stamp) {
     l.actuals = outside.concat([...outcomes.values()].filter((r) =>
       r.day >= start * 7 && r.day < input.weeks * 7));
     l.closed = {
-      payRules: 4,
+      payRules: handoverRulesVersion,
       weeks: input.weeks,
       actor,
       stamp,
