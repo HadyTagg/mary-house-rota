@@ -3366,3 +3366,26 @@ button.audit-latest:hover { border-color: var(--brand-sky); background: #f8fcff;
 @media screen and (max-width: 760px) {
   .booking-filters .field:has(#trainingStatus) { grid-column: 1/-1; }
 }
+
+.role-list-label, #currentRoleIcon { display: inline-flex; align-items: center; gap: .6rem; }
+.role-list-label { min-width: 0; overflow-wrap: anywhere; }
+.directory-mark svg { width: 1.1rem; height: 1.1rem; }
+.role-icon-picker { min-inline-size: 0; }
+.role-icon-picker summary {
+  display: flex; align-items: center; justify-content: space-between; min-height: 44px;
+  padding: 0 .75rem; border-radius: var(--button-radius); background: var(--sky-pale); color: var(--action);
+  cursor: pointer; font-weight: var(--weight-semibold);
+}
+.role-icon-picker summary::-webkit-details-marker { display: none; }
+.role-icon-picker details[open] summary > svg { transform: rotate(180deg); }
+.role-icon-picker h3 { margin: 1rem 0 .4rem; font-size: var(--text-compact); }
+.role-icon-options { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(9rem,100%),1fr)); gap: .35rem; }
+.role-icon-options label {
+  display: flex; align-items: center; gap: .4rem; padding: .45rem; min-height: 44px;
+  border: 1px solid var(--line); border-radius: var(--button-radius); font-size: var(--text-compact); cursor: pointer;
+}
+.role-icon-options svg, .role-icon-picker summary svg { width: 1.1rem; height: 1.1rem; flex: none; }
+.role-icon-options input { margin: 0; width: 1rem; height: 1rem; flex: none; accent-color: var(--action); }
+.role-icon-options label:has(:checked) { background: var(--sky-pale); border-color: var(--action); color: var(--action); }
+.role-icon-options label:focus-within { outline: 2px solid var(--action); outline-offset: 1px; }
+.gline svg:nth-of-type(2) { flex: none; width: 1rem; height: 1rem; color: var(--action); }

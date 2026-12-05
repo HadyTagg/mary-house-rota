@@ -2,6 +2,7 @@ import {contractHoursTimeline, recentSettingDays, shiftNameTimeline, shiftTarget
   staffRoleTimeline, weekendHoursTimeline} from "./settings-timeline.js";
 import {weekShiftNames} from "./shift-names.js";
 import {readAgencyDirectory, agencyNameKey, bookingAgencyId} from "./agency-directory.js";
+import {roleIconGroups, roleIconLabels} from "./role-icons.js";
 import {uiIcon, setButtonLabel} from "./ui-icons.js";
 import {installCardStatuses, plannerCard, trainingCard, cardLine, detailSection, detailTimeline, cardIcon, cardKey, leaveStyles, styleOf} from "./planner-card.js";
 import {weekFromQuery, dayFromDateInput, isoDay, dayOfMinute, weekOfDay, minuteOfDay, wholeMinutesFromHours, shiftTimeRange} from "./rota-time.js";
@@ -775,7 +776,7 @@ function content() {
   const linkedRows=new Set(alongside.map(c=>c.row));
   const shiftsById=new Map(data.shifts.map(s=>[s.id,s]));
   const shiftRoles=new Map(sh.map(s=>[s.id,assignedRole(data,s)]));
-  orderedPlannerRoles(roleList(data), data.ledger.plannerRoleOrder).forEach(({ id: r, name }) => {
+  orderedPlannerRoles(roleList(data), data.ledger.plannerRoleOrder).forEach(({ id: r, name, icon }) => {
     if (role && role!==r) return;
     const ppl=directory.filter(p=>matchesQuery(staffSearchText(p)) &&
       (p.role===r || p.dayRoles?.includes(r) || sh.some(s=>s.person===p.id && shiftRoles.get(s.id)===r)));
@@ -791,7 +792,7 @@ function content() {
       '" aria-expanded="' +
       !collapsed.has(r) +
       '">' +
-      I(collapsed.has(r) ? "right" : "down") +
+      I(collapsed.has(r) ? "right" : "down") + I(icon) +
       esc(name) +
       ' <span class="rolecount">' +
       (ppl.length+new Set(agency.filter(agencyOnDuty).map(agencyPerson)).size) +
@@ -2982,7 +2983,7 @@ function settingsView() {
       item("Payroll period", periodLabel(start,start+periodWeeks), button("Edit payroll period", "editPeriod", "cal")) +
       item("Friday "+esc(shiftLabel("Long day",week*7+4))+" weekend hours", hours(fridayLongMinutes(data,week*7+4))+" h of weekend credit for a full Friday "+esc(shiftLabel("Long day",week*7+4))+".", button("Edit weekend hours", "weekendSettings", "clock"))) +
     group("Staff administration",
-      item("Staff roles", "Create, rename or archive rota roles.", button("Manage roles", "manageRoles", "people")) +
+      item("Staff roles", "Choose role icons, create roles and manage their status.", button("Manage roles", "manageRoles", "people")) +
       item("Accounts", "Manage sign-ins, passwords and access levels.", link)) + '</div>';
 }
 function displayedHandover() {
@@ -3984,11 +3985,12 @@ function staffList() {
 }
 function staffRows() {
   const matches = staffSearchMatcher(staffSearch);
+  const labels = new Map(roleList(data).map(r=>[r.id,r]));
   const teams = new Map();
   for (const person of data.people) {
     if (!showArchived && isArchived(data, person.id)) continue;
     const role = roleOn(data, person, week * 7);
-    if (!teams.has(role)) teams.set(role, {name:roleText(role), people:[], total:0});
+    if (!teams.has(role)) teams.set(role, {name:role, icon:"people", ...labels.get(role), people:[], total:0});
     const team = teams.get(role);
     team.total++;
     if (matches(staffSearchText(person)+" "+team.name)) team.people.push(person);
@@ -4002,7 +4004,7 @@ function staffRows() {
         '<button class="btn" data-archiveperson="'+esc(person.id)+'" aria-label="'+action+'" title="'+action+'">'+
         I(archived ? "refresh" : "archive")+'<span>'+action+'</span></button></div></li>';
     });
-    return directoryGroup({name:team.name, icon:"people", label:"Staff members", count:directoryCount(rows.length,team.total),
+    return directoryGroup({name:team.name, icon:team.icon, label:"Staff members", count:directoryCount(rows.length,team.total),
       body:'<ul>'+rows.join("")+'</ul>'});
   }).join("");
   if (cards) return cards;
@@ -4088,7 +4090,7 @@ function manageRoles() {
       roleList(data)
         .map(
           (r) =>
-            '<div class="listitem flex"><span>' +
+            '<div class="listitem flex"><span class="role-list-label"><span class="directory-mark">' + I(r.icon) + '</span>' +
             esc(r.name) +
             (r.archived ? " · Archived" : "") +
             "</span>" +
@@ -4098,11 +4100,21 @@ function manageRoles() {
         .join(""),
   );
 }
+function roleIconPicker(selected) {
+  const groups = Object.entries(roleIconGroups).map(([group,icons]) =>
+    '<h3>'+esc(group)+'</h3><div class="role-icon-options">'+
+    Object.entries(icons).map(([key,label]) =>
+      '<label><input type="radio" name="roleIcon" value="'+key+'"'+(selected===key ? " checked" : "")+'>'+
+      I(key)+'<span>'+esc(label)+'</span></label>').join("")+'</div>').join("");
+  return '<fieldset class="role-icon-picker"><legend>Role icon</legend><details><summary>'+
+    '<span id="currentRoleIcon">'+I(selected)+esc(roleIconLabels[selected])+'</span>'+I("down")+'</summary>'+
+    groups+'</details></fieldset>';
+}
 function editRole(id) {
   const r = roleList(data).find((x) => x.id === id);
   decisionForm(
     r ? "Edit role" : "Create role",
-    "Staff directory",
+    "Settings · Staff roles",
     field("Role name", "roleName", r?.name || "") +
       (r
         ? select(
@@ -4114,14 +4126,18 @@ function editRole(id) {
             ],
             r.archived ? "archived" : "active",
           )
-        : ""),
+        : "") + roleIconPicker(r?.icon ?? "people"),
     () => ({
       type: "role",
       id,
       name: $("#roleName").value,
+      icon: drawer.querySelector('[name="roleIcon"]:checked').value,
       archived: $("#roleStatus")?.value === "archived",
     }),
   );
+  drawer.querySelector(".role-icon-picker").onchange = ({target}) => {
+    $("#currentRoleIcon").innerHTML = I(target.value)+esc(roleIconLabels[target.value]);
+  };
 }
 function contractInputMinutes(value) {
   const text = value.trim();
