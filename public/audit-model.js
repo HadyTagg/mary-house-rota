@@ -10,7 +10,7 @@ function pickAudit(obj) {
   const result={};
   for(const key of fields) if(Object.hasOwn(obj,key)){
     if(key==="counts") result[key]=Object.fromEntries(Object.entries(obj[key]).filter(([,n])=>Number.isInteger(n)));
-    else if(key==="times") result[key]=Object.fromEntries(Object.entries(obj[key]).filter(([k])=>["Early","Late","Night","Long day"].includes(k)));
+    else if(key==="times") result[key]=Object.fromEntries(Object.entries(obj[key]).filter(([k])=>["Early","Late","Night","Long day"].includes(k) || /^shift-[a-f0-9-]{36}$/.test(k)));
     else result[key]=pickAudit(obj[key]);
   }
   return result;
@@ -353,6 +353,7 @@ export function auditSnapshot(d) {
         mergeAuditSpans([[first,last ?? first],...civilSpan(value.absence?.span),...(absenceDuties(null,value) || []).flatMap(civilSpan),...(value.intervals||[]).flatMap(civilSpan)]),
       value:pickAudit(value),privateNotes:value.notes, shiftNote:type==="shift" ? l.shiftNotes?.[id] : undefined, absenceReason:value.absenceReason,privateReason:value.reason,privateExtraReason:type==="outcome" ? value.extraReason || undefined : undefined});
   };
+  for (const [id,entry] of Object.entries(l.shiftTypes ?? {})) add("shift type",id,entry);
   const directory=readAgencyDirectory(l);
   for (const a of directory.agencies) add("agency",a.id,{name:a.name,archived:a.archived,version:a.version});
   for (const w of directory.workers) add("agency worker",w.id,{name:w.name,agencyId:w.agencyId,archived:w.archived,version:w.version});

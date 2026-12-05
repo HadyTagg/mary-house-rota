@@ -1,7 +1,7 @@
 import {latestEffective, londonDay, dayOfMinute, lastDutyDay, dutyDates, weekOfDay, dayOfWeek, minuteOfDay} from "./rota-time.js";
 import {
   roles, shiftBands, overviewBands,
-  templates,
+  templates, shiftKinds, shiftName,
   ranges, departureRanges, absenceDuties, absentRanges, addedWork,
   overlaps, clipIntervals, learningActivities, trainingRelease, checkRestoredWork, checkWeeklyTimeOff, confirmedDuties, coverRanges, timingUnresolved,
   clock, dateLabel, dutyTime,
@@ -233,6 +233,9 @@ function agreementRosterKey(totals, first, last, applies) {
   }
   return members.sort();
 }
+export function agreementAllowsAllKinds(a) {
+  return a.allKinds ?? Object.keys(templates).every(id => a.kinds.includes(id));
+}
 export function agreementConflicts(d, shift, duties, workingWeek, record, includeKeys = false) {
   const agreements=(d.ledger.agreements || []).filter(a=>a.person===shift.person);
   if (!agreements.length) return [];
@@ -266,28 +269,32 @@ export function agreementConflicts(d, shift, duties, workingWeek, record, includ
       }
       reasons.push(...messages);
     }
-    const dutyReasons = [];
+    const dutyReasons = [], dutyMessages = [];
     for (const [from, to, startsOn] of checks) {
       const dutyDay = startsOn ?? dayOfMinute(from);
       if (!agreementAppliesOn(a, dutyDay)) continue;
       const restrictions = [];
       if (!a.selectedDaysOnly && !a.days.includes(dayOfWeek(dutyDay)))
         restrictions.push(dateLabel(dutyDay,{weekday:"long"}) + " is outside the agreed days");
-      if (overnight && !a.kinds.includes("Night"))
-        restrictions.push("Night shifts are outside the agreement");
-      else if (!a.kinds.includes(shift.kind))
-        restrictions.push(shift.kind + " shifts are outside the agreement");
+      const checkedKind = overnight && !a.kinds.includes("Night") ? "Night" : shift.kind;
+      const restrictedKind = !agreementAllowsAllKinds(a) && !a.kinds.includes(checkedKind);
+      const kindMessage = kind => kind+" shifts are outside the agreement";
+      if (restrictedKind) restrictions.push(kindMessage(checkedKind));
       const timing = timeRestriction(a,from,to,dutyDay);
       if (timing) restrictions.push(timing);
       if (restrictions.length) {
         const label = dateLabel(dayOfMinute(from),{weekday:"short",day:"numeric",month:"short"});
-        dutyReasons.push(label + " " + dutyTime([from,to]) + " · " + restrictions.join(". "));
+        const prefix = label + " " + dutyTime([from,to]) + " · ";
+        // Stored approvals use the original shift identifier in their restriction text.
+        dutyReasons.push(prefix + restrictions.join(". "));
+        dutyMessages.push(prefix + restrictions.map(text => restrictedKind && text === kindMessage(checkedKind)
+          ? kindMessage(shiftName(d.ledger,checkedKind)) : text).join(". "));
       }
     }
     // Weekly limits belong to the first working duty's week, once per assignment.
     // A cap applies to the week when it governs a working assignment in that week,
     // even if the proposed addition starts before its effective date.
-    add(dutyReasons, "duty", () => [agreementDutyKey(shift, duties), checks, dutyReasons]);
+    add(dutyMessages, "duty", () => [agreementDutyKey(shift, duties), checks, dutyReasons]);
     const weekReasons = [];
     const weekTotal = weeklyAgreementTotal(a, totals, day);
     if (weekTotal) {
@@ -958,7 +965,7 @@ export function workforceDecision(d, x, actor, stamp) {
       !Array.isArray(x.days) ||
       x.days.some((n) => !inRange(n, 6)) ||
       !Array.isArray(x.kinds) ||
-      x.kinds.some((k) => !Object.hasOwn(templates, k)) ||
+      x.kinds.some((k) => !shiftKinds(l).includes(k)) ||
       [x.start, x.end].some((n) => n !== null && !inRange(n, 1439)) ||
       (x.limit !== null && !inRange(x.limit, 10080)) ||
       (x.maxShifts !== null && !inRange(x.maxShifts, 50)) ||
@@ -979,6 +986,7 @@ export function workforceDecision(d, x, actor, stamp) {
         selectedDaysOnly, maxConsecutive,
         days: [...new Set(x.days)],
         kinds: [...new Set(x.kinds)],
+        allKinds: shiftKinds(l).every(id => x.kinds.includes(id)),
         start: x.start,
         end: x.end,
         limit: x.limit,

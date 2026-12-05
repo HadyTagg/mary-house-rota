@@ -68,7 +68,7 @@ export function publishedWeek(data, week, legacyDirectory=originalDirectory, vie
     throw Error("Choose a valid rota week.");
   const p = latestPublication(data.ledger, week);
   if (!p) return { week, published: false };
-  return {week, published:true, version:p.version, groups:publicationGroups(p,legacyDirectory,viewerPerson,compact)};
+  return {week, published:true, version:p.version, ...(p.shiftLabels ? {shiftLabels:p.shiftLabels} : {}), groups:publicationGroups(p,legacyDirectory,viewerPerson,compact)};
 }
 
 function publicationGroups(p,legacyDirectory,viewerPerson,compact,includeStaffIds=false) {
@@ -287,7 +287,9 @@ export function hasUnpublishedChanges(data,week) {
   const signature=groups=>JSON.stringify(groups.map(({role,staff})=>({
     role, staff:staff.sort(comparePlannerStaff),
   })));
-  return signature(draft)!==signature(staffView(issued));
+  const labelKeys = new Set([...Object.keys(working.shiftLabels ?? {}), ...Object.keys(issued.shiftLabels ?? {})]);
+  return [...labelKeys].some(id => working.shiftLabels?.[id] !== issued.shiftLabels?.[id]) ||
+    signature(draft)!==signature(staffView(issued));
 }
 function historicalPlacement(p,shift,record) {
   const day=p.intervalsVersion>=6 ? actualGridDay(shift,record,p.intervalsVersion>=16) : p.intervalsVersion===5 ? record?.actualDay ?? shift.day : shift.day;

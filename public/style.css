@@ -2741,3 +2741,9 @@ button.metric-alert:hover { border-color: #bb935d; background: #fbefd9; }
   .tab-filters, .tab-titlebar > button, .tab-titlebar::before { display: none !important; }
   .tab-titlebar { background: none; border: 0; padding: 0; margin-bottom: 6px; }
 }
+
+.shift-type-list {list-style:none;padding:0;margin:0;display:grid;gap:.55rem}
+.shift-type-list li {display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:.75rem;padding:.7rem;border:1px solid var(--line);border-radius:.7rem}
+.shift-type-icon {display:grid;place-items:center;background:var(--sky-pale);color:var(--ink);width:2.4rem;height:2.4rem;border-radius:50%}
+.shift-type-list strong,.shift-type-list small {display:block;overflow-wrap:anywhere}
+.shift-type-list small {color:var(--muted)}

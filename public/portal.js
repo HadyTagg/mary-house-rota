@@ -97,7 +97,7 @@ function publishedCard(entry,day) {
     (duty.requested ? cardLine("Cover requested") : "")+
     (duty.assignment ? detailSection("Assignment",cardLine(duty.assignment)) : "") :
     (time ? detailSection(kind==="Unavailable" ? "Unavailable" : "Published duty",cardLine(time)) : ""));
-  const card=plannerCard({style:"published-card "+style,title:kind,icon,markers,
+  const card=plannerCard({style:"published-card "+style,title:listing.shiftLabels?.[kind] ?? kind,icon,markers,
     iconMinutes:kind==="Unavailable" ? entry.minutes ?? coverDetails?.unavailableMinutes : undefined,
     time:headline || time || date,periodCount:entry.periodCount,summary:note,details});
   return A.withPlannerNote(card,safe(shiftNote));
@@ -182,8 +182,8 @@ function grid() {
     "</tbody></table>" +
     (!groups.length ? '<p class="no-match">No matching staff</p>' : "") +
     '</div><div class="legend">' +
-    ["Early", "Late", "Long day", "Night"]
-      .map(kind => cardKey(styleOf(kind)[1],kind))
+    ["Early", "Late", "Long day", "Night", ...Object.keys(listing.shiftLabels ?? {}).filter(id=>id.startsWith("shift-"))]
+      .map(kind => cardKey(styleOf(kind)[1],listing.shiftLabels?.[kind] ?? kind))
       .join("") +
     cardKey("book","Training") + cardKey("unavailable","Unavailable") +
     "</div>"
