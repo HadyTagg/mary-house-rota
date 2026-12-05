@@ -10,6 +10,9 @@ import { readFile } from "node:fs/promises";
 import { database } from "./db.mjs";
 import { accountStore, denied } from "./accounts.mjs";
 import { publishedWeek } from "./published.mjs";
+const onRailway = Boolean(process.env.RAILWAY_ENVIRONMENT_ID);
+if (onRailway && !process.env.DATABASE_URL)
+  throw new Error("Set DATABASE_URL to the Railway PostgreSQL service before starting the rota.");
 let server;
 function drainRequests() {
   if (server?.listening) return new Promise(resolve => server.close(resolve));
@@ -89,7 +92,7 @@ server = http.createServer(async (req, res) => {
         (t || "") +
         "; Path=/; HttpOnly; SameSite=Strict; Max-Age=" +
         (t ? sessionLifetimeSeconds : 0) +
-        (req.socket.encrypted ? "; Secure" : ""),
+        (onRailway || req.socket.encrypted ? "; Secure" : ""),
     );
   const guard = (required) => (c) => accounts.session(c, token, required);
   let input={};
@@ -284,8 +287,9 @@ const port = Number(
       ? process.argv[process.argv.indexOf("--port") + 1]
       : 5174),
 );
-server.listen(port, process.env.HOST || "127.0.0.1", () =>
-  console.log("Mary House test build: http://127.0.0.1:" + port),
+const host = process.env.HOST || (onRailway ? "0.0.0.0" : "127.0.0.1");
+server.listen(port, host, () =>
+  console.log(onRailway ? "Mary House rota listening on port " + port : "Mary House test build: http://" + host + ":" + port),
 );
 let stopping = false;
 async function stop() {

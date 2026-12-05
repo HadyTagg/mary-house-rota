@@ -6,6 +6,14 @@ This TEST release follows `1.19.6-test.13` at commit `36ca45b43aa5eaf94df88014bd
 
 A local PostgreSQL test application and matching standalone HTML preview. A fresh installation opens on the current week with 50 fictional staff across nine roles, an empty planner and one manager account, Rowan Ellis. Use fictional records. A fresh installation has zero shift staffing targets for every role, daily cover and female staffing. An explicitly configured database or ROTA_DATA directory continues to use its own records.
 
+## Run on Railway
+
+Deploy the `live` branch as a Railway web service. Add PostgreSQL to the same project and environment, with a persistent data volume. Set the web service’s `DATABASE_URL` to the database service’s private connection variable (for a service named `Postgres`, use `${{Postgres.DATABASE_URL}}`). Railway supplies the listening port.
+
+For a fresh database, set `ROTA_INITIAL_MANAGER_PASSWORD` in the web service’s private variables to a unique password of 12–128 characters before the first deployment. Save it in your password manager. Generate a public HTTPS domain for the web service and sign in as `rowan.ellis`. The password variable can be removed after setup. Redeploying uses the accounts, shifts and audit history stored in PostgreSQL.
+
+To move an existing rota, stop local edits and restore its PostgreSQL backup into an empty Railway database before the first web deployment. Sign in with an existing manager account and verify the latest shifts and audit entries before directing staff to the hosted address. Configure scheduled backups on the PostgreSQL volume.
+
 ## Start the PostgreSQL build
 
 Extract the ZIP into a new test folder. For a fresh test run, leave DATABASE_URL and ROTA_DATA unset. With Node.js 22 or 24 and npm installed, open a terminal in the extracted Mary_House_Rota folder. On a Chromebook with Crostini, put the folder under **Linux files** and open the **Terminal** app. Run each command in that folder:

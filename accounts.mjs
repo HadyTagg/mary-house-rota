@@ -36,12 +36,16 @@ export async function accountStore(db) {
    CREATE TABLE IF NOT EXISTS mh_account_event(id bigserial PRIMARY KEY,actor text NOT NULL,target text NOT NULL,action text NOT NULL,stamp timestamptz NOT NULL DEFAULT now());`);
     await c.query("ALTER TABLE mh_account ADD COLUMN IF NOT EXISTS account_id uuid NOT NULL DEFAULT gen_random_uuid(); CREATE UNIQUE INDEX IF NOT EXISTS mh_account_identity ON mh_account(account_id)");
     if ((await c.query("SELECT 1 FROM mh_account LIMIT 1")).rowCount) return;
-    const manager = passcode();
+    const configuredPassword = process.env.ROTA_INITIAL_MANAGER_PASSWORD;
+    if (process.env.RAILWAY_ENVIRONMENT_ID && !configuredPassword)
+      throw new Error("Set ROTA_INITIAL_MANAGER_PASSWORD before starting a new Railway rota.");
+    const manager = configuredPassword ?? passcode();
     await c.query(
       "INSERT INTO mh_account(username,label,access,secret) VALUES ('rowan.ellis','Rowan Ellis','Manager',$1)",
       [await encode(manager)],
     );
     await appendAudit(c,null,{action:"Initialise manager",type:"account",record:(await c.query("SELECT account_id FROM mh_account WHERE username='rowan.ellis'")).rows[0].account_id,target:"rowan.ellis"});
+    if (configuredPassword) return;
     await mkdir(directory, { recursive: true, mode: 0o700 });
     // Use a fresh credential file if multiple test databases share a setup folder.
     const filename = path.join(
