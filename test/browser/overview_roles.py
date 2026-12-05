@@ -32,6 +32,7 @@ def run(page, manager, second, other, reader, staff, navigate, request, decision
     expect(manager.get_by_role("checkbox",name="Chef",exact=True)).to_be_checked()
     commit(manager)
     navigate(second, "/overview?week=1")
+    expect(other.get_by_role("checkbox", name="Show other staffed roles")).to_have_count(0)
     for band, labels in [("Early",["Chef"]), ("Late",["Registered Nurse"]), ("Night",[]), ("Daily cover",["Chef"])]:
         expect(section(other,band).locator('th[scope="row"]')).to_have_text(labels)
     early = other.locator('[data-cover-band="Early"][data-cover-index="0"]')

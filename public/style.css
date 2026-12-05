@@ -2097,5 +2097,3 @@ button.metric-alert:hover { border-color: #bb935d; background: #fbefd9; }
   .shift-overview { padding: 10px 6px; }
   .cover-scroll th:first-child { width: 7rem; }
 }
-.overview-title { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
-.overview-title label { font-size: var(--text-compact); color: var(--muted); }

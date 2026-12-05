@@ -724,7 +724,7 @@ function agreementWarning(c) {
   const action = shift ? command(shiftLockedPeriod(data, shift) ? "View shift" : "Edit shift", "edit", shift.id) : "";
   return '<div class="impact warn"><p>' + esc(c.text) + '</p>' + action + '</div>';
 }
-let overviewWeek, showOtherCoverRoles = false;
+let overviewWeek;
 const careRoles = ["Registered nurse", "Senior support", "Support worker"];
 function overviewRole(role) {
   return role === null ? "Female staff" : roleText(role);
@@ -783,20 +783,12 @@ function coverStatusCell(band, index, status) {
 function overviewView() {
   overviewWeek = shiftStaffingOverview(data, week);
   const days = Array.from({length:7}, (_, i) => week*7+i);
-  let otherRolesAvailable = false;
   const sections = overviewBands.map(band => {
     const shifts = overviewWeek[band];
     const daily = band === "Daily";
     if (daily && !shifts.some(roles => [...roles.values()].some(([s]) => s.need))) return "";
     const visible = new Set(overviewRolesFor(band, shifts));
     if (shifts.some(shift => shift.get(null)?.some(s => s.need))) visible.add(null);
-    for (const shift of shifts) {
-      for (const [role, spans] of shift) {
-        if (role === null || visible.has(role) || !spans.some(s => s.have)) continue;
-        otherRolesAvailable = true;
-        if (showOtherCoverRoles) visible.add(role);
-      }
-    }
     const status = shifts.map((shift, i) => {
       const spans = [...shift.values()].flat();
       const shortfall = spans.some(s => s.have < s.need);
@@ -816,9 +808,7 @@ function overviewView() {
       }).join("")+'</tr>').join("");
     return '<tbody><tr class="cover-band"><th scope="rowgroup">'+(daily ? "Daily cover" : band)+'</th>'+status+'</tr>'+rows+'</tbody>';
   }).join("");
-  return '<section class="shift-overview"><div class="overview-title"><h2>Shift overview</h2>'+
-    (otherRolesAvailable ? '<label><input type="checkbox" id="otherCoverRoles"'+(showOtherCoverRoles ? ' checked' : '')+'> Show other staffed roles</label>' : '')+
-    '</div><p>Available staff / target. Ranges show changes during a shift. Select a status to see the breakdown by role.</p>'+
+  return '<section class="shift-overview"><h2>Shift overview</h2><p>Available staff / target. Ranges show changes during a shift. Select a status to see the breakdown by role.</p>'+
     '<div class="cover-scroll" role="region" aria-label="Weekly staffing by shift" tabindex="0"><table aria-label="Shift staffing overview">'+
     '<thead><tr><th scope="col">Shift and role</th>'+days.map(d=>'<th scope="col">'+short(d)+'</th>').join("")+
     '</tr></thead>'+sections+'</table></div></section>';
@@ -829,7 +819,7 @@ function showCoverBreakdown(band, index) {
   const sections = [];
   for (const [role, spans] of shift) {
     if (!spans.some(s => s.need || (role !== null && s.have))) continue;
-    const hidden = role !== null && !visible.has(role) && !(showOtherCoverRoles && spans.some(s => s.have));
+    const hidden = role !== null && !visible.has(role);
     if (hidden && !spans.some(s => s.have < s.need)) continue;
     sections.push('<section class="cover-detail"><h3>'+esc(overviewRole(role))+'</h3>'+
       (hidden ? '<p class="sub">Shortfall in a role outside your selection</p>' : '')+
@@ -1953,12 +1943,6 @@ document.addEventListener("click", async (ev) => {
   }
 });
 document.addEventListener("input", (ev) => {
-  if (ev.target.id === "otherCoverRoles") {
-    showOtherCoverRoles = ev.target.checked;
-    content();
-    $("#otherCoverRoles")?.focus({preventScroll:true});
-    return;
-  }
   if (ev.target.id === "search") {
     if (tab === "staff") {
       staffSearch = ev.target.value;
@@ -2970,7 +2954,6 @@ document.addEventListener("click", async (ev) => {
         toast("Staffing targets saved");
         return;
       }
-      if (input.type === "overviewRoles") showOtherCoverRoles = false;
       if (input.type === "role") {
         formChanged = false; render(true); manageRoles(); toast("Role saved"); return;
       }
