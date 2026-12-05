@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { seed } from "../seed.mjs";
+import { seed, demoRota } from "../seed.mjs";
+import {auditChanges, auditSnapshot} from "../public/audit-model.js";
 import {
   applyDecision,
   validate,
@@ -21,6 +22,26 @@ function manager(d, x) {
     "2026-11-17T23:00:00Z",
   );
 }
+test("staff telephone numbers retain their formatting and survive profile edits from older clients", () => {
+  const data = demoRota(), person = data.people[0];
+  const profile = {type:"profile", person:person.id, name:person.name, role:person.role, sex:"Not recorded"};
+  const number = "+44 (0)1632 960123 ext 4";
+  manager(data,profile);
+  const before = auditSnapshot(data);
+  manager(data,{...profile,phone:"  "+number+"  "});
+  const [event] = auditChanges(before,auditSnapshot(data),"profile","edit-phone");
+  assert.deepEqual(event.changes,{phone:{changed:true}});
+  manager(data,profile);
+  assert.equal(data.ledger.profiles[person.id].phone,number);
+  manager(data,{type:"publish",week:0,reason:"Issue week"});
+  assert.ok(!JSON.stringify(data.ledger.publications[0]).includes(number));
+  for (const phone of [12345,"1".repeat(51)])
+    assert.throws(()=>manager(data,{...profile,phone}),/telephone number/);
+  assert.equal(data.ledger.profiles[person.id].phone,number);
+  manager(data,{...profile,phone:""});
+  assert.equal(data.ledger.profiles[person.id].phone,"");
+});
+
 test("Role archive retains links, frozen publication and prior shift cover", () => {
   const d = seed(),
     p = d.people[0],

@@ -21,6 +21,10 @@ function profileText(value,limit,label) {
   return text;
 }
 
+export function contactPhone(value) {
+  return profileText(value,50,"telephone number");
+}
+
 export function manageAgencyProfile(ledger,input) {
   const dir=readAgencyDirectory(ledger);
   const agency=input.type==="agencyProfile";
@@ -33,7 +37,7 @@ export function manageAgencyProfile(ledger,input) {
     if (!name) throw Error(agency ? "Enter an agency name." : "Enter the worker’s name.");
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw Error("Enter a valid email address.");
     record={id:old?.id ?? (agency ? "provider-" : "worker-")+crypto.randomUUID(),name,email,
-      phone:profileText(input.phone,50,"telephone number"),notes:profileText(input.notes,2000,"notes"),archived:old?.archived ?? false};
+      phone:contactPhone(input.phone),notes:profileText(input.notes,2000,"notes"),archived:old?.archived ?? false};
     if (agency && records.some(r=>r.id!==record.id && agencyNameKey(r.name)===agencyNameKey(name)))
       throw Error("An agency with this name already exists. Check active and archived agencies.");
     if (!agency) {

@@ -30,6 +30,10 @@ def run(page, view, signer, other, reader, staff, navigate, request, decision):
             expect(view.locator(".toolbar")).to_have_count(0)
             boxes = [control.bounding_box() for control in (heading, primary)]
             assert max(b["y"] for b in boxes) < min(b["y"] + b["height"] for b in boxes), (width, name, boxes)
+            flower = view.locator(".tab-titlebar .title-flower").bounding_box()
+            assert flower and flower["width"] > 0 and flower["height"] > 0, (width, name)
+            assert boxes[0]["x"] + boxes[0]["width"] <= flower["x"], (width, name)
+            assert flower["x"] + flower["width"] <= boxes[1]["x"], (width, name)
             assert view.locator("html").evaluate("e => e.scrollWidth <= e.clientWidth"), (width, name)
             nav = [view.get_by_role("button", name=label).bounding_box() for label in ("Previous week", "Next week")]
             if positions:

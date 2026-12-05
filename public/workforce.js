@@ -1,3 +1,4 @@
+import {contactPhone} from "./agency-directory.js";
 import {latestEffective, londonDay, dayOfMinute, lastDutyDay, dutyDates, weekOfDay, dayOfWeek, minuteOfDay} from "./rota-time.js";
 import {
   roles, shiftBands, namedShiftKinds,
@@ -899,6 +900,7 @@ export function workforceDecision(d, x, actor, stamp) {
       throw Error("Enter the usual weekly contracted hours.");
     const id = person?.id ?? "MH-" + (l.rev + 1);
     const previous = l.profiles?.[id] || {};
+    const phone = contactPhone(x.phone === undefined ? previous.phone : x.phone);
     const payRef = String(x.payRef ?? previous.payRef ?? "")
       .trim()
       .toUpperCase();
@@ -935,6 +937,7 @@ export function workforceDecision(d, x, actor, stamp) {
       ...previous,
       sex,
       email,
+      phone,
       payRef,
     };
   } else if (x.type === "contract") {

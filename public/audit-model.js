@@ -351,7 +351,7 @@ export function auditSnapshot(d) {
       first,last,spans:type==="shift" ? shiftAuditSpan(first,value.parts) :
         type==="leave" ? mergeAuditSpans(bookingDays(value.rows,partsFor)) :
         mergeAuditSpans([[first,last ?? first],...civilSpan(value.absence?.span),...(absenceDuties(null,value) || []).flatMap(civilSpan),...(value.intervals||[]).flatMap(civilSpan)]),
-      value:pickAudit(value),privateNotes:value.notes, shiftNote:type==="shift" ? l.shiftNotes?.[id] : undefined, absenceReason:value.absenceReason,privateReason:value.reason,privateExtraReason:type==="outcome" ? value.extraReason || undefined : undefined});
+      value:pickAudit(value),privatePhone:type==="profile" ? value.phone || undefined : undefined,privateNotes:value.notes, shiftNote:type==="shift" ? l.shiftNotes?.[id] : undefined, absenceReason:value.absenceReason,privateReason:value.reason,privateExtraReason:type==="outcome" ? value.extraReason || undefined : undefined});
   };
   for (const [id,changes] of Object.entries(l.shiftNameChanges ?? {}))
     for (const change of changes) add("shift name",id+"/"+change.day,change,null,change.day);
@@ -406,6 +406,7 @@ export function auditChanges(before,after,action,operation,unlockReason) {
       const old=a?.value[field]??null,next=b?.value[field]??null;
       if(JSON.stringify(old)!==JSON.stringify(next))changes[field]={before:old,after:next};
     }
+    if(a?.privatePhone!==b?.privatePhone)changes.phone={changed:true};
     if(a?.privateNotes!==b?.privateNotes)changes.notes={changed:true};
     if(a?.shiftNote!==b?.shiftNote)changes.shiftNote={changed:true};
     if(a?.absenceReason!==b?.absenceReason)changes.absenceReason={changed:true};

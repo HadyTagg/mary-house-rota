@@ -949,7 +949,7 @@ function dailyTargetsMet(details, showDate) {
 }
 function tabTitleBar(title, action = "", headingId = "") {
   const id = headingId ? ' id="'+esc(headingId)+'"' : "";
-  return '<header class="tab-titlebar"><h2'+id+'>'+esc(title)+'</h2>'+action+'</header>';
+  return '<header class="tab-titlebar"><h2'+id+'>'+esc(title)+'</h2><span class="title-flower" aria-hidden="true"></span>'+action+'</header>';
 }
 function agreementWarning(c) {
   const shift = c.firm && data.shifts.find(s => s.id === c.shift);
@@ -3898,6 +3898,7 @@ function profileForm(id) {
       alphabeticalSelect("Sex", "staffSex",
         ["Not recorded", "Female", "Male", "Other"].map(x => [x, x]), m.sex || "Not recorded") +
       field("Email address (optional)", "staffEmail", m.email || "", "email") +
+      field("Telephone number (optional)", "staffPhone", m.phone || "", "tel", 'maxlength="50"') +
       '</section><section class="directory-section"><h3>'+I("building")+'Employment</h3>' +
       profileRoleField(p,week*7) + (p ? dateField("Role effective from", "roleDay", week * 7) : "") +
       field("Payroll reference", "payRef", m.payRef || "") +
@@ -3911,6 +3912,7 @@ function profileForm(id) {
       name: $("#staffName").value,
       sex: $("#staffSex").value,
       email: $("#staffEmail").value,
+      phone: $("#staffPhone").value,
       role: $("#staffRole").value,
       roleDay: ($("#roleDay") ? readDay("roleDay") : week*7),
       payRef: $("#payRef").value,
