@@ -1804,7 +1804,7 @@ body:has(> #connectionVeil) > :not(#connectionVeil) {
 
 .audit-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));align-items:end;gap:12px;margin:16px 0}.audit-row{padding:12px 6px;border-bottom:1px solid var(--line)}.audit-row summary{cursor:pointer;line-height:var(--leading-body)}.audit-row pre{white-space:pre-wrap;overflow-wrap:anywhere}.audit-row time{color:var(--muted)}
 
-.staff-picker {
+.staff-picker, #agencyDiscard {
   width: min(26rem, calc(100% - 2rem));
   max-height: 85dvh;
   --window-padding: 16px;
@@ -1813,7 +1813,9 @@ body:has(> #connectionVeil) > :not(#connectionVeil) {
   border-radius: 12px;
   color: var(--ink);
 }
-.staff-picker::backdrop { background: rgb(20 40 40 / 35%); }
+.staff-picker::backdrop, #agencyDiscard::backdrop { background: rgb(20 40 40 / 35%); }
+#agencyDiscard h3 { margin: 0; }
+#agencyDiscard .actions { justify-content: flex-end; flex-wrap: wrap; }
 .staff-picker header, .staff-picker-results button {
   display: flex;
   align-items: center;
@@ -2543,7 +2545,7 @@ button.metric-alert:hover { border-color: #bb935d; background: #fbefd9; }
     color: var(--text-inverse);
   }
   .window-head button:focus-visible, .tab.active:focus-visible { outline-color: var(--brand-sky); }
-  :is(.staff-picker, .note-popover, .login-card, #connectionVeil) > .window-head {
+  :is(.staff-picker, .note-popover, .login-card, #connectionVeil, #agencyDiscard) > .window-head {
     margin: calc(0px - var(--window-padding)) calc(0px - var(--window-padding)) 12px;
     padding: 12px var(--window-padding);
     border-radius: inherit;

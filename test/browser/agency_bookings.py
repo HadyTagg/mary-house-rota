@@ -191,6 +191,47 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
         expect(card.locator(".cover-breakdown")).to_contain_text("Agency · Amy West (Éden Care)")
         expect(card.locator(".cover-breakdown")).not_to_contain_text("Valley Care")
 
+    # An incomplete booking can be corrected or discarded even if native
+    # confirmation prompts are suppressed by the browser hosting the planner.
+    navigate(page, f"/manager?week={week}")
+    drawer = manager.locator("#drawer")
+    discard = manager.get_by_role("dialog", name="Discard unsaved booking changes?")
+    provider = manager.locator("#agencyProvider")
+    booked_role = manager.locator("#agencyRole")
+    before = request(page, "rota")["ledger"]["agencyBookings"]
+
+    act(manager, "add"); act(manager, "quickAgency")
+    act(manager, "commitDecision")
+    expect(provider).to_be_focused()
+    act(manager, "close")
+    expect(drawer).to_be_hidden()
+
+    act(manager, "add"); act(manager, "quickAgency")
+    provider.select_option(label="Valley Care")
+    manager.locator("#agencyStart0").fill("09:15")
+    act(manager, "commitDecision")
+    expect(booked_role).to_be_focused()
+    drawer.get_by_role("button", name="Cancel", exact=True).click()
+    discard.get_by_role("button", name="Keep editing").click()
+    expect(manager.locator("#agencyStart0")).to_have_value("09:15")
+    expect(provider.locator("option:checked")).to_have_text("Valley Care")
+    drawer.get_by_role("button", name="Close panel").click()
+    discard.get_by_role("button", name="Keep editing").press("Escape")
+    expect(discard).to_be_hidden()
+    drawer.get_by_role("button", name="Close panel").press("Escape")
+    discard.get_by_role("button", name="Discard changes").click()
+    expect(drawer).to_be_hidden()
+    assert request(page, "rota")["ledger"]["agencyBookings"] == before
+
+    act(manager, "add"); act(manager, "quickAgency")
+    provider.select_option(label="Valley Care")
+    act(manager, "commitDecision")
+    expect(booked_role).to_be_focused()
+    booked_role.select_option(role)
+    commit(manager)
+    after = request(page, "rota")["ledger"]["agencyBookings"]
+    assert len(after) == len(before)+1 and after[-1]["role"] == role
+
 
 if __name__ == "__main__":
     with sync_playwright() as pw, launch_browser(pw.chromium) as browser, disposable_server() as (url, password):

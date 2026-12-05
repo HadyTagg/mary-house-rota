@@ -554,7 +554,11 @@ function agencyForm(seed={}) {
     select("Booking status","agencyStatus",agencyStatuses.map(s=>[s,s]),status)+
     '<div class="agency-status-hint">'+I("shield")+'<p id="agencyStatusInfo" aria-live="polite"></p></div><div id="agencyActual"></div>'+
     '<label class="attendee"><input type="checkbox" id="agencyFemale" '+(b.female ? "checked" : "")+'><span id="agencyFemaleLabel"></span></label></div></div>'+
-    (existing ? command("Delete booking","deleteagency",b.id,"trash") : ""),
+    (existing ? command("Delete booking","deleteagency",b.id,"trash") : "")+
+    '<dialog id="agencyDiscard" aria-labelledby="agencyDiscardTitle"><header class="window-head">'+
+    '<h3 id="agencyDiscardTitle">Discard unsaved booking changes?</h3></header><div class="actions">'+
+    '<button type="button" class="btn" value="keep">'+I("left")+'Keep editing</button>'+
+    '<button type="button" class="btn danger" value="discard">'+I("x")+'Discard changes</button></div></dialog>',
     ()=>{
       const parts=readParts(), day=readDay("agencyDay"), status=$("#agencyStatus").value;
       const choice=$("#agencyReturning").value;
@@ -595,6 +599,15 @@ function agencyForm(seed={}) {
     const parts=saved ?? (kind==="Split" ? [first,[900,1080]] : [first]);
     $("#agencyPlan").innerHTML=parts.map(([s,e],i)=>pair(i,clock(s),clock(e),false)).join("");
   };
+  const discard=$("#agencyDiscard");
+  discard.onclick=event=>{
+    const choice=event.target.closest("button");
+    if (!choice) return;
+    discard.close();
+    if (choice.value==="discard") closePanel(true);
+  };
+  $("#agencyProvider").required=true;
+  $("#agencyRole").required=true;
   $("#agencyStatus").setAttribute("aria-describedby","agencyStatusInfo");
   showPlan(b.parts); showActual(b.intervals);
   $("#agencyDay").addEventListener("input",()=>{
@@ -1184,6 +1197,12 @@ function panel(title, kicker, body, foot = "", focus = true) {
     (foot ? '<div class="drawer-foot">' + foot + "</div>" : "");
   if (focus) drawer.querySelector("button")?.focus({ preventScroll: true });
 }
+function dismissPanel() {
+  if (drawer.dataset.saving) return;
+  const discard=drawer.querySelector("#agencyDiscard");
+  if (discard && dirty()) discard.showModal();
+  else closePanel();
+}
 function closePanel(force = false) {
   if (!force && drawer.dataset.saving) return false;
   if (!force && dirty() && !confirm("Discard unsaved changes?")) return false;
@@ -1222,7 +1241,7 @@ document.addEventListener(
   "click",
   (e) => {
     const target = e.target.closest("button");
-    if (!target || target.closest("#connectionVeil, dialog.staff-picker")) return;
+    if (!target || target.closest("#connectionVeil, dialog.staff-picker, #agencyDiscard")) return;
     if (drawer.dataset.saving && (drawer.contains(target) || main.contains(target) ||
         (target.dataset.access && target.dataset.access !== "logout"))) {
       e.preventDefault();
@@ -2047,7 +2066,7 @@ document.addEventListener("click", async (ev) => {
     return;
   }
   if (cmd === "close") {
-    closePanel();
+    dismissPanel();
     return;
   }
   if (b.dataset.coverBand && closePanel()) {
@@ -2288,7 +2307,10 @@ document.addEventListener("change", (ev) => {
   }
 });
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && !drawer.hidden) closePanel();
+  if (e.key === "Escape" && !drawer.hidden && !document.querySelector("dialog[open]")) {
+    e.preventDefault();
+    dismissPanel();
+  }
   if (e.target.closest("[data-directory-section]")) {
     const keys = ["ArrowLeft", "ArrowRight", "Home", "End"];
     if (!keys.includes(e.key)) return;
@@ -3258,6 +3280,12 @@ document.addEventListener("click", async (ev) => {
   if (cmd === "commitDecision") {
     if (drawer.dataset.saving) return;
     const formBody = drawer.querySelector(".drawer-main");
+    const missing = formBody.querySelector(".agency-form select:required:invalid");
+    if (missing) {
+      missing.focus();
+      missing.reportValidity();
+      return;
+    }
     b.dataset.confirmLabel ??= b.textContent;
     b.dataset.confirmIcon ??= b.querySelector("svg").dataset.icon;
     drawer.dataset.saving="true";
