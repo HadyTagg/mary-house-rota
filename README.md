@@ -101,7 +101,9 @@ Run `npm test` to exercise the rota and payroll rules, disposable PostgreSQL sto
 
 ## Staff archive and management screens
 
-Select **Staff → Archive** to hide someone from the active directory and new bookings. A linked login is deactivated. Existing shifts, attendance, leave, publications and payroll records are retained. Archive does not cancel future bookings or change a contract. Select **Show archived staff → Restore** to make the person available again. Reactivate their login separately in Accounts if needed.
+In **Staff**, switch between **Staff members** and **Agencies**. The directory remembers your last tab on this browser. Each tab has its own search and **Include archived** filter.
+
+Select **Staff members → Archive** to hide someone from the active directory and new bookings. A linked login is deactivated. Existing shifts, attendance, leave, publications and payroll records are retained. Archive does not cancel future bookings or change a contract. Select **Include archived → Restore** to make the person available again. Reactivate their login separately in Accounts if needed.
 
 Training and Leave both offer selected week, current payroll period, all dates and a staff filter. Set the open period start and length in Settings. Those choices are saved for other managers and survive refresh. If viewing a signed handover, its dates apply to the period filter. Until the first period is specified the initial view uses five weeks beginning with the selected week.
 

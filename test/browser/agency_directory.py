@@ -14,8 +14,8 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
 
     def directory_page():
         navigate(page, f"/staff?week={week}")
-        manager.get_by_role("button", name="Agencies", exact=True).click()
-        expect(manager.get_by_role("heading", name="Agencies", exact=True)).to_be_visible()
+        manager.get_by_role("tab", name="Agencies", exact=True).click()
+        expect(manager.get_by_role("tabpanel", name="Agencies")).to_be_visible()
 
     def action(name):
         manager.get_by_role("button", name=name, exact=True).click()
@@ -31,7 +31,7 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     expect(manager.locator("#drawer")).to_contain_text("No active agencies")
     expect(manager.locator("#drawer").get_by_role("button", name="Save booking")).to_have_count(0)
     manager.locator("#drawer").get_by_role("button", name="Agencies", exact=True).click()
-    expect(manager.get_by_role("heading", name="Agencies", exact=True)).to_be_visible()
+    expect(manager.get_by_role("tabpanel", name="Agencies")).to_be_visible()
     first, second, name = "Fir Nursing", "Willow Cover", "Robin Grey"
     for agency in [first, second]:
         action("Add agency")
@@ -132,7 +132,7 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     confirm("Delete worker")
     assert not any(w["id"]==worker["id"] for w in directory()["workers"])
     expect(group(second)).not_to_contain_text("Robin")
-    manager.get_by_role("button", name="Staff directory", exact=True).click()
+    manager.get_by_role("tab", name="Staff members").click()
     expect(manager.get_by_role("heading", name="Staff directory", exact=True)).to_be_visible()
     print("PASS agency directory, staff privacy, worker transfer, archive/restore, deletion and historic booking correction", flush=True)
 

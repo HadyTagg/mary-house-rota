@@ -284,12 +284,8 @@ function weekStatusBadge(period) {
 function render(keep = false) {
   if (tab !== "rota") window.MaryAccess.leavePlannerFullscreen();
   if (tab!=="payroll") rememberSignedReport();
-  window.MaryAccess.replaceWeek(tab === "rota" ? "/manager" : "/" + tab, week);
+  window.MaryAccess.replaceWeek(tab === "staff" ? directoryPath() : tab === "rota" ? "/manager" : "/" + tab, week);
   mast();
-  if (tab === "agencies") {
-    main.innerHTML=agencyDirectoryView();
-    return;
-  }
   if (tab === "settings") {
     recordTab("settings","settings",null,week*7,week*7+6);
     main.innerHTML = settingsView();
@@ -371,6 +367,11 @@ function render(keep = false) {
     (payrollReturn && tab!=="payroll" ? '<div class="source-return">'+button("Return to Payroll", "returnPayroll", "left")+'</div>' : "") +
     '<div id="content"></div></section>';
   content();
+  if (tab === "staff") {
+    const selected = $('.tabs [data-action="staff"]'), strip = selected.parentElement;
+    if (strip.scrollWidth > strip.clientWidth)
+      strip.scrollLeft = selected.offsetLeft - strip.offsetLeft - (strip.clientWidth - selected.offsetWidth) / 2;
+  }
   const sc = $(".scroller");
   if (sc) {
     sc.scrollLeft = gridScroll[0];
@@ -1974,6 +1975,7 @@ document.addEventListener("click", async (ev) => {
   const b = ev.target.closest("button");
   if (!b) return;
   const cmd = b.dataset.action;
+  if (b.dataset.directorySection) { switchDirectorySection(b.dataset.directorySection); return; }
   if (cmd==="addAgencyProfile" || b.dataset.agencyprofile || b.dataset.agencyworkernew || b.dataset.agencyworkerprofile) {
     if (!closePanel()) return;
     const dir=readAgencyDirectory(data.ledger);
@@ -2189,7 +2191,6 @@ document.addEventListener("change", (ev) => {
   if (ev.target.id === "staffArchiveFilter") {
     showArchived = ev.target.checked;
     $("#staffRows").innerHTML = staffRows();
-    setButtonLabel($("#archiveFilters summary"), "filter", archiveFilterLabel());
     return;
   }
   if (ev.target.id === "trainingScope" || ev.target.id === "trainingStaff") {
@@ -2245,6 +2246,14 @@ document.addEventListener("change", (ev) => {
 });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !drawer.hidden) closePanel();
+  if (e.target.closest("[data-directory-section]")) {
+    const keys = ["ArrowLeft", "ArrowRight", "Home", "End"];
+    if (!keys.includes(e.key)) return;
+    const next = e.key === "Home" ? "members" : e.key === "End" ? "agencies" :
+      directorySection === "members" ? "agencies" : "members";
+    e.preventDefault();
+    switchDirectorySection(next);
+  }
 });
 async function start() {
   try {
@@ -2256,7 +2265,9 @@ async function start() {
     signedIn = session;
     window.MaryAccess.monitor(session);
     await reload();
-    tab = window.MaryAccess.managerTabs[window.MaryAccess.path()] || "rota";
+    const path = window.MaryAccess.path();
+    restoreDirectorySection(path);
+    tab = window.MaryAccess.managerTabs[path] || "rota";
     const routeWeek = new URLSearchParams(
       window.MaryAccess.sim ? window.MARY_SIM.search() : location.search,
     ).get("week");
@@ -2563,16 +2574,6 @@ let agencySearch="", includeArchivedAgencies=false;
 function agencyDirectoryLink() {
   return '<button class="btn" data-access="/agencies?week='+week+'">'+I("people")+'Agencies</button>';
 }
-function agencyDirectoryView() {
-  return '<section class="agency-directory board" aria-labelledby="agencyDirectoryTitle">'+
-    '<header class="agency-directory-hero window-head"><button type="button" class="agency-back" data-access="/staff?week='+week+'">'+I("left")+'Staff directory</button>'+
-    '<h1 id="agencyDirectoryTitle">Agencies</h1></header>'+
-    '<div class="agency-directory-tools"><label class="searchbox">'+I("search")+
-    '<input id="agencySearch" type="search" aria-label="Search agencies and workers" placeholder="Find agency or worker" value="'+esc(agencySearch)+'"></label>'+
-    '<label class="agency-archive-filter"><input id="includeArchivedAgencies" type="checkbox"'+(includeArchivedAgencies ? " checked" : "")+'> Include archived</label>'+
-    button("Add agency","addAgencyProfile","plus","btn primary")+'</div>'+
-    '<div id="agencyDirectoryRows">'+agencyDirectoryRows()+'</div></section>';
-}
 function agencyContactLinks(agency) {
   const email=agency.email && '<a href="mailto:'+esc(encodeURIComponent(agency.email).replace(/%40/g,"@"))+'">'+I("mail")+esc(agency.email)+'</a>';
   const number=(agency.phone ?? "").replace(/[\s().-]/g,"");
@@ -2591,7 +2592,7 @@ function agencyDirectoryRows() {
   for (const worker of dir.workers) {
     if (includeArchivedAgencies || !worker.archived) teams.get(worker.agencyId)?.push(worker);
   }
-  const archived='<span class="agency-archived">'+I("archive")+'Archived</span>';
+  const archived='<span class="directory-archived">'+I("archive")+'Archived</span>';
   const rows=sortedAgencies(dir.agencies).map(a=>{
     if (a.archived && !includeArchivedAgencies) return "";
     const team=teams.get(a.id);
@@ -2613,7 +2614,7 @@ function agencyDirectoryRows() {
   const filtered=agencySearch.trim();
   const title=filtered ? "No matches" : dir.agencies.length ? "No active agencies" : "No agencies yet";
   const hint=filtered ? "Try another agency or worker name." : dir.agencies.length ? "Select Include archived to view archived agencies." : "Choose Add agency to create your first directory entry.";
-  return '<div class="agency-directory-empty" role="status">'+I(filtered ? "search" : "building")+'<strong>'+title+'</strong><p>'+hint+'</p></div>';
+  return '<div class="directory-empty" role="status">'+I(filtered ? "search" : "building")+'<strong>'+title+'</strong><p>'+hint+'</p></div>';
 }
 function directoryProfile(type,record,agencyId) {
   const isAgency=type==="agencyProfile", label=isAgency ? "agency" : "worker";
@@ -3552,30 +3553,72 @@ const command = (text, attr, id, icon) =>
   "</button>";
 const roleText = (id) => roleName(data, id);
 let showArchived = false;
-function archiveFilterLabel() {
-  return showArchived ? "Filters · Archived" : "Filters";
+let directorySection = "members";
+const directoryPath = () => directorySection === "agencies" ? "/agencies" : "/staff";
+const directoryKey = () => (window.MaryAccess.sim ? "mh-preview" : "mh") + "-staff-section-" + signedIn.username;
+
+function rememberDirectorySection(section) {
+  directorySection = section;
+  try { localStorage.setItem(directoryKey(), section); } catch {}
+}
+function restoreDirectorySection(path) {
+  if (path === "/agencies") return rememberDirectorySection("agencies");
+  try {
+    if (localStorage.getItem(directoryKey()) === "agencies") directorySection = "agencies";
+  } catch { /* Keep the default when browser storage is unavailable. */ }
+}
+function switchDirectorySection(section) {
+  if (section === directorySection || !closePanel()) return;
+  rememberDirectorySection(section);
+  window.MaryAccess.replaceWeek(directoryPath(), week);
+  content();
+  $("#directoryTab-" + section).focus({preventScroll:true});
+}
+function directoryTab(key, label, icon) {
+  const selected = key === directorySection;
+  return '<button type="button" role="tab" id="directoryTab-'+key+'" data-directory-section="'+key+
+    '" aria-selected="'+selected+'" aria-controls="directoryPanel-'+key+'" tabindex="'+(selected ? 0 : -1)+'">'+I(icon)+label+'</button>';
 }
 function staffList() {
-  return '<div class="pane"><header class="compact-head staff-head"><h3>Staff directory</h3><div class="head-fields">' +
-    staffSearchBox(staffSearch) +
-    '<details class="head-menu" id="archiveFilters"><summary>' + I("filter") + archiveFilterLabel() +
-    '</summary><div class="head-menu-panel"><label><input type="checkbox" id="staffArchiveFilter" ' +
-    (showArchived ? "checked" : "") + '> Include archived staff</label></div></details></div>' +
-    button("Add staff member", "addStaff", "plus", "btn primary head-action") +
-    '</header>'+agencyDirectoryLink()+'<div id="staffRows">' + staffRows() + '</div></div>';
+  const agency = directorySection === "agencies";
+  const search = agency ? '<label class="searchbox">'+I("search")+
+    '<input id="agencySearch" type="search" aria-label="Search agencies and workers" placeholder="Find agency or worker" value="'+esc(agencySearch)+'"></label>'
+    : staffSearchBox(staffSearch);
+  const add = agency ? button("Add agency","addAgencyProfile","plus","btn primary")
+    : button("Add staff member","addStaff","plus","btn primary");
+  return '<section class="staff-directory" aria-labelledby="directoryTitle">'+
+    '<header class="directory-head"><h2 id="directoryTitle">Staff directory</h2>'+add+'</header>'+
+    '<div class="directory-tools"><div class="directory-switch" role="tablist" aria-label="Staff directory">'+
+    directoryTab("members","Staff members","people")+directoryTab("agencies","Agencies","building")+'</div>'+
+    '<div class="directory-filters">'+search+'<label class="directory-archive"><input type="checkbox" id="'+
+    (agency ? "includeArchivedAgencies" : "staffArchiveFilter")+'"'+((agency ? includeArchivedAgencies : showArchived) ? " checked" : "")+
+    '> Include archived</label></div></div>'+
+    '<div role="tabpanel" id="directoryPanel-members" aria-labelledby="directoryTab-members"'+
+    (agency ? ' hidden>' : '><div id="staffRows">'+staffRows()+'</div>')+'</div>'+
+    '<div role="tabpanel" id="directoryPanel-agencies" aria-labelledby="directoryTab-agencies"'+
+    (agency ? '><div id="agencyDirectoryRows">'+agencyDirectoryRows()+'</div>' : ' hidden>')+'</div></section>';
 }
 function staffRows() {
   const matchesQuery = staffSearchMatcher(staffSearch);
   const matches = data.people.filter(p => (showArchived || !isArchived(data,p.id)) && matchesQuery(staffSearchText(p)));
-  return matches.sort(comparePlannerStaff).map(p => {
+  if (!matches.length) {
+    const hint = staffSearch.trim() ? "Try another name or staff ID." : data.people.length ?
+      "Select Include archived to see archived staff." : "Choose Add staff member to create a profile.";
+    return '<div class="directory-empty" role="status">'+I(staffSearch.trim() ? "search" : "people")+
+      '<strong>No matching staff.</strong><p>'+hint+'</p></div>';
+  }
+  return '<ul class="member-list">'+matches.sort(comparePlannerStaff).map(p => {
     const archived = isArchived(data, p.id);
-    return '<div class="listitem flex"><div><strong>' + esc(p.name) +
-      '</strong><div class="sub">' + esc(roleText(roleOn(data, p, week * 7))) +
-      (archived ? ' · Archived' : '') + '</div></div><div class="actions">' +
-      command("Edit profile", "profile", p.id, "pencil") +
-      command(archived ? "Restore" : "Archive", "archiveperson", p.id, archived ? "refresh" : "archive") +
-      '</div></div>';
-  }).join("") || "<p>No matching staff.</p>";
+    const action = archived ? "Restore" : "Archive";
+    return '<li><div class="member-identity"><span class="initials" aria-hidden="true">'+esc(initials(p.name).slice(0,2))+
+      '</span><div><strong>'+esc(p.name)+'</strong><small>'+esc(p.id)+'</small></div></div>'+
+      '<div class="member-role">'+esc(roleText(roleOn(data, p, week * 7)))+
+      (archived ? '<span class="directory-archived">'+I("archive")+'Archived</span>' : '')+'</div>'+
+      '<div class="member-actions"><button class="btn" data-profile="'+esc(p.id)+'" aria-label="Edit profile">'+
+      I("pencil")+'<span>Edit<span class="member-edit-noun"> profile</span></span></button>'+
+      '<button class="btn" data-archiveperson="'+esc(p.id)+'" aria-label="'+action+'" title="'+action+'">'+
+      I(archived ? "refresh" : "archive")+'<span>'+action+'</span></button></div></li>';
+  }).join("")+'</ul>';
 }
 function profileRoleField(person,day,choice) {
   const effective=person && roleOn(data,person,day);
@@ -3594,26 +3637,19 @@ function profileForm(id) {
     m = data.ledger.profiles?.[id] || {};
   decisionForm(
     p ? "Edit profile" : "Add staff member",
-    "Staff directory",
-    field("Name", "staffName", p?.name || "") +
-      alphabeticalSelect(
-        "Sex",
-        "staffSex",
-        ["Not recorded", "Female", "Male", "Other"].map((x) => [x, x]),
-        m.sex || "Not recorded",
-      ) +
+    p ? esc(p.name) : "Staff directory",
+    '<div class="directory-form"><section class="directory-section"><h3>'+I("people")+'Personal details</h3>'+
+      field("Name", "staffName", p?.name || "") +
+      alphabeticalSelect("Sex", "staffSex",
+        ["Not recorded", "Female", "Male", "Other"].map(x => [x, x]), m.sex || "Not recorded") +
       field("Email address (optional)", "staffEmail", m.email || "", "email") +
-      profileRoleField(p,week*7) +
-      (p
-        ? dateField("Role effective from", "roleDay", week * 7)
-        : "") +
+      '</section><section class="directory-section"><h3>'+I("building")+'Employment</h3>' +
+      profileRoleField(p,week*7) + (p ? dateField("Role effective from", "roleDay", week * 7) : "") +
       field("Payroll reference", "payRef", m.payRef || "") +
-      (p
-        ? '<div class="actions">' +
-          command("Contract hours", "contract", id, "clock") +
-          command("Flexible working agreements", "agreements", id, "file") +
-          "</div>"
-        : numHours("Usual weekly contracted hours", "baseHours", 35)),
+      '</section><section class="directory-section"><h3>'+I("clock")+'Working arrangements</h3>' +
+      (p ? '<div class="working-arrangements">'+command("Contract hours", "contract", id, "clock") +
+        command("Flexible working agreements", "agreements", id, "file") + '</div>'
+        : numHours("Usual weekly contracted hours", "baseHours", 35)) + '</section></div>',
     () => ({
       type: "profile",
       person: id || null,
