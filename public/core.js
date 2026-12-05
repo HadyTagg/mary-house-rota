@@ -1000,7 +1000,7 @@ function timeOffConflict(data,shift,category,reference,first,last) {
     scope:{shifts:[shift.id],booking:reference}
   }});
 }
-const bookedTimeOff=category=>["Compassionate leave","Maternity leave"].includes(category);
+export const bookedTimeOff=category=>category==="Compassionate leave" || category==="Maternity leave" || unpaidLeaveTypes.includes(category);
 function weeklyTimeOff(data,person,day) {
   return data.ledger.bookings?.find(b=>b.person===person && b.week===weekOfDay(day) && bookedTimeOff(b.category));
 }
@@ -1122,7 +1122,7 @@ export function validate(data, a, {checkTrainingCapacity=true, agreementOverride
       "Correct the recorded early departure before changing its planned assignment.",
     );
   const away = leaveOnAllocation(data,a,prior).find(r=>!data.shifts.some(s=>s.id===r.id) &&
-    ["Maternity leave","Compassionate leave"].includes(r.absence?.category ?? r.category));
+    bookedTimeOff(r.absence?.category ?? r.category));
   if (away) throw Error("Amend the booked leave before allocating a shift on this date.");
   if (a.status === "Confirmed") {
     if (
@@ -1158,6 +1158,9 @@ export function validate(data, a, {checkTrainingCapacity=true, agreementOverride
   }
 }
 
+const paidLeaveTypes = ["Annual leave", "Compassionate leave", "Maternity leave", "Sick leave"];
+export const unpaidLeaveTypes = ["Dependants’ leave (unpaid)", "Unpaid leave"];
+export const leaveTypes = [...paidLeaveTypes, ...unpaidLeaveTypes];
 export const payColumns = [
   "Care worked",
   "Training attended",
@@ -1165,28 +1168,25 @@ export const payColumns = [
   "Training paid",
   "Contract",
   "Overtime",
-  "Annual leave",
-  "Compassionate leave",
-  "Maternity leave",
-  "Sick leave",
+  ...paidLeaveTypes,
   "Weekend worked",
   "Hours towards contract",
   "Overtime qualifying",
   "Exceptional paid credit",
   "Training to review",
+  ...unpaidLeaveTypes,
 ];
-export const leaveTypes = payColumns.slice(6, 10);
 export const handoverRulesVersion = 4;
 // Project both current and historical payroll snapshots into the manual handover.
 export const handoverColumns = ["Contracted hours", "Total hours", "Variance", "Overtime hours",
-  "Care hours", "Training hours", ...leaveTypes, "Weekend hours", "Exceptional hours"];
+  "Care hours", "Training hours", ...paidLeaveTypes, "Weekend hours", "Exceptional hours", ...unpaidLeaveTypes];
 function payComponents(row) {
   const training = row["Training paid"] ?? row["Training attended"] ?? 0;
   const care = row["Care worked"] ?? ((row["Total worked"] ?? 0) - (row["Training attended"] ?? 0));
   const leave = Object.fromEntries(leaveTypes.map(k => [k, row[k] ?? 0]));
   const exceptional = row["Exceptional paid credit"] ?? 0;
   const towardsContract = care + training;
-  const qualifying = towardsContract + Object.values(leave).reduce((sum,minutes) => sum + minutes, 0);
+  const qualifying = towardsContract + paidLeaveTypes.reduce((sum,type) => sum + leave[type], 0);
   return {care, training, leave, exceptional, towardsContract, qualifying, total:qualifying + exceptional};
 }
 export function handoverRow(row) {
@@ -1198,7 +1198,7 @@ export function handoverRow(row) {
 export function sumReportColumns(rows, columns) {
   const totals = Object.fromEntries(columns.map(column => [column, 0]));
   for (const row of rows)
-    for (const column of columns) totals[column] += row[column];
+    for (const column of columns) totals[column] += row[column] ?? 0;
   return totals;
 }
 // Midnight at the end of a training date is stored at minute 1440.
@@ -1446,11 +1446,11 @@ function* reportTrainingFacts(data,person,planner) {
     const entry=data.ledger.attendance[session.id+"-"+person];
     const recorded=entry && attendanceFacts(session,entry);
     if (planner && pendingTraining(session, person, entry)) {
-      yield attendanceFacts(session,{attended:session.credit});
+      yield {...attendanceFacts(session,{attended:session.credit}),session};
       // A same-day amendment keeps the planned duration until reconciliation.
       if (recorded?.day===session.day) continue;
     }
-    if (recorded) yield recorded;
+    if (recorded) yield {...recorded,session};
   }
 }
 function trainingAdjustedWork(data,entries,person,trainingSlots,legacyPartial) {
@@ -1506,6 +1506,68 @@ export function plannerSessionCards(data,activities,entries) {
       ...a,start:lo-a.day*1440,end:hi-a.day*1440}));
   });
 }
+export function recordedTrainingSickness(data,person,entries,onSick) {
+  trainingHourAdjustments(data,person,entries,false,null,onSick);
+}
+function trainingHourAdjustments(data,person,entries,planner,addHours,onSick) {
+  const trainingSlots = [], unpaidSlots = [], sickSlots = [], legacyPartial = [];
+  for (const facts of reportTrainingFacts(data,person,planner)) {
+    const {event,day,interval,minutes,paidMinutes,recordedOnly}=facts;
+    const attendedCredit=quarter(minutes);
+    for (const [start,end] of facts.unpaidIntervals ?? [])
+      unpaidSlots.push({day,start,end,people:[person]});
+    if (facts.sickInterval) {
+      const [start,end]=facts.sickInterval;
+      const slot={day,start,end,people:[person]};
+      const outside=standaloneSickIntervals(data,person,day,learningInterval(slot),entries);
+      const independent=intervalMinutes(trainingRelease(outside,sickSlots,person));
+      // Round the combined paid duration once, then allocate the balance to sickness.
+      slot.sick=quarter(minutes+independent)-attendedCredit;
+      slot.session=facts.session;
+      addHours?.(day,"Sick leave",slot.sick);
+      sickSlots.push(slot);
+    }
+    if (trainingTimingOutstanding(data,person,facts)) {
+      addHours?.(day,"Training to review",attendedCredit);
+      if (planner) addHours?.(day,"Training paid",attendedCredit);
+      continue;
+    }
+    if (effectiveTrainingContext(event)!=="separate" && minutes>0) {
+      const times = interval ?? (event.start != null ? [event.start,event.end] : null);
+      if (times) {
+        const slot={day,start:times[0],end:times[1],people:[person]};
+        if (recordedOnly)
+          legacyPartial.push({...slot,remaining:attendedCredit});
+        else trainingSlots.push(slot);
+      }
+    }
+    addHours?.(day,"Training attended",attendedCredit);
+    addHours?.(day,"Training paid",planner ? attendedCredit : paidMinutes);
+  }
+  // Move the exact reduction in credited care into sick leave on the shift's
+  // payroll week. This preserves quarter-hour rounding and overnight ownership.
+  const careAfter=slots=>trainingAdjustedWork(data,entries,person,slots,legacyPartial.map(slot=>({...slot})));
+  const beforeUnpaid=unpaidSlots.length ? careAfter(trainingSlots) : null;
+  const beforeSickness=careAfter(trainingSlots.concat(unpaidSlots));
+  const base=trainingSlots.concat(unpaidSlots);
+  let adjustments=beforeSickness;
+  if (onSick) {
+    // Attribute the same rounded care transfer to each course once, including
+    // consecutive short absences on a single shift and duties across midnight.
+    for (const slot of sickSlots) {
+      base.push(slot);
+      const after=careAfter(base);
+      let sick=slot.sick;
+      for (const [id,adjusted] of after) {
+        const before=adjustments.get(id)?.care ?? quarter(entries.get(id).minutes);
+        sick+=Math.max(0,before-adjusted.care);
+      }
+      onSick(slot.session,slot.day,sick);
+      adjustments=after;
+    }
+  } else if (sickSlots.length) adjustments=careAfter(base.concat(sickSlots));
+  return {adjustments,beforeSickness,beforeUnpaid};
+}
 function hoursReport(data,weeks,entries,start,planner,detailPerson) {
   const outcomes = Array.from(entries.values());
   if (!Number.isInteger(weeks) || weeks < 1 || weeks > 5) throw Error("Choose a valid payroll period.");
@@ -1517,49 +1579,10 @@ function hoursReport(data,weeks,entries,start,planner,detailPerson) {
       if (b.person === p.id && b.week != null && rows[b.week - start])
         rows[b.week - start][b.category] += b.weekMinutes;
     }
-    const trainingSlots = [], unpaidSlots = [], sickSlots = [], legacyPartial = [];
-    for (const facts of reportTrainingFacts(data,p.id,planner)) {
-      const {event,day,interval,minutes,paidMinutes,recordedOnly}=facts;
-      const attendedCredit=quarter(minutes);
-      const w = rows[weekOfDay(day) - start];
-      for (const [start,end] of facts.unpaidIntervals ?? [])
-        unpaidSlots.push({day,start,end,people:[p.id]});
-      if (facts.sickInterval) {
-        const [start,end]=facts.sickInterval;
-        const slot={day,start,end,people:[p.id]};
-        const outside=standaloneSickIntervals(data,p.id,day,learningInterval(slot),entries);
-        const independent=intervalMinutes(trainingRelease(outside,sickSlots,p.id));
-        // Round the combined paid duration once, then allocate the balance to sickness.
-        if (w) w["Sick leave"]+=quarter(minutes+independent)-attendedCredit;
-        sickSlots.push(slot);
-      }
-      if (trainingTimingOutstanding(data,p.id,facts)) {
-        if (w) {
-          w["Training to review"] += attendedCredit;
-          if (planner) w["Training paid"] += attendedCredit;
-        }
-        continue;
-      }
-      if (effectiveTrainingContext(event)!=="separate" && minutes>0) {
-        const times = interval ?? (event.start != null ? [event.start,event.end] : null);
-        if (times) {
-          const slot={day,start:times[0],end:times[1],people:[p.id]};
-          if (recordedOnly)
-            legacyPartial.push({...slot,remaining:attendedCredit});
-          else trainingSlots.push(slot);
-        }
-      }
-      if (w) {
-        w["Training attended"] += attendedCredit;
-        w["Training paid"] += planner ? attendedCredit : paidMinutes;
-      }
-    }
-    // Move the exact reduction in credited care into sick leave on the shift's
-    // payroll week. This preserves quarter-hour rounding and overnight ownership.
-    const careAfter=slots=>trainingAdjustedWork(data,entries,p.id,slots,legacyPartial.map(slot=>({...slot})));
-    const beforeUnpaid=unpaidSlots.length ? careAfter(trainingSlots) : null;
-    const beforeSickness=careAfter(trainingSlots.concat(unpaidSlots));
-    const adjustments=sickSlots.length ? careAfter(trainingSlots.concat(unpaidSlots,sickSlots)) : beforeSickness;
+    const {adjustments,beforeSickness,beforeUnpaid}=trainingHourAdjustments(data,p.id,entries,planner,(day,category,minutes)=>{
+      const row=rows[weekOfDay(day)-start];
+      if (row) row[category]+=minutes;
+    });
     const details=detailPerson===p.id ? [] : null;
     const credits=new Map((data.ledger.payCredits ?? []).filter(c=>c.person===p.id && rows[weekOfDay(c.day)-start])
       .map(c=>[JSON.stringify([c.id,c.day]),c]));

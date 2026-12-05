@@ -1803,6 +1803,8 @@ body:has(> #connectionVeil) > :not(#connectionVeil) {
 
 .annual { --bg:#fbecf1; --fg:#69324e; --edge:#eac8d7; --accent:#ad6485; }
 .compassionate { --bg:#f1edf8; --fg:#513663; --edge:#dacadf; --accent:#82609c; }
+.dependants { --bg:#f5f0fa; --fg:#59316e; --edge:#dfd2e8; --accent:#8c5da3; }
+.unpaid-leave { --bg:#fff0f3; --fg:#792640; --edge:#efcbd4; --accent:#b14c6b; }
 .maternity { --bg:#e3f4ef; --fg:#20574b; --edge:#b8dfd2; --accent:#408674; }
 .personrow:has(.leave-chip) > td { vertical-align: top; }
 .chip.leave-chip {
@@ -1985,6 +1987,7 @@ body:has(> #connectionVeil) > :not(#connectionVeil) {
 [data-card-icon="clock"]       { fill: #97cfff; stroke: #245685; }
 [data-card-icon="cal"]         { fill: #5ccfff; stroke: #155877; }
 [data-card-icon="people"]      { fill: #d898ff; stroke: #69378b; }
+[data-card-icon="dependants"]  { fill: #e8b6ff; stroke: #5b3278; }
 [data-card-icon="sprout"]      { fill: #88de67; stroke: #286538; }
 @media (forced-colors: active) {
   [data-card-icon] { fill: Canvas; stroke: CanvasText; }
@@ -3161,7 +3164,8 @@ button.audit-latest:hover { border-color: var(--brand-sky); background: #f8fcff;
   border-radius: 50%;
 }
 .leave-rollup .leave-symbol svg { width: 55%; height: 55%; }
-.leave-rollup .leave-breakdown > div + div { border-inline-start: 1px solid var(--line); }
+.leave-rollup .leave-breakdown > div:not(:nth-child(3n + 1)) { border-inline-start: 1px solid var(--line); }
+.leave-rollup .leave-breakdown { row-gap: 8px; padding-block: 8px; }
 .leave-rollup dt, .leave-item .leave-identity > span { font-size: var(--text-compact); color: var(--muted); }
 .leave-rollup dd, .leave-when { font-variant-numeric: tabular-nums; }
 .leave-list { margin-block-start: 16px; }
@@ -3187,6 +3191,7 @@ button.audit-latest:hover { border-color: var(--brand-sky); background: #f8fcff;
 }
 .leave-symbol { display: grid; place-items: center; }
 .leave-rollup .leave-symbol { padding: 0; }
+.leave-sources { display: grid; justify-items: start; gap: 8px; }
 .leave-item .actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
 .leave-when { font-size: var(--text-compact); }
 .leave-days summary { color: var(--action); cursor: pointer; font-weight: var(--weight-semibold); }
@@ -3244,7 +3249,9 @@ button.audit-latest:hover { border-color: var(--brand-sky); background: #f8fcff;
 @media (max-width: 360px) {
   .leave-rollup .leave-breakdown { grid-template-columns: 1fr; padding-block: 2px; }
   .leave-rollup .leave-breakdown > div { flex-direction: row; align-items: center; gap: 8px; padding: 5px 12px; }
-  .leave-rollup .leave-breakdown > div + div { border-inline-start: 0; border-top: 1px solid var(--line); }
+  .leave-rollup .leave-breakdown > div:nth-child(n) { border-inline-start: 0; }
+  .leave-rollup .leave-breakdown > div + div { border-top: 1px solid var(--line); }
+  .leave-rollup .leave-breakdown { row-gap: 0; }
   .leave-rollup dt { display: flex; gap: 8px; align-items: center; }
 }
 .leave-history .leave-item { grid-template-columns: auto minmax(0,1fr); }

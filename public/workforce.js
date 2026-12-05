@@ -709,7 +709,7 @@ function setBooking(d, input, actor, stamp) {
       !inRange(worked, 1440) ||
       (!shift && (!leave || worked))
     )
-      throw Error("Enter valid paid hours on every included date.");
+      throw Error("Enter valid hours on every included date.");
     if (shift && (worked !== defaults.worked || (!weekly && leave !== expectedLeave)))
       throw Error("Worked and leave hours must match the selected times.");
     const intervals=defaults.intervals;
