@@ -49,11 +49,16 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
         assert expanded > normal
         assert grid.evaluate("e => e.getBoundingClientRect().bottom === innerHeight")
         expect(level).to_have_text("100%")
+        for button, icon in [(zoom_out, "minus"), (zoom_in, "plus")]:
+            expect(button).to_have_text("")
+            expect(button.locator(f'svg[data-icon="{icon}"]')).to_have_count(1)
+        zoom_width = view.get_by_role("group", name="Planner zoom").bounding_box()["width"]
         toolbar_height = leave.bounding_box()["height"]
         for _ in range(4):
             zoom_out.click()
         expect(zoom_out).to_be_disabled()
         expect(level).to_have_text("60%")
+        assert view.get_by_role("group", name="Planner zoom").bounding_box()["width"] == zoom_width
         at_minimum = visible_staff(grid)
         assert at_minimum > expanded
         print(f"{route}, fullscreen at 100% → 60%: {expanded} → {at_minimum} full staff rows", flush=True)

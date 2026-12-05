@@ -2345,9 +2345,32 @@ button.metric-alert:hover { border-color: #bb935d; background: #fbefd9; }
     font-size: var(--text-compact);
   }
   .planner-fullscreen .jump-date { min-height: 32px; }
-  .planner-fullscreen .planner-zoom { display: inline-flex; align-items: center; margin-left: auto; gap: 2px; flex: none; }
-  .planner-zoom .btn { width: 32px; min-height: 32px; padding: 0; }
-  .planner-zoom output { width: 4ch; text-align: center; font-variant-numeric: tabular-nums; }
+  .planner-fullscreen .planner-zoom {
+    display: inline-flex;
+    flex: none;
+    margin-inline-start: auto;
+    border: 1px solid var(--button-line);
+    border-radius: var(--button-radius);
+    background: var(--sky-pale);
+  }
+  .planner-zoom .btn {
+    width: 32px;
+    min-height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .planner-zoom .btn:first-child { border-radius: var(--button-radius) 0 0 var(--button-radius); }
+  .planner-zoom .btn:last-child { border-radius: 0 var(--button-radius) var(--button-radius) 0; }
+  .planner-zoom output {
+    display: grid;
+    place-items: center;
+    min-width: 6ch;
+    padding-inline: 4px;
+    border-inline: 1px solid var(--line);
+    font-variant-numeric: tabular-nums;
+  }
   .planner-fullscreen [data-planner-screen="exit"] { display: inline-flex; }
   .planner-fullscreen .board,
   .planner-fullscreen #content,

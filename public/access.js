@@ -125,10 +125,10 @@ import {currentWeek, isoDay, validWeek} from "./rota-time.js";
   function zoomControls() {
     return '<div class="planner-zoom" role="group" aria-label="Planner zoom">' +
       '<button type="button" class="btn" data-zoom="-10" aria-label="Zoom out" title="Zoom out"' +
-      (plannerZoom === minZoom ? ' disabled' : '') + '>' + uiIcon("minus") + '−</button>' +
+      (plannerZoom === minZoom ? ' disabled' : '') + '>' + uiIcon("minus") + '</button>' +
       '<output aria-label="Planner zoom level">' + plannerZoom + '%</output>' +
       '<button type="button" class="btn" data-zoom="10" aria-label="Zoom in" title="Zoom in"' +
-      (plannerZoom === maxZoom ? ' disabled' : '') + '>' + uiIcon("plus") + '+</button></div>';
+      (plannerZoom === maxZoom ? ' disabled' : '') + '>' + uiIcon("plus") + '</button></div>';
   }
   function fullscreenButton(exit) {
     const label = exit ? "Exit full screen" : "Full screen";
