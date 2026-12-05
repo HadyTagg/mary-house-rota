@@ -7,6 +7,7 @@ const plain = (s) =>
     .replace(/^import [\s\S]*?from ["'][^"']+["'];?\s*/gm, "")
     .replace(/^export \{[^}]+\} from [^;]+;$/gm, "")
     .replace(/^export /gm, "");
+const uiIcons = plain(local("ui-icons.js"));
 const routes = plain(local("manager-routes.js"));
 const time = plain(local("rota-time.js"));
 const core = ["rota-time.js", "core.js", "workforce.js","audit-model.js"].map((n) => plain(local(n))).join("\n");
@@ -26,10 +27,10 @@ const page = (name, app) =>
       (_, file) => "<style>" + local(file) + "</style>",
     )
     .replace('<script type="module" src="/access.js"></script>', () =>
-      inline(bridge + "(()=>{" + routes + "\n" + time + "\n" + plain(local("access.js")) + "})();"),
+      inline(bridge + "(()=>{" + uiIcons + "\n" + routes + "\n" + time + "\n" + plain(local("access.js")) + "})();"),
     )
     .replace(/<script type="module" src="[^"]+"><\/script>/, () =>
-      inline("(()=>{" + plain(local("planner-card.js")) + "\n" + plain(local("staff-picker.js")) + "\n" + app + "})();"),
+      inline("(()=>{" + uiIcons + "\n" + plain(local("planner-card.js")) + "\n" + plain(local("staff-picker.js")) + "\n" + app + "})();"),
     )
     .replaceAll("/martha-trust-logo.png", logoData);
 const pages = {

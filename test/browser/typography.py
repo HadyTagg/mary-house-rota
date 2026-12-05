@@ -8,6 +8,16 @@ from findings import act, disposable_server, launch_browser, tab
 from review13 import with_accounts
 
 
+def check_actions(view):
+    actions = view.locator("button.btn:visible, .mast-link:visible, .head-menu > summary:visible")
+    missing = actions.evaluate_all("""items => items.filter(el =>
+        !el.querySelector('svg[aria-hidden="true"] path') ||
+        el.querySelector('path[d="undefined"]') ||
+        !(el.getAttribute('aria-label') || el.textContent.trim())
+    ).map(el => el.outerHTML)""")
+    assert not missing, missing
+
+
 def run(page, manager, signer, other, reader, staff, navigate, request, decision):
     request(page, "shift", dict(person="MH001", day=0, kind="Night", parts=[[1230, 480]]))
     decision("publish", week=0, reason="Check published shift typography")
@@ -17,6 +27,7 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
         logo = view.get_by_role("img", name="Martha Trust", exact=True)
         expect(logo).to_be_visible()
         logo.evaluate("image => image.decode()")
+        check_actions(view)
     for width in [320, 390, 768, 1440]:
         for host, view in [(page, manager), (reader, staff)]:
             host.set_viewport_size({"width": width, "height": 900})
@@ -33,6 +44,16 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
                 session.send("Page.setFontSizes", {"fontSizes": {"standard": 16}})
                 session.detach()
     expect(manager.locator(".headingline")).to_have_text("Weekly rota")
+    for label, icon in [("Copy week", "copy"), ("Publish week", "publish")]:
+        manager.get_by_role("button", name=label, exact=True).locator(f'svg[data-icon="{icon}"]').click()
+        expect(manager.locator('#drawer [data-action="commitDecision"]')).to_have_text(label)
+        check_actions(manager)
+        act(manager, "close")
+    manager.locator(".card-edit").first.click()
+    manager.get_by_role("button", name="Add note").locator('svg[data-icon="note"]').click()
+    expect(manager.locator("#shiftNote")).to_be_visible()
+    check_actions(manager)
+    act(manager, "close")
     navigate(page, "/settings?week=0")
     expect(manager.locator(".settings-group h2")).to_have_text(["Rota planning", "Payroll", "Staff administration"])
     for width in [320, 390, 768, 1024, 1440]:
@@ -47,13 +68,19 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
         act(manager, action)
         expect(manager.locator("#drawer")).to_be_visible()
         expect(manager.locator("#drawer .eyebrow")).to_have_css("text-transform", "none")
+        check_actions(manager)
         act(manager, "close")
     manager.get_by_role("button", name="Manage accounts").click()
     expect(manager.get_by_role("heading", name="Accounts", exact=True)).to_be_visible()
+    check_actions(manager)
+    navigate(page, "/audit?week=0")
+    expect(manager.locator("#auditExport")).to_be_visible()
+    check_actions(manager)
     navigate(page, "/manager?week=0")
     expect(manager.locator(".tab[data-action=payroll]")).to_have_text("Payroll")
     tab(manager, "payroll")
     expect(manager.locator(".payroll-head h3")).to_have_text("Payroll")
+    check_actions(manager)
     cells = manager.locator(".payScroll th, .payScroll td")
     assert cells.count() > 1
     for medium, size in [("screen", 14), ("print", 10 * 96 / 72)]:

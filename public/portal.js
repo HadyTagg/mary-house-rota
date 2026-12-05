@@ -1,3 +1,4 @@
+import {uiIcon, setButtonLabel} from "./ui-icons.js";
 import {installCardStatuses, plannerCard, trainingCard, cardLine, detailSection, detailTimeline, cardKey, styleOf} from "./planner-card.js";
 import {dateLabel, dayFromDateInput, isoDay, validWeek, weekFromQuery, weekOfDay, clock} from "./rota-time.js";
 import {auditCsv} from "./audit-csv.js";
@@ -51,7 +52,7 @@ function login(reset = false) {
     '" required ' +
     (reset ? 'minlength="12"' : "") +
     '></label><p class="err" role="alert" id="formError"></p><button class="btn primary">' +
-    (reset ? "Save password" : "Sign in") +
+    uiIcon(reset ? "check" : "enter") + (reset ? "Save password" : "Sign in") +
     "</button></form>" +
     (A.sim
       ? '<p class="demo-note">Simulated login · fictional accounts only.<br>Manager: <b>rowan.ellis</b> / <b>Rowan-Demo-26</b></p>'
@@ -139,7 +140,7 @@ function grid() {
           '" aria-expanded="' +
           !collapsed.has(g.role) +
           '">' +
-          (collapsed.has(g.role) ? "▸ " : "▾ ") +
+          uiIcon(collapsed.has(g.role) ? "right" : "down") +
           safe(g.role) +
           ' <span class="rolecount">' +
           g.staff.length +
@@ -230,7 +231,7 @@ async function planner() {
     output = await A.call("planner?week=" + current + "&layout=compact");
   } catch (error) {
     if (turn === request) {
-      board.innerHTML = '<p role="status"></p><button class="btn">Retry week</button>';
+      board.innerHTML = '<p role="status"></p><button class="btn">' + uiIcon("refresh") + 'Retry week</button>';
       board.querySelector("p").textContent = error.message;
       board.querySelector("button").onclick = () => planner().catch(fail);
     }
@@ -293,7 +294,7 @@ async function accounts(message = "") {
   directory = await A.call("accounts");
   header();
   main.innerHTML =
-    '<div class="intro"><div><h1>Accounts</h1><p class="sub">Manage individual sign-ins and access levels.</p></div><button class="btn primary" id="create">Create account</button></div><section class="board pane">' +
+    '<div class="intro"><div><h1>Accounts</h1><p class="sub">Manage individual sign-ins and access levels.</p></div><button class="btn primary" id="create">' + uiIcon("plus") + 'Create account</button></div><section class="board pane">' +
     (message
       ? '<p class="impact" role="status">' + safe(message) + "</p>"
       : "") +
@@ -314,7 +315,7 @@ async function accounts(message = "") {
                 : "Active") +
           '</div></div><button class="btn" data-account="' +
           i +
-          '">Manage</button></div>',
+          '">' + uiIcon("sliders") + 'Manage</button></div>',
       )
       .join("") +
     "</section>";
@@ -361,12 +362,12 @@ function accountForm(a) {
     '<div class="actions"><button class="btn primary" ' +
     (!a && !directory.people.length ? "disabled" : "") +
     ">" +
-    (a ? "Save changes" : "Create account") +
+    uiIcon(a ? "check" : "plus") + (a ? "Save changes" : "Create account") +
     "</button>" +
     (a
-      ? '<button type="button" class="btn" id="reset">Issue temporary password</button>'
+      ? '<button type="button" class="btn" id="reset">' + uiIcon("unlock") + 'Issue temporary password</button>'
       : "") +
-    '<button type="button" class="btn" id="cancel">Cancel</button></div><p class="err" id="formError" role="alert"></p></form></section>';
+    '<button type="button" class="btn" id="cancel">' + uiIcon("x") + 'Cancel</button></div><p class="err" id="formError" role="alert"></p></form></section>';
   const submit = async (action) => {
     const buttons = main.querySelectorAll("button");
     buttons.forEach((b) => (b.disabled = true));
@@ -384,7 +385,7 @@ function accountForm(a) {
           safe(r.username) +
           '</strong>. It expires in 24 hours. They will choose their own password at sign-in.</p><p class="credential">' +
           safe(r.temporaryPassword) +
-          '</p><button class="btn" id="done">Done</button></section>';
+          '</p><button class="btn" id="done">' + uiIcon("check") + 'Done</button></section>';
         dollar("#done").onclick = () => A.go("/accounts?week="+week);
       } else if (a?.username === me.username) A.go("/");
       else {
@@ -416,7 +417,7 @@ async function auditScreen(){
  header();
  main.innerHTML='<section class="pane"><h1>Audit Log</h1><p id="coverage"></p><form id="auditFilters" class="audit-filters">'+
  [["q","Search","search"],["actor","Changed by","text"],["person","Affected staff member","text"],["since","Action from (UTC)","datetime-local"],["until","Action until (UTC)","datetime-local"],["first","Rota or payroll from","date"],["last","Rota or payroll through","date"],["action","Exact action","text"]].map(([id,label,type])=>'<label class="field">'+label+'<input name="'+id+'" type="'+type+'"></label>').join("")+
- '<label class="field">Outcome<select name="outcome"><option value="">All outcomes</option><option>completed</option><option>blocked</option><option>failed</option></select></label><button class="btn primary">Search</button></form><div class="actions"><button class="btn" id="auditExport">Export filtered CSV</button><button class="btn" id="auditPrev">Previous</button><button class="btn" id="auditNext">Next</button></div><p id="auditStatus" role="status"></p><div id="auditRows"></div></section>';
+ '<label class="field">Outcome<select name="outcome"><option value="">All outcomes</option><option>completed</option><option>blocked</option><option>failed</option></select></label><button class="btn primary">' + uiIcon("search") + 'Search</button></form><div class="actions"><button class="btn" id="auditExport">' + uiIcon("download") + 'Export filtered CSV</button><button class="btn" id="auditPrev">' + uiIcon("left") + 'Previous</button><button class="btn" id="auditNext">' + uiIcon("right") + 'Next</button></div><p id="auditStatus" role="status"></p><div id="auditRows"></div></section>';
  const form=dollar("#auditFilters"),box=dollar("#auditRows"),status=dollar("#auditStatus");
  const prev=dollar("#auditPrev"), next=dollar("#auditNext"), exportButton=dollar("#auditExport");
  let filters={},anchor,pages=[],result,serial=0;
@@ -444,7 +445,7 @@ async function auditScreen(){
         const links=document.createElement("div");links.className="actions";el.append(links);
         for(const [label,query] of [["Related operation",{operation:event.operation}],["Previous record event",{id:event.related}],["Preceding payroll unlock",{id:event.lastUnlock}]]){
           if(!Object.values(query)[0])continue;
-          const link=document.createElement("button");link.className="btn";link.textContent=label;links.append(link);
+          const link=document.createElement("button");link.className="btn";setButtonLabel(link, "history", label);links.append(link);
           link.onclick=async()=>{try{link.disabled=true;
             const rows=[]; let cursor;
             do {
@@ -460,7 +461,7 @@ async function auditScreen(){
      if(turn!==serial)return;
      status.textContent=e.message+" ";
      const retry=document.createElement("button");
-     retry.className="btn";retry.textContent="Retry search";retry.onclick=()=>load(nextPages);
+     retry.className="btn";setButtonLabel(retry, "refresh", "Retry search");retry.onclick=()=>load(nextPages);
      status.append(retry);
    }
  }
@@ -535,7 +536,7 @@ async function checkPublishedVersion() {
     notice.id = "newIssue";
     notice.setAttribute("role", "status");
     notice.innerHTML =
-      'A newer planner has been issued. <button class="btn">Load published week</button>';
+      'A newer planner has been issued. <button class="btn">' + uiIcon("refresh") + 'Load published week</button>';
     dollar("#plannerBoard").before(notice);
     notice.querySelector("button").onclick = () => planner().catch(fail);
   } catch {

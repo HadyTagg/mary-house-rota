@@ -1,19 +1,6 @@
 // The face and disclosure are siblings so editing a shift never expands it.
-export const plannerIcons = {
-  early: "M3 17h18 M2 20h20 M7 16a5 5 0 0 1 10 0 M12 3v4 M4 9l3 2 M20 9l-3 2",
-  late: "M3 17h18 M2 20h20 M7 16a5 5 0 0 1 10 0 M12 3v5 M9 5l3 3 3-3",
-  sun: "M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M12 2v3 M12 19v3 M2 12h3 M19 12h3 M5 5l2 2 M17 17l2 2 M5 19l2-2 M17 7l2-2",
-  moon: "M20 15A9 9 0 0 1 9 3a9 9 0 0 0 11 12z",
-  clock: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0 M12 6v6l4 2",
-  book: "m2 9 10-5 10 5-10 5z M5 11v5c4 3 10 3 14 0v-5 M22 9v7",
-  heart: "M20 5a5 5 0 0 0-8 1 5 5 0 0 0-8-1c-3 3-2 6 1 9l7 6 7-6c3-3 4-6 1-9Z",
-  unpaid: "M3 5h18v14H3z M7 12h10",
-  unavailable: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0 M8 12h8",
-  alert: "M11 4 2 20h20L13 4z M12 9v5 M12 17h.01",
-  cal: "M3 5h18v16H3z M7 3v4 M17 3v4 M3 10h18",
-  people: "M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M2 21v-2a7 7 0 0 1 14 0v2 M16 5a4 4 0 0 1 0 7 M18 15c3 1 4 3 4 6",
-  sprout: "M12 21v-7 M12 15C6 15 3 12 3 7c5 0 9 2 9 8Z M12 12c0-6 4-9 9-9 0 6-4 9-9 9Z",
-};
+import {plannerIcons} from "./ui-icons.js";
+export {plannerIcons} from "./ui-icons.js";
 
 export const leaveStyles = {
   "Annual leave": ["annual","cal"],

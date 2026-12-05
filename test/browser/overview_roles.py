@@ -43,8 +43,8 @@ def run(page, manager, second, other, reader, staff, navigate, request, decision
 
     group = section(other,"Daily cover")
     daily = group.locator(".cover-band")
-    expect(daily.locator("td")).to_have_text(["No target", "No target", "✓ Met", "↓ Short",
-                                              "↓ Short", "No target", "No target"])
+    expect(daily.locator("td")).to_have_text(["No target", "No target", "Met", "Short",
+                                              "Short", "No target", "No target"])
     chef = group.get_by_role("row").filter(has=other.get_by_role("rowheader",name="Chef",exact=True))
     expect(chef.locator("td").nth(2)).to_have_text("1 / 1")
     expect(chef.locator("td").nth(3)).to_have_text("↓ 0 / 1")

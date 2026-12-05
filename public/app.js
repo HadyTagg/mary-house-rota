@@ -1,4 +1,5 @@
-import {installCardStatuses, plannerCard, trainingCard, cardLine, detailSection, detailTimeline, cardKey, plannerIcons, leaveStyles, styleOf} from "./planner-card.js";
+import {uiIcon, setButtonLabel} from "./ui-icons.js";
+import {installCardStatuses, plannerCard, trainingCard, cardLine, detailSection, detailTimeline, cardKey, leaveStyles, styleOf} from "./planner-card.js";
 import {weekFromQuery, dayFromDateInput, isoDay, dayOfMinute, weekOfDay, minuteOfDay, wholeMinutesFromHours} from "./rota-time.js";
 import {groupTrainingAttendance, hasUnpublishedChanges} from "./published-planner.js";
 import {installRoleReordering} from "./role-reorder.js";
@@ -47,28 +48,7 @@ import {
   affected,
   validate,
 } from "./core.js";
-const icons = {
-  ...plannerIcons,
-  home: "M3 11 12 3l9 8 M5 10v10h5v-6h4v6h5V10",
-  grid: "M3 4h18v16H3z M3 9h18 M9 9v11 M15 9v11",
-  overview: "M3 5h18v14H3z M3 10h18 M9 5v14 M15 5v14",
-  shield: "M12 3 4 6v6c0 5 4 8 8 10 4-2 8-5 8-10V6z M8 12l3 3 5-6",
-  plus: "M12 5v14 M5 12h14",
-  right: "m9 5 7 7-7 7",
-  left: "m15 5-7 7 7 7",
-  down: "m5 9 7 7 7-7",
-  pencil: "m14 5 5 5 M4 20l4-1 13-13-4-4L4 15z",
-  lock: "M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3 M12 14v3",
-  search: "M20 20l-5-5 M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0",
-  filter: "M3 6h18 M6 12h12 M9 18h6",
-  x: "M5 5l14 14 M19 5 5 19",
-  check: "m4 12 5 5L20 6",
-  arrow: "M4 12h15 M14 7l5 5-5 5",
-};
-const I = (k) =>
-  '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="' +
-  icons[k] +
-  '"/></svg>';
+const I = uiIcon;
 const esc = (s) =>
   String(s ?? "").replace(
     /[&<>"']/g,
@@ -153,14 +133,14 @@ installRoleReordering(main, async (role, target, position) => {
     toast("Role order saved. Refresh to load the updated planner.");
   }
 });
-function button(label, cmd, cls = "btn", icon = "") {
+function button(label, cmd, icon, cls = "btn") {
   return (
     '<button class="' +
     cls +
     '" data-action="' +
     cmd +
     '">' +
-    (icon ? I(icon) : "") +
+    I(icon) +
     label +
     "</button>"
   );
@@ -299,8 +279,8 @@ function render(keep = false) {
     '<div class="intro rota-intro"><div><div class="headingline"><h1>Weekly rota</h1></div>' +
     '<div class="sub rota-meta"><span>Mary House, Hastings</span>' + weekStatusBadge(period) + '</div></div>' +
     window.MaryAccess.weekNavigation(week, weekTitle()) +
-    (tab === "rota" && !period ? '<div class="actions">' + button("Copy week","copyWeek") + button("Publish week","publish") +
-      button("Add shift", "add", "btn primary", "plus") + '</div>' : "") +
+    (tab === "rota" && !period ? '<div class="actions">' + button("Copy week", "copyWeek", "copy") + button("Publish week", "publish", "publish", "btn emphasis") +
+      button("Add shift", "add", "plus", "btn primary") + '</div>' : "") +
     '<div class="metrics" role="group" aria-label="Week summary">' +
     metric("cal", sh.length, sh.length === 1 ? "scheduled shift" : "scheduled shifts", sh.length === 1 ? "Shift" : "Shifts",
       countLabel(new Set(sh.map(s => s.person)).size, "person", "people")) +
@@ -359,7 +339,7 @@ function render(keep = false) {
           .join("") +
         "</select></label></div>" + window.MaryAccess.plannerFullscreenButton + "</div>"
       : "") +
-    (payrollReturn && tab!=="payroll" ? '<div class="source-return">'+button("Return to Payroll","returnPayroll")+'</div>' : "") +
+    (payrollReturn && tab!=="payroll" ? '<div class="source-return">'+button("Return to Payroll", "returnPayroll", "left")+'</div>' : "") +
     '<div id="content"></div></section>';
   content();
   const sc = $(".scroller");
@@ -545,7 +525,7 @@ function content() {
           d +
           '" aria-label="View ' +
           long(d) +
-          '"><span class="dow">' +
+          '">' + I("cal") + '<span class="dow">' +
           dateLabel(d, { weekday: "short" }) +
           '</span><span class="daynum">' +
           dateAt(d).getUTCDate() +
@@ -574,7 +554,7 @@ function content() {
     out +=
       '<tr class="role-row" data-role-key="' + esc(r) + '"><td class="first"><div class="role-heading">' +
       (collapsed.has(r) ? '<button class="role-grip" aria-keyshortcuts="ArrowUp ArrowDown" aria-label="Reorder ' + esc(name) +
-        '" title="Drag to reorder, or use the up and down arrow keys">⠿</button>' : '') +
+        '" title="Drag to reorder, or use the up and down arrow keys">' + I("grip") + '</button>' : '') +
       '<button class="gline" data-group="' + esc(r) +
       '" aria-expanded="' +
       !collapsed.has(r) +
@@ -650,7 +630,7 @@ function content() {
               esc(p.name) +
               ", " +
               short(d) +
-              '">–</button>')) +
+              '">' + I("plus") + '</button>')) +
           "</td>";
       }
       out += "</tr>";
@@ -660,7 +640,7 @@ function content() {
     out +
     "</tbody></table>" +
     (!data.people.length
-      ? '<div class="no-match">Your rota is empty. ' + button("Add staff member", "addStaff") + "</div>"
+      ? '<div class="no-match">Your rota is empty. ' + button("Add staff member", "addStaff", "plus") + "</div>"
       : !matched ? '<p class="no-match">No matching staff</p>' : "") +
     '</div><div class="legend">' +
     ["Early", "Late", "Long day", "Night", ...Object.keys(leaveStyles)]
@@ -711,7 +691,7 @@ function gapCard(g) {
     g.need +
     " in cover" +
     "</p>" + (g.check === "female" ? '<p>Counting roles: ' + g.roles.map(id => esc(roleText(id))).join(", ") + '</p>' : "") + countedCover(g) + '</div>' +
-    (locked ? "" : '<button class="btn" ' + gapAction + '>Add cover</button>') +
+    (locked ? "" : '<button class="btn" ' + gapAction + '>' + I("plus") + 'Add cover</button>') +
     "</div>"
   );
 }
@@ -721,7 +701,8 @@ function sectionHeader(title, actions = "") {
 }
 function agreementWarning(c) {
   const shift = c.firm && data.shifts.find(s => s.id === c.shift);
-  const action = shift ? command(shiftLockedPeriod(data, shift) ? "View shift" : "Edit shift", "edit", shift.id) : "";
+  const locked = shift && shiftLockedPeriod(data, shift);
+  const action = shift ? command(locked ? "View shift" : "Edit shift", "edit", shift.id, locked ? "grid" : "pencil") : "";
   return '<div class="impact warn"><p>' + esc(c.text) + '</p>' + action + '</div>';
 }
 let overviewWeek;
@@ -774,7 +755,7 @@ function overviewRoleSettings() {
 }
 function coverStatusCell(band, index, status) {
   const style = status === "Short" ? "short" : status === "Met" ? "met" : "";
-  const symbol = style === "short" ? "↓ " : style === "met" ? "✓ " : "";
+  const symbol = I(style === "short" ? "alert" : style === "met" ? "check" : "minus");
   const title = band === "Daily" ? "Daily cover" : band;
   return '<td><button type="button" class="cover-status '+style+'" data-cover-band="'+band+
     '" data-cover-index="'+index+'" aria-label="'+esc(title+', '+long(week*7+index)+', '+status+', view breakdown')+'">'+
@@ -871,7 +852,7 @@ function scopeTitle(scope) {
 }
 function lockBanner(period) {
   return '<div class="pay-lock"><span><strong>Payroll locked</strong> · '+periodLabel(period.start??0,period.weeks)+
-    '</span>'+(period.missingReport ? "Restore the missing signed handover to manage this period." : button("View signed handover","lockedPay"+period.weeks))+'</div>';
+    '</span>'+(period.missingReport ? "Restore the missing signed handover to manage this period." : button("View signed handover", "lockedPay"+period.weeks, "file"))+'</div>';
 }
 function bookingStaffFilter(prefix, selected) {
   const search = bookingSearch[prefix];
@@ -893,7 +874,7 @@ function managementHeader(title, label, action, prefix, scope, person) {
     (expandedBookingFilters === prefix) + '">' + I("filter") + esc(summary) + '</button>' +
     '<div class="head-fields booking-filters" id="bookingFilters">' + staff +
     select("Show",prefix+"Scope",bookingScopes,scope) + '</div>' +
-    (scope==="week" && payrollLocked(data.ledger,week*7) ? "" : button(label,action,"btn primary head-action","plus")) +
+    (scope==="week" && payrollLocked(data.ledger,week*7) ? "" : button(label, action, "plus", "btn primary head-action")) +
     '</header>';
 }
 document.addEventListener("click", event => {
@@ -964,7 +945,7 @@ function training() {
       '</strong><div class="sub">Scheduled ' + short(s.day) + ' · ' + sessionTime(s) +
       (!booked && attendance.some(a=>a.title!==s.title) ? " · "+esc(s.title) : "") + '</div>' +
       attendance.map(a=>'<div class="sub">'+esc(a.text)+'</div>').join("") + '<small>'  + countLabel(s.people.length,"attendee","attendees") + ' · ' + bookedTrainingDuration(s) +
-      ' per person</small></div>' + command("View session","session",s.id) + '</div>').join("") ||
+      ' per person</small></div>' + command("View session", "session", s.id, "book") + '</div>').join("") ||
       "<p>No training matches this selection.</p>") + "</div>";
 }
 function panel(title, kicker, body, foot = "", focus = true) {
@@ -1210,7 +1191,7 @@ function editorForm(focus = true) {
       '<label class="field" id="exceptionReasonField" hidden>Manager reason<input id="exceptionReason" maxlength="500"></label></div>' +
       agreementOverrideHistory(a.id) +
       (a.id ? noteDisplay(data.ledger.shiftNotes?.[a.id]) +
-        command(data.ledger.shiftNotes?.[a.id] ? "Edit note" : "Add note","shiftnote",a.id) : "") +
+        command(data.ledger.shiftNotes?.[a.id] ? "Edit note" : "Add note", "shiftnote", a.id, "note") : "") +
       (a.id && a.status === "Confirmed" ? shiftOutcomePanel(a) : "") +
       staffSelect(
         "who",
@@ -1231,9 +1212,9 @@ function editorForm(focus = true) {
       '<p class="badge-line" id="creditHint" aria-live="polite"></p>' +
       (a.id ? "" : shiftNoteField(a.shiftNote)) +
       '<div id="error" role="alert" class="err"></div>',
-    (a.id ? command("Delete shift", "withdraw", a.id) : "") +
-      button("Cancel", "close") +
-      button('<span id="shiftSaveLabel">Save shift</span>', "save", "btn primary", "check"),
+    (a.id ? command("Delete shift", "withdraw", a.id, "trash") : "") +
+      button("Cancel", "close", "x") +
+      button('<span id="shiftSaveLabel">Save shift</span>', "save", "check", "btn primary"),
     focus,
   );
   impact();
@@ -1267,7 +1248,7 @@ function agreementOverrideHistory(id, readOnly = false) {
     '<p>' + esc(o.stamp.replace("T"," ").slice(0,16)) + ' UTC · ' + esc(o.actor) + ' · ' + esc(o.status) + '</p><p>' +
     esc(o.summary) + '</p><p>' + esc(o.reason) + '</p>' +
     (o.endedBy ? '<p>Withdrawn by ' + esc(o.endedBy) + ' · ' + esc(o.endedAt.slice(0,10)) + '</p>' : "") +
-    (!readOnly && o.status === "Approved" ? command("Withdraw override", "withdrawapproval", o.id) : "")).join("") + '</details>';
+    (!readOnly && o.status === "Approved" ? command("Withdraw override", "withdrawapproval", o.id, "unavailable") : "")).join("") + '</details>';
 }
 function pendingAgreementOverride() {
   if ($("#overrideFirm")?.checked)
@@ -1382,7 +1363,7 @@ function quickShift(person, day = week * 7) {
       dateField("Shift date", "quickDay", day) +
       '<p class="sub">Choose a shift to add it to the working rota.</p><div class="quick-shifts" id="quickOptions"></div>' +
       '<div id="error" class="err" role="alert"></div>',
-    button("Other shift options", "quickDetails", "btn"),
+    button("Other shift options", "quickDetails", "sliders"),
   );
   const candidate = (kind) => {
     const [s, e, credit] = shiftTemplates(data, readDay("quickDay"))[kind];
@@ -1506,8 +1487,8 @@ function sessionPanel(id) {
       (needTimes.length
         ? '<p class="impact">Training timing unresolved. Enter attendance times or record absence for '+needTimes.map(p=>esc(p.name)).join(", ")+'.</p>'
         : "") +
-      (period ? lockBanner(period) : '<div class="actions">' + command("Amend training session", "editsession", s.id) +
-      (deletionLock ? "" : command("Delete training session","deletesession",s.id)) + "</div>") +
+      (period ? lockBanner(period) : '<div class="actions">' + command("Amend training session", "editsession", s.id, "pencil") +
+      (deletionLock ? "" : command("Delete training session", "deletesession", s.id, "trash")) + "</div>") +
       (!period && deletionLock ? '<p class="sub">Deleting this session would remove attendance from the signed handover for '+
         periodLabel(deletionLock.start??0,deletionLock.weeks)+'.</p>' : "") +
       [
@@ -1559,7 +1540,7 @@ function sessionPanel(id) {
             s.id +
             "," +
             id +
-            '">Record attendance</button>') + "</div>"
+            '">' + I("clock") + 'Record attendance</button>') + "</div>"
           );
         })
         .join(""),
@@ -1717,7 +1698,7 @@ async function reloadSavedShift(shift) {
       "Shift saved",
       "Working rota",
       "<p>The shift was saved. The updated rota could not be loaded.</p>",
-      button("Reload saved rota", "recoverSaved", "btn primary"),
+      button("Reload saved rota", "recoverSaved", "refresh", "btn primary"),
     );
     return false;
   }
@@ -1758,7 +1739,7 @@ async function save(a) {
         retryShift=request;
         panel("Confirm shift save","Working rota",
           '<p id="error">The response was lost. Retry the same save to confirm the shift and revision.</p>',
-          button("Retry same save","save","btn primary"));
+          button("Retry same save", "save", "refresh", "btn primary"));
         return;
       }
       if (retryShift) {
@@ -1966,7 +1947,7 @@ document.addEventListener("change", (ev) => {
   if (ev.target.id === "staffArchiveFilter") {
     showArchived = ev.target.checked;
     $("#staffRows").innerHTML = staffRows();
-    $("#archiveFilters summary").textContent = archiveFilterLabel();
+    setButtonLabel($("#archiveFilters summary"), "filter", archiveFilterLabel());
     return;
   }
   if (ev.target.id === "trainingScope" || ev.target.id === "trainingStaff") {
@@ -2103,7 +2084,7 @@ async function showRecoveredDecision() {
   rememberDecision(null);
   panel(receipt ? esc(savedMessage(receipt)) : "Previous save was not recorded","Save status",
     receipt ? "<p>Your previous save completed.</p>" : "<p>Reopen the form to submit your change.</p>",
-    button("Close","close","btn primary"));
+    button("Close", "close", "x", "btn primary"));
 }
 const numHours = (label, id, n) =>
   field(label, id, n, "number", 'min="0" step="any"');
@@ -2130,6 +2111,10 @@ function watchBookingLock(getPeriod) {
   form.addEventListener("input",check);
   check();
 }
+function decisionActions(label, icon, style = "btn primary", dismiss = "Cancel") {
+  return button(dismiss, "close", "x") + button(label, "commitDecision", icon, style);
+}
+
 let refreshAttendanceLock;
 function decisionForm(title, context, body, collect, footer) {
   refreshAttendanceLock=null;
@@ -2139,8 +2124,7 @@ function decisionForm(title, context, body, collect, footer) {
     title,
     context,
     body + '<div class="err" id="decisionError" role="alert"></div>',
-    footer ?? button("Cancel", "close") +
-      button("Save", "commitDecision", "btn primary"),
+    footer ?? decisionActions("Save", "check"),
   );
 }
 function openPublish() {
@@ -2155,6 +2139,7 @@ function openPublish() {
           .join("") +
         field("Reason for publishing with gaps", "pubReason", "") + publicationList(),
       () => ({ type: "publish", week, reason: $("#pubReason").value }),
+      decisionActions("Publish week", "publish"),
     );
 }
 function publicationList() {
@@ -2320,21 +2305,21 @@ function entrySummary(record) {
 let handoverChoice = "open", payStart = null;
 function settingsView() {
   const start = payStart ?? nextPayrollStart(data.ledger,week,periodWeeks);
-  const link = '<button class="btn" data-access="/accounts?week='+week+'">Manage accounts</button>';
+  const link = '<button class="btn" data-access="/accounts?week='+week+'">' + I("people") + 'Manage accounts</button>';
   const item = (title, detail, action) =>
     '<div class="setting-item"><div><h3>' + title + '</h3><p>' + detail + '</p></div>' + action + '</div>';
   const group = (title, items) =>
     '<section class="settings-group"><h2>' + title + '</h2><div class="settings-items">' + items + '</div></section>';
   return '<div class="intro"><h1>Settings</h1></div><div class="settings-list">' +
     group("Rota planning",
-      item("Shift times", "Default start and finish times for each shift.", button("Edit shift times","shiftSettings")) +
-      item("Staffing targets", "Required cover by role and minimum female staffing for each shift.", button("Edit staffing targets","rules")) +
-      item("Shift overview", "Choose which roles appear under Early, Late, Night and Daily cover for all managers.", button("Choose overview roles","overviewRoles"))) +
+      item("Shift times", "Default start and finish times for each shift.", button("Edit shift times", "shiftSettings", "clock")) +
+      item("Staffing targets", "Required cover by role and minimum female staffing for each shift.", button("Edit staffing targets", "rules", "shield")) +
+      item("Shift overview", "Choose which roles appear under Early, Late, Night and Daily cover for all managers.", button("Choose overview roles", "overviewRoles", "overview"))) +
     group("Payroll",
-      item("Payroll period", periodLabel(start,start+periodWeeks), button("Edit payroll period","editPeriod")) +
-      item("Friday Long day weekend hours", hours(fridayLongMinutes(data,week*7+4))+" h of weekend credit for a full Friday Long day.", button("Edit weekend hours","weekendSettings"))) +
+      item("Payroll period", periodLabel(start,start+periodWeeks), button("Edit payroll period", "editPeriod", "cal")) +
+      item("Friday Long day weekend hours", hours(fridayLongMinutes(data,week*7+4))+" h of weekend credit for a full Friday Long day.", button("Edit weekend hours", "weekendSettings", "clock"))) +
     group("Staff administration",
-      item("Staff roles", "Create, rename or archive rota roles.", button("Manage roles","manageRoles")) +
+      item("Staff roles", "Create, rename or archive rota roles.", button("Manage roles", "manageRoles", "people")) +
       item("Accounts", "Manage sign-ins, passwords and access levels.", link)) + '</div>';
 }
 function displayedHandover() {
@@ -2384,14 +2369,14 @@ function returnToPayroll() {
 function paySourceButtons(entry) {
   const category=entry.absence?.category ?? entry.category;
   const plannedLeave=leaveTypes.includes(category) && category!=="Sick leave";
-  const attendance=plannedLeave ? "" : command("Open on planner","actual",entry.id);
-  const leave=plannedLeave || entry.annualMinutes!=null ? command("Open in Leave","payleave",entry.id) : "";
+  const attendance=plannedLeave ? "" : command("Open on planner", "actual", entry.id, "grid");
+  const leave=plannedLeave || entry.annualMinutes!=null ? command("Open in Leave", "payleave", entry.id, "cal") : "";
   return attendance+leave;
 }
 function payEntryActions(entry) {
   if (!entry.id) return "";
   return '<div class="actions">'+(entry.creditOnly ? "" : paySourceButtons(entry))+
-    '<button class="btn" data-paycredit="'+esc(entry.id)+'" data-day="'+entry.day+'">Exceptional paid hours</button></div>';
+    '<button class="btn" data-paycredit="'+esc(entry.id)+'" data-day="'+entry.day+'">' + I("clock") + 'Exceptional paid hours</button></div>';
 }
 function openExceptionalPay(id,day) {
   const person=selectedPerson;
@@ -2427,7 +2412,7 @@ function payrollView({periods,start,end,locked,openVersion,record}) {
   const conflict = payrollOverlap(data.ledger,start,end,true);
   if (!locked && conflict) return '<div class="pane pay">'+sectionHeader("Payroll")+
     '<p class="impact">The configured period overlaps a signed handover for '+periodLabel(conflict.start ?? 0,conflict.weeks)+
-    '.</p>'+button("Choose payroll dates","editPeriod")+select("Handover version","handoverChoice",options,handoverChoice)+'</div>';
+    '.</p>'+button("Choose payroll dates", "editPeriod", "cal")+select("Handover version","handoverChoice",options,handoverChoice)+'</div>';
   const report = locked?.report || periodReport(data, start, end, selectedPerson);
   if (selectedPerson && !report.some(p=>p.id===selectedPerson)) selectedPerson="";
   const rows = report.filter((p) => !selectedPerson || p.id === selectedPerson);
@@ -2450,15 +2435,15 @@ function payrollView({periods,start,end,locked,openVersion,record}) {
       p.name + " · " + (p.payRef || p.id + " · missing payroll reference")])],
     selectedPerson,
   );
-  const handoverOptions = '<details class="head-menu"><summary>Handover options</summary><div class="head-menu-panel">' +
+  const handoverOptions = '<details class="head-menu"><summary>' + I("sliders") + 'Handover options</summary><div class="head-menu-panel">' +
     (periods.length ? select("Handover version", "handoverChoice", options, handoverChoice) : "") +
     '<button class="btn" data-action="printPay" data-person="'+esc(selectedPerson)+'" data-first="'+(start*7)+
-    '" data-last="'+(end*7-1)+'" data-record="'+esc(record)+'"'+(printingHandover ? ' disabled' : '')+'>Print handover</button>' +
+    '" data-last="'+(end*7-1)+'" data-record="'+esc(record)+'"'+(printingHandover ? ' disabled' : '')+'>' + I("print") + 'Print handover</button>' +
     '</div></details>';
   const payrollActions =
     (open ? '<button class="btn" data-action="closePay"'+(pendingTraining.length ? ' disabled aria-describedby="pendingTraining"' : '')+'>'+
-      (openVersion && openVersion.start===start ? "Re-sign unlocked period" : "Sign off period")+'</button>' : "") +
-    (latest && !openVersion ? button("Unlock period", "unlockPay") : "");
+      I("check") + (openVersion && openVersion.start===start ? "Re-sign unlocked period" : "Sign off period")+'</button>' : "") +
+    (latest && !openVersion ? button("Unlock period", "unlockPay", "unlock") : "");
   return (
     '<div class="pane pay'+(selectedPerson ? ' individual-pay' : '')+'"><header class="section-head compact-head payroll-head"><h3>Payroll</h3><div class="head-fields">' +
     staffControl + handoverOptions + '</div>' + payrollActions + '</header><p class="period-dates">' +
@@ -2501,7 +2486,7 @@ function payrollView({periods,start,end,locked,openVersion,record}) {
       : "") +
     (pendingTraining.length ? '<details class="training-review" id="pendingTraining"><summary>Reconcile training attendance before sign-off · '+
       countLabel(pendingTraining.length,"record","records")+'</summary><ul>'+pendingTraining.map(r=>
-        '<li>'+command(r.person+' · '+r.title+' · '+short(r.day)+(r.reason?' · '+r.reason:''),"paytraining",JSON.stringify([r.session,r.personId,r.day]))+'</li>').join("")+'</ul></details>' : "") +
+        '<li>'+command(r.person+' · '+r.title+' · '+short(r.day)+(r.reason?' · '+r.reason:''), "paytraining", JSON.stringify([r.session,r.personId,r.day]), "book")+'</li>').join("")+'</ul></details>' : "") +
     (issues.length
       ? '<p class="impact">Missing or duplicate payroll references: ' +
         esc(issues.join(", ")) +
@@ -2517,7 +2502,7 @@ function payrollView({periods,start,end,locked,openVersion,record}) {
         (p) =>
           selectedPerson ? p.rows.map((w,i) => row(
             "Week " + (i+1) + " · " + short((start+i)*7) + " – " + short((start+i)*7+6),handoverRow(w))).join("") :
-            row('<button data-personpay="' + esc(p.id) + '">' + esc(p.name) + ' · ' +
+            row('<button data-personpay="' + esc(p.id) + '">' + I("file") + esc(p.name) + ' · ' +
               esc(p.payRef || p.id + " · missing payroll reference") + '</button>',handoverRow(p.total))
       ).join("") + '</tbody><tfoot>' +
     row(selectedPerson ? "Period total" : "All staff total",
@@ -2600,7 +2585,8 @@ function openWithdrawal(a,reason="") {
   decisionForm("Delete shift",short(a.day),
     "<p>" + shiftRemovalLabel(a) + " · " + esc(a.status) + "</p><p>Deleting removes this assignment from the working rota.</p>" +
     removalDetails(a,impact) + field("Reason for deletion","withdrawReason",reason),
-    () => ({type:"withdraw",id:a.id,shiftRev:a.rev,reviewedWithdrawal:impact.review,reason:$("#withdrawReason").value}));
+    () => ({type:"withdraw",id:a.id,shiftRev:a.rev,reviewedWithdrawal:impact.review,reason:$("#withdrawReason").value}),
+    decisionActions("Delete shift", "trash", "btn danger"));
 }
 function openOverrideWithdrawal(id) {
   let impact;
@@ -2615,7 +2601,7 @@ function openOverrideWithdrawal(id) {
       conflicts.map(c=>"<p>"+esc(c.text)+"</p>").join("") + removalDetails(shift,removal) :
       "<p>This shift can stay assigned under the current agreements and approvals.</p>"),
     () => ({type:"withdrawAgreementOverride",id,rev,reviewedWithdrawal:removal?.review ?? null}),
-    button("Cancel","close") + button(label,"commitDecision",removal ? "btn danger" : "btn primary"));
+    decisionActions(label, "unavailable", "btn danger"));
 }
 document.addEventListener("click", (e) => {
   const b = e.target.closest("button");
@@ -2631,8 +2617,8 @@ document.addEventListener("click", (e) => {
     decisionForm("Unlock payroll period",periodLabel(start,end),
       "<p>Managers can edit this period again. Signed v"+period.version+" stays available to view and print.</p>"+
       field("Reason for unlocking","unlockReason",""),
-      () => ({type:"unlock",weeks:end,version:period.version,reason:$("#unlockReason").value}));
-    drawer.querySelector('[data-action="commitDecision"]').textContent="Unlock period";
+      () => ({type:"unlock",weeks:end,version:period.version,reason:$("#unlockReason").value}),
+      decisionActions("Unlock period", "unlock"));
   }
 });
 document.addEventListener("change", (ev) => {
@@ -2665,7 +2651,7 @@ document.addEventListener("click", async (ev) => {
   if(cmd==="copyWeek"){
     decisionForm("Copy allocated shifts",weekTitle(),dateField("Destination week","copyTo",(week+1)*7)+
       "<p>Copy the planned shifts for the entire team. Leave, sickness and training are entered separately.</p>",
-      ()=>({type:"copyWeek",week,to:weekOfDay(readDay("copyTo"))}));
+      ()=>({type:"copyWeek",week,to:weekOfDay(readDay("copyTo"))}), decisionActions("Copy week", "copy"));
     return;
   }
   if (cmd === "editPeriod") {
@@ -2696,10 +2682,7 @@ document.addEventListener("click", async (ev) => {
       "</p><p>Remove this session from Training and the working rota. This removes "+
       countLabel(removal.count,"attendance record","attendance records")+" and "+
       hours(removal.paid)+" h of training credit"+(removal.sick ? " and "+hours(removal.sick)+" h of sick leave" : "")+". Cover and payroll will be recalculated.</p>",
-      () => ({type:"deleteTraining",id:session.id}));
-    const confirmButton=drawer.querySelector('[data-action="commitDecision"]');
-    confirmButton.textContent="Delete session";
-    confirmButton.className="btn danger";
+      () => ({type:"deleteTraining",id:session.id}), decisionActions("Delete session", "trash", "btn danger"));
     return;
   }
   if (cmd === "printPay") {
@@ -2874,6 +2857,7 @@ document.addEventListener("click", async (ev) => {
     if (drawer.dataset.saving) return;
     const formBody = drawer.querySelector(".drawer-main");
     b.dataset.confirmLabel ??= b.textContent;
+    b.dataset.confirmIcon ??= b.querySelector("svg").dataset.icon;
     drawer.dataset.saving="true";
     formBody.inert = true;
     b.disabled = true;
@@ -2888,7 +2872,7 @@ document.addEventListener("click", async (ev) => {
           retryDecision=null;
           rememberDecision(null);
           drawer.querySelectorAll("[data-retry-lock]").forEach(el=>{el.disabled=false;delete el.dataset.retryLock;});
-          b.textContent=b.dataset.confirmLabel;
+          setButtonLabel(b, b.dataset.confirmIcon, b.dataset.confirmLabel);
           if (error.status===409 && input.type==="deleteAgreement") {
             await reload();
             agreementList(input.person);
@@ -2926,7 +2910,7 @@ document.addEventListener("click", async (ev) => {
         }
         retryDecision=input;
         drawer.querySelectorAll(".drawer-main input:enabled,.drawer-main select:enabled,.drawer-main textarea:enabled").forEach(el=>{el.disabled=true;el.dataset.retryLock="true";});
-        b.textContent="Retry same save";
+        setButtonLabel(b, "refresh", "Retry same save");
         throw Error("The save response was lost. Retry this same save to confirm the result.");
       }
       if (input.type==="close") handoverChoice=(receipt.weeks ?? input.weeks)+"/"+(receipt.version ?? (input.resignVersion || 0)+1);
@@ -2940,7 +2924,7 @@ document.addEventListener("click", async (ev) => {
         weekMemo=null;
         panel(input.type==="publish" ? "Week published" : "Changes saved","Manager workspace",
           "<p>Your change was saved. "+esc(savedMessage(receipt))+". Reload to see the updated records.</p>",
-          button("Reload saved rota","recoverSaved","btn primary"));
+          button("Reload saved rota", "recoverSaved", "refresh", "btn primary"));
         return;
       }
       rememberDecision(null);
@@ -3033,7 +3017,7 @@ function editRecordedHours(id,leaveEdit=false) {
         dayOfMinute(displayedParts[1][0])-dayOfMinute(displayedParts[0][0]) : "") + '<p class="sub">If only one interval was worked, leave the other pair empty.</p>' : "") +
       '</div>' +
       (source ? '<p class="sub" id="actualDates"></p><p class="badge-line" id="actualPremium"></p>' : "") +
-      (leaveEdit && source ? '<div class="attendance-action">'+command("Change to part-shift leave","departure",id)+'</div>' : "")+
+      (leaveEdit && source ? '<div class="attendance-action">'+command("Change to part-shift leave", "departure", id, "clock")+'</div>' : "")+
       (a.review
         ? '<p class="impact">Plan changed. Review attendance and weekend credit before sign-off.' +
           (Number.isFinite(recordedWeekend) ? " The previous record shows "+hours(recordedWeekend)+" weekend hours before training deductions." : "") +
@@ -3191,13 +3175,13 @@ function sessionTime(s) {
 }
 function dateField(label,id,day) { return field(label,id,isoDay(day),"date","required"); }
 function readDay(id) { return dayFromDateInput($("#"+id).valueAsNumber); }
-const command = (text, attr, id, icon = "") =>
+const command = (text, attr, id, icon) =>
   '<button class="btn" data-' +
   attr +
   '="' +
   esc(id) +
   '">' +
-  (icon ? I(icon) : "") +
+  I(icon) +
   esc(text) +
   "</button>";
 const roleText = (id) => roleName(data, id);
@@ -3208,27 +3192,23 @@ function archiveFilterLabel() {
 function staffList() {
   return '<div class="pane"><header class="compact-head staff-head"><h3>Staff directory</h3><div class="head-fields">' +
     staffSearchBox(staffSearch) +
-    '<details class="head-menu" id="archiveFilters"><summary>' + archiveFilterLabel() +
+    '<details class="head-menu" id="archiveFilters"><summary>' + I("filter") + archiveFilterLabel() +
     '</summary><div class="head-menu-panel"><label><input type="checkbox" id="staffArchiveFilter" ' +
     (showArchived ? "checked" : "") + '> Include archived staff</label></div></details></div>' +
-    button("Add staff member", "addStaff", "btn primary head-action", "plus") +
+    button("Add staff member", "addStaff", "plus", "btn primary head-action") +
     '</header><div id="staffRows">' + staffRows() + '</div></div>';
 }
 function staffRows() {
   const matches = data.people.filter(p => (showArchived || !isArchived(data,p.id)) && matchesStaff(p, staffSearch));
-  return matches
-      .map(
-        (p) =>
-          '<div class="listitem flex"><div><strong>' +
-          esc(p.name) +
-          '</strong><div class="sub">' +
-          esc(roleText(roleOn(data, p, week * 7))) +
-          (isArchived(data,p.id) ? ' · Archived' : '') + '</div></div><div class="actions">' +
-          command("Edit profile", "profile", p.id) +
-          command(isArchived(data,p.id) ? "Restore" : "Archive", "archiveperson", p.id) +
-          "</div></div>",
-      )
-      .join("") || "<p>No matching staff.</p>";
+  return matches.map(p => {
+    const archived = isArchived(data, p.id);
+    return '<div class="listitem flex"><div><strong>' + esc(p.name) +
+      '</strong><div class="sub">' + esc(roleText(roleOn(data, p, week * 7))) +
+      (archived ? ' · Archived' : '') + '</div></div><div class="actions">' +
+      command("Edit profile", "profile", p.id, "pencil") +
+      command(archived ? "Restore" : "Archive", "archiveperson", p.id, archived ? "refresh" : "archive") +
+      '</div></div>';
+  }).join("") || "<p>No matching staff.</p>";
 }
 function profileRoleField(person,day,choice) {
   const effective=person && roleOn(data,person,day);
@@ -3263,8 +3243,8 @@ function profileForm(id) {
       field("Payroll reference", "payRef", m.payRef || "") +
       (p
         ? '<div class="actions">' +
-          command("Contract hours", "contract", id) +
-          command("Flexible working agreements", "agreements", id) +
+          command("Contract hours", "contract", id, "clock") +
+          command("Flexible working agreements", "agreements", id, "file") +
           "</div>"
         : numHours("Usual weekly contracted hours", "baseHours", 35)),
     () => ({
@@ -3290,7 +3270,7 @@ function manageRoles() {
   panel(
     "Manage roles",
     "Settings",
-    button("Create role", "newRole", "btn primary", "plus") +
+    button("Create role", "newRole", "plus", "btn primary") +
       roleList(data)
         .map(
           (r) =>
@@ -3298,7 +3278,7 @@ function manageRoles() {
             esc(r.name) +
             (r.archived ? " · Archived" : "") +
             "</span>" +
-            command("Edit role", "editrole", r.id) +
+            command("Edit role", "editrole", r.id, "pencil") +
             "</div>",
         )
         .join(""),
@@ -3418,7 +3398,7 @@ function agreementList(id) {
     command("Add agreement", "agreement", id, "plus") +
       (agreements.map(a => '<div class="listitem">' + agreementDetails(a) + '<div class="actions">' +
         command("Edit", "agreement", id + "," + a.id, "pencil") +
-        command("Delete", "deleteagreement", a.id) + '</div></div>').join("") ||
+        command("Delete", "deleteagreement", a.id, "trash") + '</div></div>').join("") ||
         "<p>No flexible working agreements recorded.</p>"),
   );
 }
@@ -3429,7 +3409,7 @@ function confirmAgreementDeletion(key) {
   decisionForm("Delete agreement?", esc(getPerson(person).name),
     agreementDetails(agreement) + "<p>The planner will stop checking this rule. Existing shifts and published rotas are kept.</p>",
     () => ({type:"deleteAgreement",person,id,rev}),
-    command("Cancel","agreements",person) + button("Delete agreement","commitDecision","btn danger"));
+    command("Cancel", "agreements", person, "x") + button("Delete agreement", "commitDecision", "trash", "btn danger"));
   showDecisionLock(lockedPeriod(data.ledger, agreement.from, agreement.to));
 }
 const dayNames = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -3505,7 +3485,7 @@ function agreementForm(id, key) {
       '<p class="sub">A run includes earlier shifts on any weekday, even across weeks. Two shifts starting on the same day count twice. A day with no shift starting breaks the run.</p></details>' +
       '<details class="agreement-section"' + (a?.notes ? ' open' : '') + '><summary>Private notes</summary>' +
       field("Private agreement notes", "agreeNotes", a?.notes || "", "text", 'maxlength="1000"') +
-      '</details><button type="button" class="btn" id="reviewAgreement">Check existing shifts</button>' +
+      '</details><button type="button" class="btn" id="reviewAgreement">' + I("shield") + 'Check existing shifts</button>' +
       '<div id="agreementReview" role="status"></div>',
     () => ({
       type: "agreement",
@@ -3524,7 +3504,7 @@ function agreementForm(id, key) {
       maxShifts: optionalLimit("agreeMax"),
       notes: $("#agreeNotes").value,
     }),
-    command("Cancel","agreements",id) + button("Save","commitDecision","btn primary"),
+    command("Cancel", "agreements", id, "x") + button("Save", "commitDecision", "check", "btn primary"),
   );
   function optionalLimit(id, asHours = false) {
     const input = $("#" + id);
@@ -3702,16 +3682,12 @@ function sicknessForm(a, b) {
       absenceReasonField(b ? b.absenceReason : legacy ? original.absenceReason : "") +
       '<div id="sickPreview" class="impact" aria-live="polite"></div>' +
       (b
-        ? command(
-            b.rows[0].original?.absence?.category === "Sick leave" ||
+        ? command(b.rows[0].original?.absence?.category === "Sick leave" ||
               b.rows[0].original?.category === "Sick leave"
               ? "Restore previous sickness"
-              : "Cancel sickness",
-            "cancelbooking",
-            b.id,
-          )
+              : "Cancel sickness", "cancelbooking", b.id, "unavailable")
         : legacy
-          ? command("Cancel existing sickness", "clearlegacy", a.id)
+          ? command("Cancel existing sickness", "clearlegacy", a.id, "unavailable")
           : ""),
     () => ({
       type: "booking",
@@ -3807,9 +3783,9 @@ function leaveDateSummary(entry) {
 }
 function leaveActions(entry) {
   if (entry.booking && !entry.locked) {
-    return command("Amend booking","booking",entry.booking)+command("Cancel booking","cancelbooking",entry.booking);
+    return command("Amend booking", "booking", entry.booking, "pencil")+command("Cancel booking", "cancelbooking", entry.booking, "unavailable");
   }
-  const view=entry.booking ? command("View booking","booking",entry.booking) : command("View recorded leave","recordedleave",entry.actual);
+  const view=entry.booking ? command("View booking", "booking", entry.booking, "cal") : command("View recorded leave", "recordedleave", entry.actual, "cal");
   return (entry.locked ? "Signed off · "+periodLabel(entry.locked.start ?? 0,entry.locked.weeks) : "")+view;
 }
 function openRecordedLeave(key) {
@@ -3821,16 +3797,16 @@ function openRecordedLeave(key) {
   let correction="";
   if (!entry.locked && record.id) {
     if (Number.isInteger(record.absence?.cutoff) && shift?.status==="Confirmed")
-      correction=command("Amend early departure","departure",record.id);
-    else if (!sickBooking) correction=command("Amend recorded leave","editleave",record.id);
+      correction=command("Amend early departure", "departure", record.id, "clock");
+    else if (!sickBooking) correction=command("Amend recorded leave", "editleave", record.id, "pencil");
   }
   panel(esc(entry.category),esc(entry.name)+" · "+short(entry.rows[0].day),
     '<div class="recorded-leave"><strong>'+hours(quarter(entry.rows[0].leave))+' h recorded leave</strong>'+
     (shift ? '<p>'+esc(shift.kind)+'</p>' : "")+
     (duties.length ? '<p>Leave taken · '+cardTime(duties,entry.rows[0].day)+'</p>' : "")+'</div>'+
     noteDisplay(record.absenceReason,"Absence reason · managers only")+
-    (entry.locked ? lockBanner(entry.locked) : sickBooking ? command("View linked sickness","booking",sickBooking.id) : ""),
-    correction+(!entry.locked && record.id && !sickBooking ? command("Correct worked hours on planner","shiftattendance",record.id) : ""));
+    (entry.locked ? lockBanner(entry.locked) : sickBooking ? command("View linked sickness", "booking", sickBooking.id, "cal") : ""),
+    correction+(!entry.locked && record.id && !sickBooking ? command("Correct worked hours on planner", "shiftattendance", record.id, "clock") : ""));
 }
 function leaveWindow() {
   const filter=bookingStaffFilter("leave",leaveStaff);
@@ -3889,7 +3865,7 @@ function teamLeave() {
 function leaveHome(id) {
   const entries=leaveEntries(new Set([id]),()=>true);
   panel("Leave",esc(getPerson(id).name),
-    command("Book leave","newleave",id)+entries.map(e=>
+    command("Book leave", "newleave", id, "cal")+entries.map(e=>
       '<div class="listitem"><strong>'+esc(e.category)+'</strong><div class="sub">'+leaveDateSummary(e)+
       '</div><div class="actions">'+leaveActions(e)+'</div></div>').join(""));
 }
@@ -3925,7 +3901,7 @@ function leaveForm(id, booking, shift) {
     (booking ? "" : alphabeticalSelect("Leave type","leaveType",leaveTypes.filter(t=>t!=="Sick leave").map(t=>[t,t]),"Annual leave")) +
     (booking ? "" : select("Book by","leaveDateMode",[["week","Whole week"],["dates","Individual dates or range"]],shift ? "dates" : "week")) +
     '<div id="leaveDateRange">'+ (booking
-      ? dateField("Add another date", "extraLeaveDay", initial) + '<button class="btn" id="appendLeaveDay">Add date</button>'
+      ? dateField("Add another date", "extraLeaveDay", initial) + '<button class="btn" id="appendLeaveDay">' + I("plus") + 'Add date</button>'
       : '<div class="pair">' + dateField("From", "leaveFrom", initial) + dateField("Through", "leaveTo", initial) + '</div>') +
     '</div><div id="leaveWeekRange">'+
       dateField("Week containing", "leaveWeekStart", weekOfDay(initial)*7) +
@@ -3934,7 +3910,7 @@ function leaveForm(id, booking, shift) {
       '<p class="sub" id="contractHint"></p><div id="weekShiftOptions" hidden>'+
       '<p id="weekShiftSummary"></p><label class="attendee" id="keepShiftsField"><input type="checkbox" id="keepWeekShifts"> Keep existing shifts on the rota</label></div></div>' +
       '<div id="leaveRows"></div>' + absenceReasonField(booking?.absenceReason) +
-      (booking ? command("Cancel booking","cancelbooking",booking.id) : ""),
+      (booking ? command("Cancel booking", "cancelbooking", booking.id, "unavailable") : ""),
     () => ({type:"booking",id:booking?.id,person:id,category:category(),absenceReason:$("#absenceReason").value,
       ...(weekly() ? {week:weekOfDay(readDay("leaveWeekStart")),weekMinutes:enteredMinutes("weekHours"),
         keepShifts:category()==="Annual leave" && $("#keepWeekShifts").checked} : {rows:collect()})}),
@@ -4184,6 +4160,7 @@ function cancelBooking(b) {
         .join(", ") +
       " and restore the previous attendance records?</p>"),
     () => ({ type: "booking", id: b.id, rows: [] }),
+    decisionActions("Cancel booking", "unavailable", "btn danger", "Keep booking"),
   );
 }
 document.addEventListener("click", (ev) => {
@@ -4205,13 +4182,16 @@ document.addEventListener("click", (ev) => {
           id: k.clearlegacy,
           reason: $("#clearReason").value,
         }),
+        decisionActions("Cancel sickness", "unavailable", "btn danger", "Keep record"),
       ),
     archiveperson: () => {
       const id = k.archiveperson, archived = !isArchived(data,id);
       decisionForm(archived ? "Archive staff member" : "Restore staff member",esc(getPerson(id).name),
         archived ? "<p>Hide this person from new bookings and deactivate their linked login. Existing shifts, leave, training and payroll records are retained.</p>" :
         "<p>Show this person for new bookings again. You can reactivate their login separately in Accounts.</p>",
-        () => ({type:"archiveStaff",person:id,archived}));
+        () => ({type:"archiveStaff",person:id,archived}),
+        archived ? decisionActions("Archive staff member", "archive", "btn danger") :
+          decisionActions("Restore staff member", "refresh"));
     },
     profile: () => profileForm(k.profile),
     contract: () => contractForm(k.contract),

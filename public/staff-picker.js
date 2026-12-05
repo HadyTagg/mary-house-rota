@@ -1,3 +1,4 @@
+import {uiIcon, setButtonLabel} from "./ui-icons.js";
 const plannerNameOrder = new Intl.Collator("en-GB", {sensitivity:"base", numeric:true});
 
 function plannerNameParts(name) {
@@ -23,7 +24,7 @@ export function installStaffPickers() {
     dialog.className = "staff-picker";
     dialog.setAttribute("aria-labelledby", "staffPickerTitle");
     dialog.innerHTML = '<header><h2 id="staffPickerTitle">Choose a staff member</h2>' +
-      '<button type="button" class="btn">Cancel</button></header>' +
+      '<button type="button" class="btn">' + uiIcon("x") + 'Cancel</button></header>' +
       '<label class="field">Find staff by name or ID<input type="search" autocomplete="off"></label>' +
       (allowMatches ? '<button type="button" class="btn apply-matches" hidden></button>' : '') +
       '<div class="staff-picker-results"></div><p role="status"></p>';
@@ -48,13 +49,14 @@ export function installStaffPickers() {
           id.textContent = option.value;
           button.append(id);
         }
+        button.insertAdjacentHTML("beforeend", uiIcon(option.selected ? "check" : "right"));
         if (option.selected) button.setAttribute("aria-current", "true");
         buttons.push(button);
       }
       if (applyMatches) {
         const count = buttons.filter(button => button.value).length;
         applyMatches.hidden = !query;
-        applyMatches.textContent = "Show matching staff (" + count + ")";
+        setButtonLabel(applyMatches, "people", "Show matching staff (" + count + ")");
       }
       list.replaceChildren(...buttons);
       list.scrollTop = 0;

@@ -26,6 +26,7 @@ const publicFiles = {
   "/rota-time.js": "rota-time.js",
   "/manager-routes.js": "manager-routes.js",
   "/planner-card.js": "planner-card.js",
+  "/ui-icons.js": "ui-icons.js",
   "/access.js": "access.js",
   "/audit-csv.js":"audit-csv.js",
   "/portal.js": "portal.js",

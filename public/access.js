@@ -1,3 +1,4 @@
+import {uiIcon, setButtonLabel} from "./ui-icons.js";
 import {managerTabs} from "./manager-routes.js";
 import {currentWeek, isoDay, validWeek} from "./rota-time.js";
 (() => {
@@ -87,7 +88,7 @@ import {currentWeek, isoDay, validWeek} from "./rota-time.js";
         veil.id = "connectionVeil";
         veil.setAttribute("aria-labelledby", "connectionTitle");
         veil.innerHTML =
-          '<h2 id="connectionTitle">Connection paused</h2><p>Your form will reopen once your account is verified.</p><button class="btn">Retry connection</button>';
+          '<h2 id="connectionTitle">Connection paused</h2><p>Your form will reopen once your account is verified.</p><button class="btn">' + uiIcon("refresh") + 'Retry connection</button>';
         veil.oncancel = event => event.preventDefault();
         document.body.append(veil);
         veil.showModal();
@@ -124,17 +125,15 @@ import {currentWeek, isoDay, validWeek} from "./rota-time.js";
   function zoomControls() {
     return '<div class="planner-zoom" role="group" aria-label="Planner zoom">' +
       '<button type="button" class="btn" data-zoom="-10" aria-label="Zoom out" title="Zoom out"' +
-      (plannerZoom === minZoom ? ' disabled' : '') + '>−</button>' +
+      (plannerZoom === minZoom ? ' disabled' : '') + '>' + uiIcon("minus") + '−</button>' +
       '<output aria-label="Planner zoom level">' + plannerZoom + '%</output>' +
       '<button type="button" class="btn" data-zoom="10" aria-label="Zoom in" title="Zoom in"' +
-      (plannerZoom === maxZoom ? ' disabled' : '') + '>+</button></div>';
+      (plannerZoom === maxZoom ? ' disabled' : '') + '>' + uiIcon("plus") + '+</button></div>';
   }
   function fullscreenButton(exit) {
     const label = exit ? "Exit full screen" : "Full screen";
-    const corners = exit ? "M3 9h6V3m6 0v6h6m0 6h-6v6m-6 0v-6H3" : "M9 3H3v6m12-6h6v6m0 6v6h-6m-6 0H3v-6";
     return '<button type="button" class="btn planner-screen-button" data-planner-screen="' + (exit ? "exit" : "enter") +
-      '" aria-label="' + label + '" title="' + label + '"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="' +
-      corners + '"/></svg><span>' + label + '</span></button>';
+      '" aria-label="' + label + '" title="' + label + '">' + uiIcon(exit ? "contract" : "full") + '<span>' + label + '</span></button>';
   }
   const hasPopovers = "popover" in HTMLElement.prototype;
   let noteNumber = 0;
@@ -145,7 +144,7 @@ import {currentWeek, isoDay, validWeek} from "./rota-time.js";
       '<button type="button" class="note-indicator" popovertarget="' + id + '" aria-haspopup="dialog" aria-label="View note" title="View note">' +
       '<svg aria-hidden="true" viewBox="0 0 16 16"><path d="M3 2.5h10v7L9 13.5H3z M9 13.5v-4h4 M5.5 5.5h5 M5.5 8h2.5"/></svg></button>' +
       '<dialog popover id="' + id + '" class="note-popover" aria-label="Note" aria-describedby="' + id + '-text">' +
-      '<div class="note-heading"><strong>Note</strong><button type="button" autofocus aria-label="Close note" popovertarget="' + id + '" popovertargetaction="hide">' +
+      '<div class="note-heading"><strong>Note</strong><button type="button" class="iconbtn" autofocus aria-label="Close note" popovertarget="' + id + '" popovertargetaction="hide">' +
       '<svg aria-hidden="true" viewBox="0 0 16 16"><path d="m4 4 8 8 M12 4l-8 8"/></svg></button></div>' +
       '<p id="' + id + '-text" dir="auto">' + escapedNote + '</p></dialog></div>';
   }
@@ -219,8 +218,8 @@ import {currentWeek, isoDay, validWeek} from "./rota-time.js";
     currentWeek,
     weekNavigation(week, title) {
       return '<nav class="week-title" aria-label="Week navigation">' +
-        '<div class="weeknav"><button class="arrowbtn" id="prev" data-action="prev" aria-label="Previous week"' + (validWeek(week - 1) ? "" : " disabled") + '><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button>' +
-        '<button class="arrowbtn" id="next" data-action="next" aria-label="Next week"' + (validWeek(week + 1) ? "" : " disabled") + '><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>' +
+        '<div class="weeknav"><button class="arrowbtn" id="prev" data-action="prev" aria-label="Previous week"' + (validWeek(week - 1) ? "" : " disabled") + '>' + uiIcon("left") + '</button>' +
+        '<button class="arrowbtn" id="next" data-action="next" aria-label="Next week"' + (validWeek(week + 1) ? "" : " disabled") + '>' + uiIcon("right") + '</button>' +
         '<input type="date" id="jumpWeek" class="jump-date" aria-label="Go to week containing date" value="' + isoDay(week*7) + '"></div>' +
         '<span class="week-range" aria-live="polite">' + title + '</span>' + zoomControls() + fullscreenButton(true) + '</nav>';
     },
@@ -231,11 +230,11 @@ import {currentWeek, isoDay, validWeek} from "./rota-time.js";
       const nav = document.createElement("nav");
       nav.className = "topright";
       nav.setAttribute("aria-label","Main menu");
-      function item(label,to,selected=false) {
+      function item(label,to,icon,selected=false) {
         const button = document.createElement("button");
         button.className = "mast-link";
         button.dataset.access = to;
-        button.textContent = label;
+        setButtonLabel(button, icon, label);
         if (selected) button.setAttribute("aria-current","page");
         nav.append(button);
       }
@@ -245,12 +244,12 @@ import {currentWeek, isoDay, validWeek} from "./rota-time.js";
         identityLabel.textContent = me.label || me.username;
         nav.append(identityLabel);
         if (!me.temporary) {
-          if (me.access === "Manager") item("Manager workspace","/manager?week="+week,current==="manager");
-          item("Published planner","/planner?week="+week,current==="planner");
-          if (me.access === "Manager") item("Settings","/settings?week="+week,current==="settings");
-          if(me.access==="Manager")item("Audit Log","/audit?week="+week,current==="audit");
+          if (me.access === "Manager") item("Manager workspace","/manager?week="+week,"grid",current==="manager");
+          item("Published planner","/planner?week="+week,"cal",current==="planner");
+          if (me.access === "Manager") item("Settings","/settings?week="+week,"sliders",current==="settings");
+          if(me.access==="Manager")item("Audit Log","/audit?week="+week,"history",current==="audit");
         }
-        item("Sign out","logout");
+        item("Sign out","logout","exit");
       }
       element.replaceChildren(brand,nav);
     },
