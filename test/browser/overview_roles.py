@@ -85,7 +85,7 @@ def run(page, manager, second, other, reader, staff, navigate, request, decision
     rows = other.locator("#drawer .cover-detail").filter(has=other.get_by_role("heading",name="Female staff")).locator("p")
     expect(rows).to_have_count(2)
     for row, label, times in [(rows.nth(0),"Registered Nurse","20:30–Thu 10 Dec 00:00"),
-                              (rows.nth(1),"Senior Support","00:00–08:00")]:
+                              (rows.nth(1),"Senior Support Worker","00:00–08:00")]:
         expect(row).to_contain_text(times)
         expect(row).to_contain_text("Counting roles: "+label)
         expect(row).to_contain_text("0 / 2")

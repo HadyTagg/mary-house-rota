@@ -25,14 +25,15 @@ export function visibleInWeek(d, person, week, activities) {
       [...(a.intervals || []),...(absenceDuties(null,a) || [])].some(interval=>overlaps(interval,[week*10080,(week+1)*10080])))) ||
     (d.ledger.bookings || []).some((b) => b.person === person.id && b.rows.some((r) => inWeek(r.day)));
 }
-export function roleTitle(name) {
+export function roleTitle(name, id) {
+  if (id === "Senior support" && name.toLowerCase() === "senior support") return "Senior Support Worker";
   // Preserve abbreviations such as RN and NHS, including within hyphenated names.
   return name.replace(/(^|[^\p{L}\p{N}’'])\p{Ll}/gu, word => word.toLocaleUpperCase("en-GB"));
 }
 export function roleList(d) {
   return (
     d.ledger.roleList || roles.map((id) => ({ id, name: id, archived: false }))
-  ).map(r=>({...r,name:roleTitle(r.name)})).sort((a,b) => a.name.localeCompare(b.name,"en-GB",{sensitivity:"base"}));
+  ).map(r=>({...r,name:roleTitle(r.name, r.id)})).sort((a,b) => a.name.localeCompare(b.name,"en-GB",{sensitivity:"base"}));
 }
 // Callers supply the alphabetical list so new roles follow the saved groups.
 export function orderedPlannerRoles(labels, order) {
@@ -845,7 +846,7 @@ export function workforceDecision(d, x, actor, stamp) {
   } else if (x.type === "role") {
     const list = roleList(d),
       old = list.find((r) => r.id === x.id),
-      name = roleTitle(String(x.name ?? "").trim());
+      name = roleTitle(String(x.name ?? "").trim(), x.id);
     if (
       (x.id && !old) ||
       !name ||

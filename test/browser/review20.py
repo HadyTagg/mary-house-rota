@@ -100,7 +100,7 @@ def workflows(page,v,signer,b,reader,staff,navigate,request,decision):
             for day,label in [(2,"Support Worker"),(3,"Registered Nurse"),(2,"Support Worker"),(0,"Support Worker"),(5,"Relief Coordinator"),(0,"Support Worker"),(3,"Registered Nurse")]:
                 v.locator("#"+date_field).fill(iso(day))
                 picker(control,pid,label)
-            picker(control,"MH007","Senior Support");picker(control,pid,"Registered Nurse")
+            picker(control,"MH007","Senior Support Worker");picker(control,pid,"Registered Nurse")
             if control=="quickPerson":act(v,"quickDetails")
         v.locator("#kind").select_option("Early");act(v,"save");expect(v.locator("#drawer")).to_be_hidden()
         manager();v.locator("[data-day='3']").first.click()

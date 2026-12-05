@@ -104,7 +104,7 @@ function publicationGroups(p,legacyDirectory,viewerPerson,compact,includeStaffId
           p.duties?.[shift.id] !== "Floor" ? p.duties?.[shift.id] : "",
           assignment &&
           assignment !== person.role
-            ? roleTitle(p.roleLabels?.find((r) => r.id === assignment)?.name ?? assignment)
+            ? roleTitle(p.roleLabels?.find((r) => r.id === assignment)?.name ?? assignment, assignment)
             : "",
         ]
           .filter(Boolean)
@@ -252,8 +252,9 @@ function publicationGroups(p,legacyDirectory,viewerPerson,compact,includeStaffId
       if (cell?.every(item=>item.kind==="Training" && !item.segments)) cell.push({kind:"Unavailable",time:""});
     }
   }
-  const labels = [...(p.roleLabels ?? legacyRoles.map(id => ({id, name:id})))];
-  labels.sort((a,b) => roleTitle(a.name).localeCompare(roleTitle(b.name),"en-GB",{sensitivity:"base"}));
+  const labels = (p.roleLabels ?? legacyRoles.map(id => ({id, name:id})))
+    .map(r => ({...r, name:roleTitle(r.name, r.id)}));
+  labels.sort((a,b) => a.name.localeCompare(b.name,"en-GB",{sensitivity:"base"}));
   const groups = orderedPlannerRoles(labels, p.plannerRoleOrder).map(role=>{
     const staff=[];
     for (const person of people.values()) {
@@ -265,7 +266,7 @@ function publicationGroups(p,legacyDirectory,viewerPerson,compact,includeStaffId
           staff.push({...label,days});
       } else if (person.role===role.id) staff.push({...label,days:person.days});
     }
-    return {role:roleTitle(role.name),staff};
+    return {role:role.name,staff};
   }).filter(group=>group.staff.length);
   return groups;
 }

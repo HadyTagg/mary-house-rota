@@ -2160,7 +2160,7 @@ function publicationList() {
           .map(
             (g) =>
               "<p>" +
-              esc(g.check === "female" ? "Female staff" : roleTitle(p.roleLabels?.find((r) => r.id === g.role)?.name ?? g.role)) +
+              esc(g.check === "female" ? "Female staff" : roleTitle(p.roleLabels?.find((r) => r.id === g.role)?.name ?? g.role, g.role)) +
               " · " +
               short(g.day) +
               " " +
