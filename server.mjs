@@ -43,6 +43,7 @@ const managerFiles = {
   "/manager": "index.html",
   "/role-reorder.js": "role-reorder.js",
   "/app.js": "app.js",
+  "/settings-timeline.js": "settings-timeline.js",
   "/workforce.js": "workforce.js",
   "/agency-directory.js": "agency-directory.js",
   "/core.js": "core.js",

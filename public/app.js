@@ -1,3 +1,4 @@
+import {recentSettingDays, shiftNameTimeline, shiftTargetTimeline} from "./settings-timeline.js";
 import {weekShiftNames} from "./shift-names.js";
 import {readAgencyDirectory, agencyNameKey, bookingAgencyId} from "./agency-directory.js";
 import {uiIcon, setButtonLabel} from "./ui-icons.js";
@@ -2568,6 +2569,39 @@ function retainDatedEdits(dateId, edits, render) {
   }
   date.onchange=()=>{ if (date.value) render(readDay(dateId),edits); };
 }
+function settingsTimeline(title, events, today, {compact=false, includeEarlier=false}={}) {
+  const earlier = events.filter(e=>e.day<today-recentSettingDays);
+  const recent = events.filter(e=>e.day>=today-recentSettingDays && e.day<today);
+  const current = events.find(e=>e.day===today);
+  const future = events.filter(e=>e.day>today);
+  const hasChanges = recent.length || future.length || current.lines.some(line=>line.before !== undefined);
+  if (compact && !events.some(e=>e.day>=today-recentSettingDays && e.lines.some(line=>line.before!==undefined))) return "";
+  const date = day => dateLabel(day,{day:"numeric",month:"short",year:"numeric"});
+  function eventList(entries) {
+    return '<ol class="settings-events">'+entries.map(({day,lines})=>{
+      const status = day===today ? "Today" : day===future[0]?.day ? "Next change" : "";
+      return '<li'+(day===today ? ' class="settings-current"' : '')+'><div class="settings-event-date">'+
+        '<time datetime="'+isoDay(day)+'">'+date(day)+'</time>'+(status ? '<span>'+status+'</span>' : '')+'</div>'+
+        lines.map(({label,before,value})=>'<div class="settings-event-value">'+(label ? '<strong>'+esc(label)+'</strong> ' : '')+
+          (before!==undefined ? esc(before)+' <span aria-hidden="true">→</span><span class="visually-hidden"> to </span> ' : '')+
+          esc(value)+'</div>').join("")+'</li>';
+    }).join("")+'</ol>';
+  }
+  function more(label, entries) {
+    return entries.length ? '<details class="settings-more"><summary>'+esc(label)+'</summary>'+eventList(entries)+'</details>' : "";
+  }
+  let preview = "No upcoming changes";
+  if (future.length) {
+    const next = future[0];
+    preview = compact ? date(next.day)+" · "+esc(next.lines[0].value) : "Next change · "+date(next.day);
+  }
+  return '<details class="settings-timeline"'+(!compact && hasChanges ? ' open' : '')+'>'+
+    '<summary>'+I("history")+'<span><strong>'+title+'</strong><small>'+
+    preview+'</small></span>'+I("down")+'</summary>'+
+    '<div class="settings-timeline-body">'+(includeEarlier ? more("Earlier name changes",earlier) : "")+
+    more("Past "+recentSettingDays+" days ("+recent.length+")",recent)+eventList([current,...future.slice(0,1)])+
+    more("Later changes ("+(future.length-1)+")",future.slice(1))+'</div></details>';
+}
 function manageShiftTypes() {
   const today = londonDay();
   const values = shiftTemplates(data,today);
@@ -2576,16 +2610,15 @@ function manageShiftTypes() {
     const caption = id === "Split" ? "Two work intervals" : id === "Custom" ? "Individual shift times" :
       clock(start)+"–"+clock(end)+(end < start ? " · Next day" : "");
     const retirement = data.ledger.shiftTypes?.[id]?.retiredFrom;
-    const next = data.ledger.shiftNameChanges?.[id]?.find(c=>c.day>today && c.day<(retirement ?? Infinity));
-    const upcoming = (next ? "<small>From "+dateLabel(next.day)+" · "+esc(next.name)+"</small>" : "") +
-      (retirement != null ? "<small>Retires "+long(retirement)+"</small>" : "");
+    const retires = retirement == null ? "" : "<small>Retires "+long(retirement)+"</small>";
     const name = esc(shiftLabel(id,today));
     const actions = isFixedShiftKind(id) ? '<span class="shift-type-fixed">'+I("lock")+'Fixed</span>' :
       '<div class="shift-type-actions"><button class="btn" data-editshifttype="'+esc(id)+'" aria-label="Rename '+name+'">'+
       I("pencil")+'Rename</button><button class="btn" data-deleteshifttype="'+esc(id)+'" aria-label="Retire '+name+'">'+
       I("archive")+'Retire</button></div>';
     return '<li><span class="shift-type-icon">'+I(styleOf(id)[1])+'</span><div><strong>'+name+
-      '</strong><small>'+caption+'</small>'+upcoming+'</div>'+actions+'</li>';
+      '</strong><small>'+caption+'</small>'+retires+'</div>'+actions+
+      (isFixedShiftKind(id) ? "" : settingsTimeline("Name timeline",shiftNameTimeline(data.ledger,id,today),today,{compact:true}))+'</li>';
   }
   const kinds = activeShiftKinds(data.ledger,today);
   const sections = [false,true].map(fixed => {
@@ -2606,16 +2639,14 @@ function confirmShiftTypeDeletion(id) {
 }
 function shiftTypeForm(id) {
   const creating = id == null, today = londonDay();
-  const history = data.ledger.shiftNameChanges?.[id] ?? [];
-  const schedule = history.length ? '<details><summary>Name history</summary><ul><li>Original · '+
-    esc(shiftName(data.ledger,id,-Infinity))+'</li>'+history.map(c=>'<li>'+dateLabel(c.day)+' · '+esc(c.name)+'</li>').join("")+'</ul></details>' : "";
   decisionForm(creating ? "Create shift type" : "Rename shift", "Rota planning",
     (creating ? "" : dateField("Effective from","nameFrom",today))+
     field("Shift name","typeName",creating ? "" : shiftLabel(id,today),"text",'required maxlength="40"')+
     (creating ? '<fieldset><legend>Usual hours</legend><div class="pair">'+
       field("Start","typeStart","","time","required")+field("Finish","typeEnd","","time","required")+
       '</div></fieldset><p class="sub">For example, a shift entered as 22:00–07:00 finishes at 07:00 the next morning.</p>' :
-      '<p class="sub">The shift’s start date determines its name, including overnight shifts. Republish a week to update the staff planner.</p>'+schedule),
+      '<p class="sub">The shift’s start date determines its name, including overnight shifts. Republish a week to update the staff planner.</p>'+
+      settingsTimeline("Name timeline",shiftNameTimeline(data.ledger,id,today),today,{includeEarlier:true})),
     () => ({type:"shiftType",id,name:$("#typeName").value,
       ...(creating ? {times:[minutes($("#typeStart").value),minutes($("#typeEnd").value)]} : {day:readDay("nameFrom")})}),
     decisionActions(creating ? "Create shift type" : "Save name",creating ? "plus" : "check"));
@@ -2654,6 +2685,7 @@ function weekendSettings(day=week*7+4, edits=new Map()) {
 }
 let targetDrafts=new Map();
 function targetForm(day = settingsDate(), band) {
+  const today = londonDay();
   const bands = targetBands(data.ledger,day);
   const options = bands.map(id=>[id,id==="Daily" ? "Daily cover" : shiftChoiceLabel(id,day)]);
   const date = dateField("From date","targetDay",day);
@@ -2688,6 +2720,7 @@ function targetForm(day = settingsDate(), band) {
     "Effective date",
     date+select("Shift or daily cover","targetBand",options,band) +
       '<p class="sub">Targets apply every day from this date until the target changes or the shift type retires. Zero switches a target off.</p>'+
+      settingsTimeline("Target timeline",shiftTargetTimeline(data,band,today),today)+
       (band === "Daily" ? "" : '<fieldset><legend>Female staffing</legend>' +
         targetField("Minimum female staff","femaleMinimum",null,female.minimum) +
         '<p class="sub">Each available person whose profile records Female counts once across the selected roles.</p>' +

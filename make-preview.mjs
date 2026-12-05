@@ -42,7 +42,7 @@ const page = (name, app) =>
     )
     .replace(/\/martha-[a-z-]+\.png/g, embeddedImage);
 const pages = {
-  manager: page("index.html", plain(local("role-reorder.js")) + "\n" + core + "\n" + planner + "\n" + plain(local("app.js"))),
+  manager: page("index.html", plain(local("role-reorder.js")) + "\n" + core + "\n" + planner + "\n" + plain(local("settings-timeline.js")) + "\n" + plain(local("app.js"))),
   portal: page("portal.html", time+"\n"+plain(local("shift-names.js"))+"\n"+plain(local("audit-csv.js"))+"\n"+plain(local("portal.js"))),
 };
 const script =
