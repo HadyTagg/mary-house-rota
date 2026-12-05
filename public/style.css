@@ -264,7 +264,7 @@ p {
   --button-edge: #792b2d;
   color: var(--text-inverse);
 }
-.btn:is([data-withdraw], [data-withdrawapproval], [data-deleteagreement], [data-deleteagency], [data-deletesession], [data-cancelbooking], [data-clearlegacy]) {
+.btn:is([data-withdraw], [data-withdrawapproval], [data-deleteagreement], [data-deleteagency], [data-agencyprofileaction="delete"], [data-deletesession], [data-cancelbooking], [data-clearlegacy]) {
   --button-fill: #fff7f6;
   --button-hover: #fbe7e5;
   --button-edge: #dbb3b0;
@@ -1569,7 +1569,7 @@ body:has(> #connectionVeil) > :not(#connectionVeil) {
 .drawer-head > .iconbtn { flex-shrink: 0; }
 .drawer-main > .btn + .btn { margin-inline-start: 8px; }
 /* Agency booking drawers share the planner header and action colours. */
-#drawer:has(.agency-form, .agency-summary, .agency-requests) {
+#drawer:has(.agency-form, .agency-summary, .agency-requests, .agency-confirm) {
   width: min(430px, 100%);
   container-type: inline-size;
 }
@@ -2534,22 +2534,115 @@ button.metric-alert:hover { border-color: #bb935d; background: #fbefd9; }
   }
 }
 
-.agency-directory-tools, .agency-directory-group header, .agency-directory-group li, .agency-profile-actions {
+/* The agency directory uses the same branded heading, controls and staff initials as the planner. */
+.agency-directory { max-width: 68rem; margin-inline: auto; }
+.agency-directory-hero { padding: 12px var(--panel-padding) 16px; --flower-inset: 20px; }
+.agency-directory-hero::before {
+  width: min(34%, 14rem);
+  background: var(--flower-blue) right 38px center / 88px no-repeat,
+              var(--flower-green) right 2px bottom -9px / 42px no-repeat;
+  opacity: .3;
+}
+.agency-directory-hero h1 { margin: 2px 0 0; }
+.agency-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 0;
+  color: #caeafa;
+  font-size: var(--text-compact);
+  font-weight: var(--weight-semibold);
+}
+.agency-back:hover { text-decoration: underline; text-underline-offset: 3px; }
+.agency-back svg { width: 1em; height: 1em; }
+.agency-directory-tools {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px 16px;
+  padding: 12px var(--panel-padding);
+  border-bottom: 1px solid var(--line);
 }
-.agency-directory-tools { margin-bottom: 16px; }
-.agency-directory-tools .searchbox { width: min(100%, 21rem); }
-.agency-directory-tools input[type="search"] { width: 100%; }
-.agency-directory-group { border: 1px solid var(--line); border-radius: var(--button-radius); margin: 12px 0; overflow: hidden; overflow-wrap: anywhere; }
-.agency-directory-group header, .agency-directory-group li { justify-content: space-between; padding: 10px 14px; }
-.agency-directory-group header { background: var(--sky-pale); border-inline-start: 3px solid var(--brand-sky); }
-.agency-directory-group h2, .agency-directory-group p { margin: 0; }
+.agency-directory-tools .searchbox { width: min(100%, 22rem); min-height: 40px; }
+.agency-directory-tools .searchbox input { width: 100%; }
+.agency-directory-tools .btn { margin-inline-start: auto; }
+.agency-archive-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 38px;
+  font-size: var(--text-compact);
+  cursor: pointer;
+}
+.agency-archive-filter input { width: 1rem; height: 1rem; margin: 0; }
+#agencyDirectoryRows { display: grid; gap: 14px; padding: var(--panel-padding); }
+.agency-directory-group {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.agency-identity {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 10px;
+  padding: 16px;
+  border-inline-start: 3px solid var(--brand-sky);
+  border-inline-end: 1px solid var(--line);
+  border-radius: 9px 0 0 9px;
+  background: linear-gradient(115deg, var(--sky-pale), var(--canvas));
+}
+.agency-name, .agency-worker-name, .agency-team-heading, .agency-team-heading h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.agency-name, .agency-worker-name { display: grid; grid-template-columns: auto minmax(0,1fr); min-width: 0; }
 .agency-directory-group h2 { font-size: var(--text-subheading); }
-.agency-directory-group ul { list-style: none; margin: 0; padding: 0; }
-.agency-directory-group li + li { border-top: 1px solid var(--line); }
-.agency-directory-group > p { padding: 10px 14px; }
-.agency-directory-group small { color: var(--muted); }
-.agency-profile-actions { padding-top: 12px; border-top: 1px solid var(--line); }
+.agency-mark { display: grid; place-items: center; width: 30px; height: 30px; flex: none; border-radius: var(--button-radius); background: var(--brand-navy); color: white; }
+.agency-contacts { display: grid; gap: 4px; min-width: 0; max-width: 100%; font-size: var(--text-compact); }
+.agency-contacts > * { display: flex; align-items: baseline; gap: 7px; width: fit-content; max-width: 100%; }
+.agency-contacts a { color: var(--action); text-decoration: underline; text-decoration-color: var(--button-line); text-underline-offset: .18em; }
+.agency-contacts a:hover { text-decoration-color: currentColor; }
+.agency-contacts svg { width: 1em; height: 1em; align-self: start; margin-top: .2em; }
+.agency-archived { grid-column: 2; justify-self: start; display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 1rem; background: #e8edf2; color: var(--muted); font-size: var(--text-caption); font-weight: var(--weight-semibold); }
+.agency-archived svg { width: 1em; height: 1em; }
+.agency-team-list { min-width: 0; padding-inline: 16px; }
+.agency-team-heading { justify-content: space-between; gap: 8px; padding-block: 10px; }
+.agency-team-heading h3 { font-size: var(--text-body); }
+.agency-team-heading .rolecount { margin: 0; white-space: nowrap; }
+.agency-team-heading .btn { --button-fill: var(--sky-pale); --button-hover: #d2ecf9; --button-edge: #9dcbe2; }
+.agency-team-list ul { list-style: none; margin: 0; padding: 0; }
+.agency-team-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 48px; padding-block: 6px; border-top: 1px solid var(--line); }
+.agency-worker-name { font-weight: var(--weight-semibold); font-size: var(--text-compact); }
+.agency-worker-name .initials { background: var(--pale); }
+.agency-no-workers { border-top: 1px solid var(--line); padding-block: 12px; color: var(--muted); font-size: var(--text-compact); }
+.agency-directory-empty { display: grid; justify-items: center; gap: 6px; padding: 20px; text-align: center; }
+.agency-directory-empty > svg { box-sizing: content-box; padding: 10px; border-radius: 50%; background: var(--sky-pale); color: var(--action); }
+.agency-directory-empty p { font-size: var(--text-compact); color: var(--muted); }
+.agency-profile-contacts { border-block: 1px solid var(--line); padding-block: 14px; }
+.agency-profile small { color: var(--muted); font-weight: var(--weight-regular); }
+.agency-profile textarea { resize: vertical; }
+.agency-profile-actions { display: flex; flex-wrap: wrap; gap: var(--action-gap); border-top: 1px solid var(--line); padding-top: 14px; }
+.agency-confirm { display: flex; align-items: start; gap: 10px; background: var(--sky-pale); border-inline-start: 3px solid var(--brand-sky); border-radius: var(--button-radius); padding: 14px; }
+.agency-confirm.delete { background: #fff7f6; border-color: var(--text-danger); }
+.agency-confirm svg { color: var(--action); margin-top: .15em; }
+.agency-confirm.delete svg { color: var(--text-danger); }
+@media (max-width: 44em) {
+  .agency-directory-group { grid-template-columns: minmax(0, 1fr); }
+  .agency-identity { grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 8px; border-inline-end: none; border-block-end: 1px solid var(--line); border-radius: 9px 9px 0 0; padding: 12px; }
+  .agency-identity > .btn { grid-column: 2; grid-row: 1; }
+  .agency-identity > .agency-contacts { grid-column: 1 / -1; }
+  .agency-team-list { padding-inline: 12px; }
+}
+@media (max-width: 36em) {
+  .agency-directory-hero { --flower-inset: 12px; }
+  .agency-directory-hero::before { width: 96px; background-size: 64px, 32px; background-position: right 28px center, right bottom -6px; }
+  .agency-directory-tools { gap: 4px 8px; padding-inline: 10px; }
+  .agency-directory-tools .btn { padding-inline: 10px; }
+  .agency-edit-noun { display: none; }
+  .agency-directory-tools .searchbox { width: 100%; }
+  #agencyDirectoryRows { padding: 10px; gap: 10px; }
+}

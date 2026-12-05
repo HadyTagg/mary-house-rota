@@ -1136,7 +1136,7 @@ function panel(title, kicker, body, foot = "", focus = true) {
   drawer.innerHTML =
     '<div class="drawer-head window-head"><div><div class="eyebrow">' +
     kicker +
-    "</div><h2>" +
+    '</div><h2 id="drawerTitle">' +
     title +
     '</h2></div><button class="iconbtn" data-action="close" aria-label="Close panel">' +
     I("x") +
@@ -2564,12 +2564,26 @@ function agencyDirectoryLink() {
   return '<button class="btn" data-access="/agencies?week='+week+'">'+I("people")+'Agencies</button>';
 }
 function agencyDirectoryView() {
-  return '<div class="intro"><div><h1>Agencies</h1><p class="sub">Agency contacts and workers</p></div>'+
-    button("Add agency","addAgencyProfile","plus","btn primary")+'</div><section class="board pane">'+
+  return '<section class="agency-directory board" aria-labelledby="agencyDirectoryTitle">'+
+    '<header class="agency-directory-hero window-head"><button type="button" class="agency-back" data-access="/staff?week='+week+'">'+I("left")+'Staff directory</button>'+
+    '<h1 id="agencyDirectoryTitle">Agencies</h1></header>'+
     '<div class="agency-directory-tools"><label class="searchbox">'+I("search")+
-    '<input id="agencySearch" type="search" aria-label="Search agencies and workers" placeholder="Search agencies and workers" value="'+esc(agencySearch)+'"></label>'+
-    '<label class="attendee"><input id="includeArchivedAgencies" type="checkbox"'+(includeArchivedAgencies ? " checked" : "")+'> Include archived</label></div>'+
+    '<input id="agencySearch" type="search" aria-label="Search agencies and workers" placeholder="Find agency or worker" value="'+esc(agencySearch)+'"></label>'+
+    '<label class="agency-archive-filter"><input id="includeArchivedAgencies" type="checkbox"'+(includeArchivedAgencies ? " checked" : "")+'> Include archived</label>'+
+    button("Add agency","addAgencyProfile","plus","btn primary")+'</div>'+
     '<div id="agencyDirectoryRows">'+agencyDirectoryRows()+'</div></section>';
+}
+function agencyContactLinks(agency) {
+  const email=agency.email && '<a href="mailto:'+esc(encodeURIComponent(agency.email).replace(/%40/g,"@"))+'">'+I("mail")+esc(agency.email)+'</a>';
+  const number=(agency.phone ?? "").replace(/[\s().-]/g,"");
+  const phone=agency.phone && (/^\+?\d+$/.test(number) ? '<a href="tel:'+number+'">'+I("phone")+esc(agency.phone)+'</a>' :
+    '<span>'+I("phone")+esc(agency.phone)+'</span>');
+  return email || phone ? '<div class="agency-contacts">'+(email || "")+(phone || "")+'</div>' : "";
+}
+function directoryEditButton(kind,id) {
+  const attr=kind==="agency" ? "agencyprofile" : "agencyworkerprofile";
+  return '<button type="button" class="btn" data-'+attr+'="'+esc(id)+'" aria-label="Edit '+kind+'">'+
+    I("pencil")+'<span>Edit<span class="agency-edit-noun"> '+kind+'</span></span></button>';
 }
 function agencyDirectoryRows() {
   const dir=readAgencyDirectory(data.ledger), matches=staffSearchMatcher(agencySearch);
@@ -2577,18 +2591,29 @@ function agencyDirectoryRows() {
   for (const worker of dir.workers) {
     if (includeArchivedAgencies || !worker.archived) teams.get(worker.agencyId)?.push(worker);
   }
-  return sortedAgencies(dir.agencies).map(a=>{
+  const archived='<span class="agency-archived">'+I("archive")+'Archived</span>';
+  const rows=sortedAgencies(dir.agencies).map(a=>{
     if (a.archived && !includeArchivedAgencies) return "";
-    const workers=teams.get(a.id).filter(w=>matches(a.name+" "+w.name)).sort(comparePlannerStaff);
+    const team=teams.get(a.id);
+    const workers=team.filter(w=>matches(a.name+" "+w.name)).sort(comparePlannerStaff);
     if (!matches(a.name) && !workers.length) return "";
-    const labels=agencyWorkerLabels(workers);
-    const contact=[a.email,a.phone].filter(Boolean).map(esc).join(" · ");
-    return '<section class="agency-directory-group"><header><div><h2>'+esc(a.name)+(a.archived ? ' <small>Archived</small>' : '')+'</h2>'+
-      (contact ? '<p class="sub">'+contact+'</p>' : '')+'</div><div class="actions">'+
-      command("Edit agency","agencyprofile",a.id,"pencil")+(a.archived ? "" : command("Add worker","agencyworkernew",a.id,"plus"))+'</div></header>'+
-      (workers.length ? '<ul>'+workers.map(w=>'<li><span>'+esc(labels.get(w.id))+(w.archived ? ' <small>Archived</small>' : '')+'</span>'+
-        command("Edit worker","agencyworkerprofile",w.id,"pencil")+'</li>').join("")+'</ul>' : '<p class="sub">No workers listed.</p>')+'</section>';
-  }).join("") || '<p class="no-match">'+(dir.agencies.length ? 'No matching agencies or workers.' : 'No agencies yet.')+'</p>';
+    const labels=agencyWorkerLabels(team);
+    const count=workers.length===team.length ? team.length : workers.length+" of "+team.length;
+    return '<section class="agency-directory-group" aria-label="'+esc(a.name)+'"><header class="agency-identity">'+
+      '<div class="agency-name"><span class="agency-mark">'+I("building")+'</span><h2>'+esc(a.name)+'</h2>'+(a.archived ? archived : '')+'</div>'+
+      agencyContactLinks(a)+directoryEditButton("agency",a.id)+'</header>'+
+      '<div class="agency-team-list"><div class="agency-team-heading"><h3>Workers <span class="rolecount">'+count+'</span></h3>'+
+      (a.archived ? "" : command("Add worker","agencyworkernew",a.id,"plus"))+'</div>'+
+      (workers.length ? '<ul>'+workers.map(w=>'<li><div class="agency-worker-name"><span aria-hidden="true" class="initials">'+esc(initials(w.name).slice(0,2))+
+        '</span><span>'+esc(labels.get(w.id))+'</span>'+(w.archived ? archived : '')+'</div>'+
+        directoryEditButton("worker",w.id)+'</li>').join("")+'</ul>' : '<p class="agency-no-workers">No workers listed.</p>')+
+      '</div></section>';
+  }).join("");
+  if (rows) return rows;
+  const filtered=agencySearch.trim();
+  const title=filtered ? "No matches" : dir.agencies.length ? "No active agencies" : "No agencies yet";
+  const hint=filtered ? "Try another agency or worker name." : dir.agencies.length ? "Select Include archived to view archived agencies." : "Choose Add agency to create your first directory entry.";
+  return '<div class="agency-directory-empty" role="status">'+I(filtered ? "search" : "building")+'<strong>'+title+'</strong><p>'+hint+'</p></div>';
 }
 function directoryProfile(type,record,agencyId) {
   const isAgency=type==="agencyProfile", label=isAgency ? "agency" : "worker";
@@ -2598,12 +2623,16 @@ function directoryProfile(type,record,agencyId) {
   const controls=record ? '<div class="agency-profile-actions">'+
     command(record.archived ? "Restore "+label : "Archive "+label,"agencyprofileaction",record.archived ? "restore" : "archive",record.archived ? "refresh" : "archive")+
     command("Delete "+label,"agencyprofileaction","delete","trash")+'</div>' : "";
-  decisionForm((record ? "Edit " : "Add ")+label,"Agency directory",
-    '<div class="agency-form">'+field(isAgency ? "Agency name" : "Worker name","profileName",record?.name,"text",'maxlength="100" required')+
+  const parent=agencies.find(a=>a.id===(record?.agencyId ?? agencyId));
+  const context=record?.name ?? parent?.name ?? "Agency directory";
+  decisionForm((record ? "Edit " : "Add ")+label,esc(context),
+    '<div class="agency-form agency-profile"><section class="agency-section">'+
+    field(isAgency ? "Agency name" : "Worker name","profileName",record?.name,"text",'maxlength="100" required')+
     (isAgency ? "" : select("Agency","profileAgency",agencies.map(a=>[a.id,a.name+(a.archived ? " · Archived" : "")]),record?.agencyId ?? agencyId))+
-    field("Email address (optional)","profileEmail",record?.email,"email",'maxlength="254"')+
-    field("Telephone number (optional)","profilePhone",record?.phone,"tel",'maxlength="50"')+
-    '<label class="field">Notes (optional)<textarea id="profileNotes" maxlength="2000" rows="3">'+esc(record?.notes)+'</textarea></label>'+controls+'</div>',
+    '</section><section class="agency-section agency-profile-contacts"><h3>'+I("mail")+'Contact details <small>Optional</small></h3>'+
+    field("Email address","profileEmail",record?.email,"email",'maxlength="254"')+
+    field("Telephone number","profilePhone",record?.phone,"tel",'maxlength="50"')+'</section>'+
+    '<label class="field"><span>Notes <small>(optional)</small></span><textarea id="profileNotes" maxlength="2000" rows="3">'+esc(record?.notes)+'</textarea></label>'+controls+'</div>',
     ()=>({...change("save"),name:$("#profileName").value,email:$("#profileEmail").value,phone:$("#profilePhone").value,
       notes:$("#profileNotes").value,agencyId:$("#profileAgency")?.value}),decisionActions("Save "+label,"check"));
   for (const control of drawer.querySelectorAll("[data-agencyprofileaction]")) control.onclick=()=>{
@@ -2612,12 +2641,15 @@ function directoryProfile(type,record,agencyId) {
     const title=control.textContent.trim();
     const count=isAgency && dir.workers.filter(w=>w.agencyId===record.id).length;
     let effect;
-    if (action==="delete") effect="This removes the "+label+" from the directory"+
+    if (action==="delete") effect="This permanently deletes the "+label+" from the directory"+
       (count ? " together with "+countLabel(count,"linked worker","linked workers") : "")+". Existing bookings keep their recorded details.";
     else if (action==="archive") effect="This hides the "+label+(isAgency ? " and its workers" : "")+" from new booking choices. Existing bookings keep their recorded details.";
-    else effect="This restores the "+label+" to the directory.";
-    decisionForm(title+"?",esc(record.name),'<p>'+esc(effect)+'</p>',()=>change(action),
-      button("Cancel","close","x")+button(title,"commitDecision",action==="delete" ? "trash" : "check",action==="delete" ? "btn danger" : "btn primary"));
+    else if (isAgency) effect="This agency and its active workers will be available for new bookings.";
+    else effect=parent?.archived ? "This restores the worker’s profile. Restore their agency to make them available for new bookings." :
+      "This worker will be available for new bookings with their agency.";
+    const icon=action==="delete" ? "trash" : action==="archive" ? "archive" : "refresh";
+    decisionForm(title+"?",esc(record.name),'<div class="agency-confirm '+action+'">'+I(icon)+'<p>'+esc(effect)+'</p></div>',()=>change(action),
+      decisionActions(title,icon,action==="delete" ? "btn danger" : "btn primary"));
   };
 }
 

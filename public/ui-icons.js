@@ -17,6 +17,9 @@ export const plannerIcons = {
 const uiPaths = {
   ...plannerIcons,
   home: "M3 11 12 3l9 8 M5 10v10h5v-6h4v6h5V10",
+  building: "M3 21h18 M5 21V3h11v18 M16 9h3v12 M8 7h1m3 0h1 M8 11h1m3 0h1 M9 21v-5h3v5",
+  mail: "M3 5h18v14H3z M3 6l9 7 9-7",
+  phone: "M7 3H4a1 1 0 0 0-1 1c0 9 8 17 17 17a1 1 0 0 0 1-1v-3l-5-2-2 2a15 15 0 0 1-7-7l2-2-2-5z",
   grid: "M3 4h18v16H3z M3 9h18 M9 9v11 M15 9v11",
   overview: "M3 5h18v14H3z M3 10h18 M9 5v14 M15 5v14",
   shield: "M12 3 4 6v6c0 5 4 8 8 10 4-2 8-5 8-10V6z M8 12l3 3 5-6",

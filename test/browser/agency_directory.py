@@ -42,7 +42,8 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     manager.locator("#profilePhone").fill("01632 960017")
     manager.locator("#profileNotes").fill("Private agency contact note")
     commit(manager)
-    expect(group(first)).to_contain_text("01632 960017")
+    expect(group(first).get_by_role("link",name="01632 960017")).to_have_attribute("href","tel:01632960017")
+    expect(group(first).get_by_role("link",name="bookings@example.org")).to_have_attribute("href","mailto:bookings@example.org")
     group(first).get_by_role("button", name="Add worker").click()
     manager.locator("#profileName").fill(name)
     manager.locator("#profileEmail").fill("robin@example.org")
@@ -92,6 +93,8 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     commit(manager)
     expect(group(first)).not_to_contain_text("Robin")
     expect(group(second)).to_contain_text("Robin West")
+    manager.locator("#agencySearch").fill("unmatched provider")
+    expect(manager.get_by_role("status").filter(has_text="No matches")).to_be_visible()
     manager.locator("#agencySearch").fill("west willow")
     expect(group(first)).to_have_count(0)
     expect(group(second)).to_be_visible()
@@ -112,7 +115,9 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
 
     group(first).get_by_role("button", name="Edit agency").click()
     expect(manager.locator("#profileNotes")).to_have_value("Private agency contact note")
-    confirm("Delete agency")
+    action("Delete agency")
+    expect(manager.get_by_role("complementary",name="Delete agency?")).to_contain_text("permanently deletes")
+    commit(manager)
     navigate(page, f"/manager?week={week}")
     manager.locator(f'[data-agencyedit="{booked["id"]}"]').click()
     expect(manager.locator("#agencyReturning")).to_have_value("@booked")
@@ -127,6 +132,8 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     confirm("Delete worker")
     assert not any(w["id"]==worker["id"] for w in directory()["workers"])
     expect(group(second)).not_to_contain_text("Robin")
+    manager.get_by_role("button", name="Staff directory", exact=True).click()
+    expect(manager.get_by_role("heading", name="Staff directory", exact=True)).to_be_visible()
     print("PASS agency directory, staff privacy, worker transfer, archive/restore, deletion and historic booking correction", flush=True)
 
 
