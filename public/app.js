@@ -36,7 +36,7 @@ import {
   projectActualAttendance, attendanceLock,
   workedEntries, payCreditFor,
   shiftCredit, intervalMinutes, shiftTemplates, payrollLocked, lockedPeriod, shiftLockedPeriod, validWeek,
-  sumReportColumns, sessionContext, handoverColumns, handoverRow, trainingFinish, trainingLockedPeriods, trainingBookingLock, canRecordAttendance, hasRoleTarget,
+  sumReportColumns, sessionContext, handoverColumns, handoverRow, handoverRulesVersion, trainingFinish, trainingLockedPeriods, trainingBookingLock, canRecordAttendance, hasRoleTarget,
   leaveTypes,
   ranges,
   roles,
@@ -3009,6 +3009,38 @@ function payrollStamp(stamp) {
 }
 let showPayCategories = false;
 let printingHandover = false;
+function payrollCalculationGuide(locked) {
+  const introduction = '<details class="pay-disclosure pay-rules"><summary>'+I("file")+'How hours are calculated</summary>'+
+    '<p><strong>Total hours</strong> = care hours + paid training + recorded leave + exceptional paid hours. '+
+    '<strong>Variance</strong> = total hours minus contracted hours. A positive variance means hours above contract. '+
+    'Total hours already include the hours shown as weekend and overtime.</p>';
+  if (locked && locked.payRules !== handoverRulesVersion) {
+    return introduction+'<p><strong>Historical handover.</strong> Use the contracted, weekend and overtime hours saved in this signed version. '+
+      'The rules in force at sign-off may have excluded some leave from overtime. Each signed version keeps its own figures.</p></details>';
+  }
+  return introduction+(locked ? '<p>This signed handover shows the figures saved at sign-off. The guide below explains the current rules.</p>' : '')+'<dl>'+
+    '<div><dt>Care and training</dt><dd>Payroll credits the rostered hours of confirmed shifts, including future shifts. Recorded attendance and absence take precedence. '+
+    'Payroll uses paid training from recorded attendance. Training during a shift replaces the overlapping care hours. '+
+    'Time recorded as missed and unpaid earns zero hours. Time recorded as sick goes into sick leave.</dd></div>'+
+    '<div><dt>Leave and exceptional hours</dt><dd>Annual, compassionate, maternity and sick leave each count once. '+
+    'Taking time off a shift replaces the affected care hours with leave. If annual leave is booked alongside work, both credits count. '+
+    'Exceptional hours are a separate approved credit. They increase total hours and variance and are excluded from the overtime calculation.</dd></div>'+
+    '<div><dt>Contract and overtime</dt><dd>For each person, use the contract for that Monday–Sunday week, including their repeating pattern or a one-week override. '+
+    'Add care, paid training and recorded leave. Any amount above that week’s contract is overtime. '+
+    'Period overtime is the sum of the weekly overtime hours. A short week cannot reduce overtime earned in another week.</dd></div>'+
+    '<div><dt>Weekend hours</dt><dd>Care worked on a shift starting on Saturday or Sunday qualifies, including a Sunday night continuing into Monday. '+
+    'For the standard Friday shifts, early earns zero weekend hours, late and night qualify throughout, and the long day uses its configured final portion. '+
+    'For custom, split and additional shift types, Friday duties qualify from the late-shift start time in force that day. '+
+    'The same hour can qualify as both weekend and overtime. Payroll applies pay rates separately.</dd></div>'+
+    '<div><dt>Rounding and dates</dt><dd>The rota shows decimal hours. For example, 7.25 h means 7 h 15 min. '+
+    'Shift credit rounds to the nearest 15 minutes after adding the working intervals, including both parts of a split shift. '+
+    'Overnight care and leave linked to the shift stay in its original rota week. Training uses its recorded attendance date.</dd></div>'+
+    '</dl><p class="pay-example"><strong>Worked example</strong> · One person has a 35 h contract, 30 h of care (including 6 weekend hours), '+
+    '2 h of paid training, 5 h of annual leave and 1 exceptional paid hour. The handover shows <strong>38 total hours</strong> and '+
+    '<strong>+3 h variance</strong>. Of those hours, 37 count towards the weekly threshold, giving <strong>2 h overtime</strong>. '+
+    'The 6 weekend hours are already in care.</p>'+
+    '<p>Agency attendance is reported separately for invoice checks and is excluded from employee totals.</p></details>';
+}
 function payrollView({periods,start,end,locked,openVersion,record}) {
   const unlockEvent = locked && data.ledger.unlocks?.find(u=>u.weeks===locked.weeks && u.version===locked.version);
   const options = [...periods].reverse().map((p) => [
@@ -3112,14 +3144,12 @@ function payrollView({periods,start,end,locked,openVersion,record}) {
             row('<button data-personpay="'+esc(p.id)+'"><span>'+esc(p.name)+'</span> <small>'+
               esc(p.payRef || p.id+" · missing payroll reference")+'</small></button>',handoverRow(p.total))
       ).join("") + '</tbody><tfoot>'+row(selectedPerson ? "Period total" : "All staff total",totals)+'</tfoot></table></div>'+
-    '<details class="pay-disclosure pay-rules"><summary>'+I("file")+'How hours are calculated</summary>'+
-    '<p>Total hours include care, paid training, recorded leave and exceptional paid credits. Variance is total hours minus contracted hours. Weekend and overtime hours are already included.</p><p>'+
-    (locked && locked.payRules !== 4 ? "This signed version retains the overtime rules used at sign-off." :
-      "Recorded leave counts towards the weekly overtime threshold.")+'</p></details>'+
+    payrollCalculationGuide(locked)+
     (!selectedPerson ? agencyHours(locked ? (locked.agencyBookings ?? []) : agencyBookings().filter(b=>b.day>=start*7 && b.day<end*7)) : "") +
     (selectedPerson && rows[0] ? '<details class="threshold pay-disclosure"><summary>'+I("clock")+'Weekly overtime calculation</summary>' +
-      rows[0].rows.map((w,i)=>'<p>Week '+(i+1)+' · '+hours(w["Overtime qualifying"] ?? w["Hours towards contract"] ?? 0)+
-        ' h qualifying · '+hours(w.Contract)+' h contracted · '+hours(w.Overtime)+' h overtime</p>').join("") + '</details>' : "") +
+      rows[0].rows.map((w,i)=>'<p>Week '+(i+1)+' · '+
+        (w["Overtime qualifying"] != null ? hours(w["Overtime qualifying"])+' h qualifying · ' : '')+
+        hours(w.Contract)+' h contracted · '+hours(w.Overtime)+' h overtime</p>').join("") + '</details>' : "") +
     (!locked && selectedPerson
       ? '<section class="pay-entries"><h3>Shift hours and exceptions</h3>'+
         (entries.length ? entries.map(payEntryCard).join("") : '<p class="sub">No shift entries or exceptional paid hours in this period.</p>')+'</section>'
