@@ -1150,7 +1150,7 @@ function bookingStaffFilter(prefix, selected) {
   return {people, ids};
 }
 const bookingScopes = [["week","Selected week"],["period","Current payroll period"],["all","All dates"]];
-function managementHeader(title, label, action, prefix, scope, person) {
+function managementHeader(title, label, action, prefix, scope, person, stats) {
   const search = bookingSearch[prefix];
   const showMatches = search ? 'Matching “' + search + '”' : "";
   const choices = [["","All staff"]];
@@ -1162,7 +1162,7 @@ function managementHeader(title, label, action, prefix, scope, person) {
   const summary = selection + " · " + bookingScopes.find(([id])=>id===scope)[1] +
     (isTraining && trainingStatus!=="all" ? " · "+attendance[1] : !isTraining && leaveTypeFilter ? " · "+leaveTypeFilter : "");
   const add = scope==="week" && payrollLocked(data.ledger,week*7) ? "" : button(label, action, "plus", "btn primary");
-  return '<div class="pane">'+tabTitleBar(title, add)+'<div class="tab-filters">' +
+  return '<div class="pane">'+tabTitleBar(title, add)+stats+'<div class="tab-filters">' +
     '<button class="btn booking-filter-toggle" aria-controls="bookingFilters" aria-label="Filters, ' + esc(summary) + '" aria-expanded="' +
     (expandedBookingFilters === prefix) + '">' + I("filter") + esc(summary) + '</button>' +
     '<div class="head-fields booking-filters" id="bookingFilters">' + staff +
@@ -1297,7 +1297,7 @@ function summaryBar({tab, region, sectionClass, totalClass="", label, value, con
   const heading='<span class="summary-total '+totalClass+'"><span>'+esc(label)+'</span><strong>'+esc(value)+
     '</strong></span><small class="summary-context">'+esc(context)+'</small>';
   const body=disclosure ? '<details data-summary-bar id="'+id+'"'+(openSummaryBars.has(id) ? ' open' : '')+
-    '><summary class="summary-head">'+heading+'<span class="summary-disclosure">'+esc(disclosure)+' '+I("down")+
+    '><summary class="summary-head">'+heading+'<span class="summary-disclosure"><span>'+esc(disclosure)+'</span>'+I("down")+
     '</span></summary><dl class="summary-breakdown '+tab+'-breakdown">'+metrics+'</dl></details>' :
     '<div class="summary-head">'+heading+'</div>';
   return '<section class="summary-bar '+sectionClass+'" aria-label="'+esc(region)+'"'+
@@ -1336,8 +1336,7 @@ function training() {
   const filtered=filter.ids || trainingStatus!=="all";
   const emptyAction=filtered ? button("Clear staff and attendance filters","clearTrainingFilters","filter") :
     trainingScope==="all" ? "<p>Choose Book training to add the first session.</p>" : button("Show all dates","allTrainingDates","cal");
-  return managementHeader("Training","Book training","bookTraining","training",trainingScope,trainingPerson)+
-    trainingSummary(sessions)+
+  return managementHeader("Training","Book training","bookTraining","training",trainingScope,trainingPerson,trainingSummary(sessions))+
     (agenda || '<div class="directory-empty">'+I("book")+'<strong>No training matches this selection.</strong>'+emptyAction+'</div>')+'</div>';
 }
 function panel(title, kicker, body, foot = "", focus = true) {
@@ -3216,13 +3215,13 @@ function payrollView({periods,start,end,locked,openVersion,record}) {
     (latest && !openVersion ? button("Unlock period", "unlockPay", "unlock") : "");
   return (
     '<div class="pane pay'+(selectedPerson ? ' individual-pay' : '')+'">'+tabTitleBar("Payroll",payrollActions)+
+    payrollOverview(totals,staffScope)+
     '<div class="period-dates"><div class="pay-period-title">'+I("cal")+'<strong>'+periodLabel(start,end)+'</strong></div> '+
     '<span class="pay-status'+(locked ? ' signed' : unlocked ? ' unlocked' : '')+'">'+I(locked ? "lock" : unlocked ? "unlock" : "file")+
     (locked ? "Signed v"+locked.version : unlocked ? "Unlocked period" : "Open payroll handover")+'</span> '+
     (locked ? '<small>Signed by '+esc(locked.actor)+' · '+esc(payrollStamp(locked.stamp))+'</small>' :
       unlocked ? '<small>Unlocked by '+esc(openVersion.actor)+'<span class="period-note"> · '+esc(openVersion.reason)+'</span></small>' : '')+
     '</div><div class="tab-filters pay-controls"><div class="head-fields">'+staffControl+handoverOptions+'</div></div>'+
-    payrollOverview(totals,staffScope)+
     (unlockEvent ? '<p class="sub">Unlocked by '+esc(unlockEvent.actor)+' · '+esc(payrollStamp(unlockEvent.stamp))+' · '+esc(unlockEvent.reason)+'</p>' : "")+
     (locked?.change === "deleteTraining"
       ? '<div class="impact">Correction to v'+locked.prior+' · Deleted training · '+esc(locked.sessionTitle)+
@@ -4787,8 +4786,8 @@ function leaveWindow() {
     metrics:leaveTypeFilter ? "" : [...totals].map(([category,minutes])=>summaryMetric(leaveSymbol(category),category,hours(minutes)+" h")).join("")
   });
   const locked=leaveScope==="week" && lockedPeriod(data.ledger,week*7);
-  return managementHeader("Leave","Book leave","teamLeave","leave",leaveScope,leaveStaff)+
-    summary+(locked ? lockBanner(locked) : '')+
+  return managementHeader("Leave","Book leave","teamLeave","leave",leaveScope,leaveStaff,summary)+
+    (locked ? lockBanner(locked) : '')+
     (entries.length ? '<div class="leave-list"><h3>Leave records <span>'+entries.length+'</span></h3>'+
       entries.map(e=>leaveListItem(e,false,!leaveTypeFilter)).join("")+'</div>' :
       '<div class="leave-empty">'+I("cal")+'<div><strong>No leave in this view</strong><p>'+

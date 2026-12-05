@@ -3077,7 +3077,11 @@ button.audit-latest:hover { border-color: var(--brand-sky); background: #f8fcff;
 }
 
 /* Shared headline and expandable figures for the manager tabs. */
+@media screen {
+  .tab-titlebar:has(+ .summary-bar) h2 { display: flex; align-items: center; min-block-size: 38px; }
+}
 .summary-bar {
+  margin-block: 0 12px;
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -3085,7 +3089,7 @@ button.audit-latest:hover { border-color: var(--brand-sky); background: #f8fcff;
 }
 .summary-head {
   display: grid;
-  grid-template: "flower total dates disclosure" auto / auto auto minmax(0,1fr) auto;
+  grid-template: "flower total dates disclosure" auto / auto minmax(0,13rem) minmax(0,1fr) auto;
   align-items: center;
   gap: 8px 16px;
   padding: 12px 18px;
@@ -3093,7 +3097,6 @@ button.audit-latest:hover { border-color: var(--brand-sky); background: #f8fcff;
   background: var(--navy-surface);
   list-style: none;
 }
-.training-total, .pay-overview { margin-block: 1rem; }
 summary.summary-head { cursor: pointer; }
 summary.summary-head::-webkit-details-marker { display: none; }
 summary.summary-head:focus-visible { outline: 3px solid var(--brand-sky); outline-offset: -4px; }
@@ -3218,24 +3221,31 @@ summary.summary-head:focus-visible { outline: 3px solid var(--brand-sky); outlin
   .leave-item .actions { grid-column: 2; grid-row: auto; justify-content: start; }
   .leave-reason { display: grid; gap: 2px; }
 }
-@media (max-width: 760px) {
-  .booking-filters .field:has(#leaveTypeFilter) { grid-column: 1/-1; }
+@media (max-width: 900px) {
   .summary-head {
-    grid-template: "flower total disclosure" auto "flower dates disclosure" auto / auto minmax(0,1fr) auto;
+    grid-template: "flower total disclosure" auto "flower dates dates" auto / auto minmax(0,1fr) auto;
     gap: 2px 10px;
     padding: 10px 12px;
   }
   .summary-head::before { width: 2rem; }
   .summary-context, .summary-disclosure { font-size: var(--text-caption); }
+}
+@media (max-width: 760px) {
+  .booking-filters .field:has(#leaveTypeFilter) { grid-column: 1/-1; }
   .summary-breakdown { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .summary-breakdown > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
+@media (max-width: 600px) {
+  .summary-context { min-block-size: 2lh; display: grid; align-content: center; }
+}
 @media (max-width: 460px) {
   .summary-head {
-    grid-template: "flower total total" auto "dates dates disclosure" auto / auto minmax(0,1fr) auto;
-    row-gap: 8px;
+    grid-template: "flower total disclosure" auto "dates dates dates" auto / auto minmax(0,1fr) auto;
+    row-gap: 4px;
   }
-  div.summary-head .summary-context { grid-column: 1 / -1; }
+  div.summary-head .summary-total { grid-column: total / -1; }
+  .summary-disclosure { padding: 6px; }
+  .summary-disclosure > span { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; white-space: nowrap; }
   .summary-breakdown { grid-template-columns: 1fr; }
 }
 @media (min-width: 761px) {
