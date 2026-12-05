@@ -1938,6 +1938,9 @@ export function agencyOnDuty(b) {
 export function agencyCover(b) {
   return agencyOnDuty(b) ? b.intervals ?? ranges(b) : [];
 }
+export function agencyBookingLock(ledger,booking) {
+  return lockedIntervals(ledger,ranges(booking));
+}
 export function agencyPerson(b) {
   return b.workerId || b.id;
 }
@@ -1967,7 +1970,8 @@ function saveAgencyBooking(data,input) {
   const b={id:old?.id ?? "agency-"+crypto.randomUUID(),agency,name,day,kind,role,parts,status,female:input.female===true};
   const plan=ranges(b);
   validateSplitOrder(plan);
-  for (const [lo,hi] of [...plan,...(old ? ranges(old) : [])]) requireOpenDates(data.ledger,dayOfMinute(lo),lastDutyDay(hi));
+  if (old) requireOpenPeriod(agencyBookingLock(data.ledger,old));
+  requireOpenPeriod(lockedIntervals(data.ledger,plan));
   if (status==="Attended") {
     if (!Array.isArray(input.intervals) || !input.intervals.length || input.intervals.length>plan.length)
       throw Error("Enter the hours attended, or choose No-show.");
@@ -2011,6 +2015,15 @@ export function applyDecision(data, input, actor, stamp) {
     .slice(0, 500);
   if (input.type==="agencyBooking") {
     saveAgencyBooking(data,input);
+    l.rev++;
+    return;
+  }
+  if (input.type==="deleteAgencyBooking") {
+    const bookings=l.agencyBookings ?? [];
+    const booking=bookings.find(b=>b.id===input.id);
+    if (!booking) throw Error("This agency booking no longer exists.");
+    requireOpenPeriod(agencyBookingLock(l,booking));
+    l.agencyBookings=bookings.filter(b=>b.id!==booking.id);
     l.rev++;
     return;
   }

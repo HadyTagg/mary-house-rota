@@ -86,6 +86,21 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     first_day = manager.locator(".gaprow").filter(has_text="Female staff").first.locator("td").first
     expect(first_day.locator("[data-gap]")).to_have_count(0)
 
+    confirmed = manager.locator("#content [data-agencyedit]").filter(has_text="Early")
+    confirmed.click()
+    manager.get_by_role("button", name="Delete booking", exact=True).click()
+    expect(manager.locator("#drawer")).to_contain_text("Delete agency booking?")
+    expect(manager.locator("#drawer")).to_contain_text("Demo Nursing Agency")
+    manager.get_by_role("button", name="Keep booking").click()
+    expect(manager.locator("#agencyStatus")).to_have_value("Confirmed")
+    manager.get_by_role("button", name="Delete booking", exact=True).click()
+    commit(manager)
+    expect(confirmed).to_have_count(0)
+    expect(first_day).to_contain_text("Female staff")
+    navigate(page, f"/manager?week={week}")
+    expect(confirmed).to_have_count(0)
+    assert len(request(page, "rota")["ledger"]["agencyBookings"]) == 2
+
 
 if __name__ == "__main__":
     with sync_playwright() as pw, launch_browser(pw.chromium) as browser, disposable_server() as (url, password):

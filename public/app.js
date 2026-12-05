@@ -14,7 +14,7 @@ import {
   datedLeaveRows, bookingFor, bookingRowShift, bookingLockedPeriod, weekBookingRows, attendanceBeforeSickness,
 } from "./workforce.js";
 import {
-  applyDecision, agencyStatuses, agencyPerson, agencyOnDuty, agencyRequestsForGap,
+  applyDecision, agencyStatuses, agencyPerson, agencyOnDuty, agencyBookingLock, agencyRequestsForGap,
   reopenedPeriod, payrollOverlap, nextPayrollStart, gapShiftDay, annualPickup,
   floorTraining, plannerSessionCards,
   unknownLearning, attendanceNeedsTimes, conflictingAttendance, withdrawalImpact, overrideWithdrawalImpact, shiftStaffingImpact, projectedShift,
@@ -497,7 +497,7 @@ function agencyHours(periodBookings) {
 function agencyForm(seed={}) {
   const b=seed, existing=!!b.id;
   const day=b.day ?? week*7, kind=b.kind ?? "Early";
-  const lock=existing && ranges(b).map(([lo,hi])=>lockedPeriod(data.ledger,dayOfMinute(lo),dayOfMinute(hi-1))).find(Boolean);
+  const lock=existing && agencyBookingLock(data.ledger,b);
   if (lock) {
     panel("Agency booking",short(day),lockBanner(lock)+cardLine(b.agency+" · "+(b.name || "Name pending"))+cardLine(roleText(b.role)+" · "+b.kind+" · "+b.status)+cardLine(cardTime(b.intervals ?? ranges(b),b.day)));
     return;
@@ -525,7 +525,8 @@ function agencyForm(seed={}) {
     '<div id="agencyPlan"></div>'+
     select("Booking status","agencyStatus",agencyStatuses.map(s=>[s,s]),status)+
     '<p class="sub" id="agencyStatusInfo"></p><div id="agencyActual"></div>'+
-    '<label class="attendee"><input type="checkbox" id="agencyFemale" '+(b.female ? "checked" : "")+'><span id="agencyFemaleLabel"></span></label>',
+    '<label class="attendee"><input type="checkbox" id="agencyFemale" '+(b.female ? "checked" : "")+'><span id="agencyFemaleLabel"></span></label>'+
+    (existing ? command("Delete booking","deleteagency",b.id,"trash") : ""),
     ()=>{
       const parts=readParts(), day=readDay("agencyDay"), status=$("#agencyStatus").value;
       const choice=$("#agencyReturning")?.value, returning=workersById.get(choice);
@@ -583,6 +584,17 @@ function agencyForm(seed={}) {
     previousStatus=$("#agencyStatus").value;
     showActual(b.intervals);
   };
+}
+function confirmAgencyDeletion(booking) {
+  const rev=data.ledger.rev;
+  const details=[booking.agency,booking.name || "Name pending",roleText(booking.role),booking.kind,booking.status];
+  const consequence=booking.status==="Attended"
+    ? "Deleting this booking removes its cover and "+hours(intervalMinutes(booking.intervals))+" h from Agency hours."
+    : agencyOnDuty(booking) ? "Deleting this booking removes its cover from the working rota." : "Deleting this booking removes it from the working rota.";
+  decisionForm("Delete agency booking?",short(booking.day),
+    '<p><strong>'+esc(details.join(" · "))+'</strong><br>'+esc(cardTime(ranges(booking),booking.day))+'</p><p>'+esc(consequence)+'</p>',
+    ()=>({type:"deleteAgencyBooking",id:booking.id,rev}),
+    command("Keep booking","agencyedit",booking.id,"left")+button("Delete booking","commitDecision","trash","btn danger"));
 }
 function plannerGapCard(gap) {
   const title=(gap.need-gap.have)+" short · "+gapName(gap);
@@ -1956,6 +1968,11 @@ document.addEventListener("click", async (ev) => {
     if (validDay(day) && closePanel()) agencyForm({day});
     return;
   }
+  if (b.dataset.deleteagency) {
+    const booking=agencyBookings().find(x=>x.id===b.dataset.deleteagency);
+    if (booking && closePanel()) confirmAgencyDeletion(booking);
+    return;
+  }
   if (b.dataset.agencyedit || b.dataset.agencynew) {
     const seed=b.dataset.agencyedit ? agencyBookings().find(x=>x.id===b.dataset.agencyedit) : JSON.parse(b.dataset.agencynew);
     if (seed && closePanel()) agencyForm(seed);
@@ -2252,6 +2269,7 @@ function savedMessage(receipt) {
   if (receipt?.type==="withdrawAgreementOverride")
     return receipt.shiftRemoved ? "Override withdrawn and shift removed" : "Override withdrawn. Shift kept.";
   return receipt?.type==="publish" ? "Week published · version "+receipt.version :
+    receipt?.type==="deleteAgencyBooking" ? "Agency booking deleted" :
     receipt?.type==="deleteAgreement" ? "Agreement deleted" :
     receipt?.type==="session" ? "Training session saved · "+receipt.session : "Changes saved";
 }
@@ -3087,6 +3105,15 @@ document.addEventListener("click", async (ev) => {
           rememberDecision(null);
           drawer.querySelectorAll("[data-retry-lock]").forEach(el=>{el.disabled=false;delete el.dataset.retryLock;});
           setButtonLabel(b, b.dataset.confirmIcon, b.dataset.confirmLabel);
+          if (error.status===409 && input.type==="deleteAgencyBooking") {
+            await reload();
+            closePanel(true);
+            render(true);
+            const booking=agencyBookings().find(x=>x.id===input.id);
+            if (booking) agencyForm(booking);
+            toast(booking ? "The rota changed. Review the booking before deleting." : "This booking has already been removed.");
+            return;
+          }
           if (error.status===409 && input.type==="deleteAgreement") {
             await reload();
             agreementList(input.person);

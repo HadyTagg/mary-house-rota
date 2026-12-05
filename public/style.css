@@ -1568,6 +1568,7 @@ body:has(> #connectionVeil) > :not(#connectionVeil) {
 .drawer-head { gap: 16px; }
 .drawer-head > .iconbtn { flex-shrink: 0; }
 .drawer-main > .btn + .btn { margin-inline-start: 8px; }
+.drawer-main > [data-deleteagency] { margin-block-start: 16px; }
 .drawer-main > [data-agencynew]:first-child { margin-block-end: 16px; }
 .pane .leave-total { margin: 16px 0; }
 .issue-card { flex-wrap: wrap; gap: 10px 16px; }

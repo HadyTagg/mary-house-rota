@@ -128,5 +128,6 @@ In **Week planner**, choose **Add shift → Book agency cover**, or open a speci
 - **Requested** keeps the gap open. Select the marked gap to follow up with the agency.
 - **Confirmed** means the agency has committed a qualified worker. It counts only for the booked intervals. Tick the female staffing option only if the agency confirms eligibility.
 - Open the agency card to name or replace the worker, cancel, record a no-show, or choose **Attended** and enter the hours worked. Identification of a returning worker prevents overlapping confirmed bookings and counts that person once towards Daily cover.
+- To remove a booking entirely, open its agency card, select **Delete booking** and confirm. Republish the week to share the change with staff.
 - Publishing shows confirmed and attended duties under their booked roles. The agency name and eligibility details stay in the manager workspace. Book agency cover afresh when copying employee shifts to another week.
 - Under **Payroll → All staff → Agency hours**, use the recorded attendance for invoice reconciliation. Employee payroll and contracted hours exclude agency bookings. Signing the period freezes its agency hours alongside the employee handover.

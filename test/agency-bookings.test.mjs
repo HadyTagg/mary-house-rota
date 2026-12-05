@@ -80,3 +80,31 @@ test("Every shift type can fill a configured role, including a role with no perm
   assert.throws(()=>book({role}),/available role/);
   book({...data.ledger.agencyBookings[0],status:"Cancelled"});
 });
+
+test("Deleting an agency booking removes only that booking and its cover, keeping the issued week until republication",()=>{
+  const {data,role,decide,book}=fixture();
+  decide("target",{day:7,band:"Late",counts:{[role]:1}});
+  const keep=book({day:8,status:"Confirmed",name:"Casey Field"});
+  for (const status of ["Requested","Confirmed","Attended","No-show","Cancelled"]) {
+    const booking=book({name:"Casey Field",status,intervals:[[7*1440+900,7*1440+1170]]});
+    const fields={id:booking.id};
+    decide("publish",{week:1,reason:"Review cover"});
+    const issued=publishedWeek(data,1);
+    assert.throws(()=>applyDecision(data,{type:"deleteAgencyBooking",...fields,rev:data.ledger.rev-1},"manager","2026-12-01T09:00:00Z"),{code:"STALE"});
+    decide("deleteAgencyBooking",fields);
+    assert.deepEqual(data.ledger.agencyBookings,[keep]);
+    assert.deepEqual(publishedWeek(data,1),issued);
+    assert.equal(hasUnpublishedChanges(data,1),["Attended","Confirmed"].includes(status));
+    assert.deepEqual(staffing(data,1).filter(g=>g.day===7 && g.role===role && g.band==="Late").map(g=>[g.start,g.end,g.have]),[[840,1260,0]]);
+    assert.throws(()=>decide("deleteAgencyBooking",fields),/no longer exists/);
+  }
+});
+test("An agency booking that crosses into signed payroll is protected from deletion",()=>{
+  const {data,book,decide}=fixture();
+  const night=book({day:6,kind:"Night",parts:[[1230,480]],status:"Confirmed"});
+  decide("payrollWindow",{start:1,length:4});
+  decide("close",{start:1,weeks:5});
+  const before=structuredClone(data.ledger);
+  assert.throws(()=>decide("deleteAgencyBooking",{id:night.id}),/locked/);
+  assert.deepEqual(data.ledger,before);
+});
