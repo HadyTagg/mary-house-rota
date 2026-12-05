@@ -3890,6 +3890,22 @@ function profileRoleField(person,day,choice) {
   }
   return alphabeticalSelect("Role","staffRole",options,choice ?? effective);
 }
+function workingArrangementLinks(id,today) {
+  const {active,upcoming,ended} = staffAgreementGroups(id,today);
+  const counts = [];
+  if (active.length) counts.push(active.length+" active now");
+  if (upcoming.length) counts.push(upcoming.length+" upcoming");
+  if (!counts.length && ended.length) counts.push(ended.length+" ended");
+  const weekStart = dateLabel(week*7,{day:"numeric",month:"short",year:"numeric"});
+  function row(key,title,icon,summary) {
+    return '<button type="button" class="btn" data-'+key+'="'+esc(id)+'" aria-labelledby="'+key+'Title" aria-describedby="'+key+'Summary">'+
+      '<span class="arrangement-icon">'+I(icon)+'</span><span class="arrangement-label"><b id="'+key+'Title">'+title+'</b>'+
+      '<small id="'+key+'Summary">'+esc(summary)+'</small></span>'+I("right")+'</button>';
+  }
+  return '<section class="working-arrangements" aria-labelledby="arrangementsTitle"><h3 id="arrangementsTitle">Working arrangements</h3>'+
+    row("contract","Contract hours","clock",hours(contractAt(data,id,week))+" h · Week of "+weekStart)+
+    row("agreements","Flexible working agreements","file",counts.join(" · ") || "No agreements recorded")+'</section>';
+}
 function profileForm(id) {
   if(id)auditView("profile",id).catch(e=>toast(e.message));
   let chosenRole;
@@ -3899,7 +3915,8 @@ function profileForm(id) {
   decisionForm(
     p ? "Edit profile" : "Add staff member",
     p ? esc(p.name) : "Staff directory",
-    '<div class="directory-form"><section class="directory-section"><h3>'+I("people")+'Personal details</h3>'+
+    '<div class="directory-form">'+(p ? workingArrangementLinks(id,today) : "")+
+      '<section class="directory-section"><h3>'+I("people")+'Personal details</h3>'+
       field("Name", "staffName", p?.name || "") +
       alphabeticalSelect("Sex", "staffSex",
         ["Not recorded", "Female", "Male", "Other"].map(x => [x, x]), m.sex || "Not recorded") +
@@ -3909,11 +3926,9 @@ function profileForm(id) {
       profileRoleField(p,week*7) + (p ? dateField("Role effective from", "roleDay", week * 7) +
         settingsTimeline("Role timeline",staffRoleTimeline(data,p,today),today,{compact:true,earlierLabel:"Earlier role changes"}) : "") +
       field("Payroll reference", "payRef", m.payRef || "") +
-      '</section><section class="directory-section"><h3>'+I("clock")+'Working arrangements</h3>' +
-      (p ? '<div class="working-arrangements">'+command("Contract hours", "contract", id, "clock") +
-        command("Flexible working agreements", "agreements", id, "file") + '</div>'
-        : numHours("Usual weekly contracted hours", "baseHours", 35)+
-          '<p class="sub">After saving the profile, open Contract hours to set a repeating pattern or change a single week.</p>') + '</section></div>',
+      '</section>'+ (p ? "" : '<section class="directory-section"><h3>'+I("clock")+'Working arrangements</h3>'+
+        numHours("Usual weekly contracted hours", "baseHours", 35)+
+        '<p class="sub">After saving the profile, open Contract hours to set a repeating pattern or change a single week.</p></section>')+'</div>',
     () => ({
       type: "profile",
       person: id || null,
@@ -4092,9 +4107,16 @@ function agreementDetails(a) {
     (a.notes ? '<details class="agreement-notes"><summary>Private notes</summary><p>'+esc(a.notes)+'</p></details>' : '')+'</div>';
 
 }
-function agreementList(id) {
-  const today = londonDay();
+function staffAgreementGroups(id,today) {
   const agreements = (data.ledger.agreements || []).filter(a => a.person === id);
+  return {
+    active: agreements.filter(a=>a.from<=today && today<=a.to).sort((a,b)=>a.to-b.to || a.from-b.from),
+    upcoming: agreements.filter(a=>a.from>today).sort((a,b)=>a.from-b.from || a.to-b.to),
+    ended: agreements.filter(a=>a.to<today).sort((a,b)=>b.to-a.to || b.from-a.from),
+  };
+}
+function agreementList(id) {
+  const {active,upcoming,ended} = staffAgreementGroups(id,londonDay());
   function group(title, entries, open) {
     if (!entries.length) return "";
     const rows = entries.map(a => '<div class="listitem">' + agreementDetails(a) + '<div class="actions">' +
@@ -4103,14 +4125,11 @@ function agreementList(id) {
     return '<details class="agreement-group"'+(open ? ' open' : '')+'><summary><span>'+title+
       ' <small class="rolecount">'+entries.length+'</small></span>'+I("down")+'</summary>'+rows+'</details>';
   }
-  const active = agreements.filter(a=>a.from<=today && today<=a.to).sort((a,b)=>a.to-b.to || a.from-b.from);
-  const upcoming = agreements.filter(a=>a.from>today).sort((a,b)=>a.from-b.from || a.to-b.to);
-  const ended = agreements.filter(a=>a.to<today).sort((a,b)=>b.to-a.to || b.from-a.from);
   panel(
     "Flexible working agreements",
     esc(getPerson(id).name),
     command("Add agreement", "agreement", id, "plus") +
-      (agreements.length ? (active.length ? group("Active now",active,true) : '<p class="sub">No active agreements today.</p>') +
+      (active.length || upcoming.length || ended.length ? (active.length ? group("Active now",active,true) : '<p class="sub">No active agreements today.</p>') +
         group("Upcoming",upcoming,true) + group("Ended",ended,false) :
         "<p>No flexible working agreements recorded.</p>"),
   );

@@ -2656,14 +2656,29 @@ button.metric-alert:hover { border-color: #bb935d; background: #fbefd9; }
 .directory-filters .searchbox input { width: 12em; }
 .directory-archive { gap: 7px; min-height: 38px; font-size: var(--text-compact); cursor: pointer; }
 .directory-archive input { width: 1rem; height: 1rem; margin: 0; }
-.member-actions, .working-arrangements { display: flex; align-items: center; gap: 8px; }
-.working-arrangements .btn {
-  --button-fill: var(--sky-pale);
-  --button-hover: #d2ecf9;
-  --button-edge: #9dcbe2;
+.member-actions { display: flex; align-items: center; gap: 8px; }
+.working-arrangements {
+  min-width: 0; border: 1px solid var(--line); border-radius: var(--button-radius);
 }
+.drawer-main .working-arrangements h3 {
+  margin: 0; padding: .5rem .8rem; border-radius: var(--button-radius) var(--button-radius) 0 0;
+  background: var(--sky-pale); color: var(--brand-navy); font-size: var(--text-body);
+}
+.working-arrangements > .btn {
+  width: 100%; display: grid; grid-template-columns: auto minmax(0,1fr) auto;
+  align-items: center; gap: .65rem; text-align: start; min-height: 48px; padding: .55rem .8rem;
+  border: 0; border-top: 1px solid var(--line); border-radius: 0; box-shadow: none;
+}
+.working-arrangements > .btn:last-child { border-radius: 0 0 var(--button-radius) var(--button-radius); }
+.working-arrangements > .btn:focus-visible { outline-offset: -3px; }
+.arrangement-icon {
+  display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: var(--button-radius);
+  color: var(--action); background: var(--sky-pale);
+}
+.arrangement-label { display: grid; gap: 2px; overflow-wrap: anywhere; }
+.arrangement-label small { color: var(--muted); font-size: var(--text-caption); font-weight: var(--weight-regular); }
+.working-arrangements > .btn > svg { color: var(--action); }
 .directory-section + .directory-section { border-top: 1px solid var(--line); padding-top: 14px; }
-.working-arrangements { flex-wrap: wrap; }
 #staffRows, #agencyDirectoryRows { display: grid; gap: 14px; padding: 16px var(--panel-padding); }
 .directory-group {
   display: grid;
