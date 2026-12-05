@@ -2582,8 +2582,8 @@ function manageShiftTypes() {
     const name = esc(shiftLabel(id,today));
     const actions = isFixedShiftKind(id) ? '<span class="shift-type-fixed">'+I("lock")+'Fixed</span>' :
       '<div class="shift-type-actions"><button class="btn" data-editshifttype="'+esc(id)+'" aria-label="Rename '+name+'">'+
-      I("pencil")+'Rename</button><button class="iconbtn" data-deleteshifttype="'+esc(id)+'" aria-label="Retire '+name+
-      '" title="Retire shift type">'+I("archive")+'</button></div>';
+      I("pencil")+'Rename</button><button class="btn" data-deleteshifttype="'+esc(id)+'" aria-label="Retire '+name+'">'+
+      I("archive")+'Retire</button></div>';
     return '<li><span class="shift-type-icon">'+I(styleOf(id)[1])+'</span><div><strong>'+name+
       '</strong><small>'+caption+'</small>'+upcoming+'</div>'+actions+'</li>';
   }

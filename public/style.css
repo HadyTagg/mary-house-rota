@@ -2748,7 +2748,7 @@ button.metric-alert:hover { border-color: #bb935d; background: #fbefd9; }
 .shift-type-list strong,.shift-type-list small {display:block;overflow-wrap:anywhere}
 .shift-type-list small {color:var(--muted)}
 
-.shift-type-actions {display:flex;align-items:center;gap:.35rem}
+.shift-type-actions {grid-column:2 / -1;display:flex;flex-wrap:wrap;align-items:center;gap:.35rem}
 .shift-type-fixed {display:inline-flex;align-items:center;gap:.35rem;color:var(--muted);font-size:var(--text-compact)}
 
 .shift-type-section + .shift-type-section {margin-top:1.25rem}
