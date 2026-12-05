@@ -737,14 +737,17 @@ export function staffing(data, week, describeGap, describeCover) {
       train.get(id).push(session);
     }
   const rows = [], daily = [], reviewIntervals = [], reviewDays = [];
-  for (const shift of data.shifts) {
-    const p = staff.get(shift.person);
+  const window=[first*1440,(last+2)*1440];
+  const bookings=(data.ledger?.agencyBookings ?? []).filter(b=>agencyOnDuty(b) && b.day>=first-1 && b.day<=last+1);
+  for (const shift of [...data.shifts,...bookings]) {
+    const agency=Object.hasOwn(shift,"agency");
+    const p=agency ? {id:agencyPerson(shift),eligible:true} : staff.get(shift.person);
     if (!p?.eligible) continue;
     const record=actuals.get(shift.id);
-    const role=assignedRole(data,shift);
-    const duties=confirmedDuties(data,shift,record);
-    const available=!floorCoverExclusion(data,shift,record,p)
-      ? coverRanges(shift,record).filter(([start,end])=>end>first*1440 && start<(last+2)*1440) : [];
+    const role=agency ? shift.role : assignedRole(data,shift);
+    const duties=agency ? ranges(shift) : confirmedDuties(data,shift,record);
+    const cover=agency ? agencyCover(shift) : floorCoverExclusion(data,shift,record,p) ? [] : coverRanges(shift,record);
+    const available=cover.filter(pair=>overlaps(pair,window));
     const freeTime=[];
     for (const pair of available) {
       const dutyStart=duties.find(([start,end])=>start<=pair[0] && pair[0]<end)?.[0] ?? pair[0];
@@ -753,9 +756,9 @@ export function staffing(data, week, describeGap, describeCover) {
       freeTime.push(...free);
       daily.push({id:p.id,role,day:dayOfMinute(dutyStart),free,blocked,unavailable});
       for (const slice of staffingIntervals(shift,pair,windows,handovers,dutyStart))
-        rows.push({id:p.id, role, free, unavailable, ...slice});
+        rows.push({id:p.id, role, free, unavailable, female:agency ? shift.female : data.ledger.profiles?.[p.id]?.sex==="Female", ...slice});
     }
-    if (!describeGap) continue;
+    if (!describeGap || agency) continue;
     // The manager can review a duty that lost cover or one that finished at
     // the start of the shortfall. Keep those links out of published gap data.
     const ref={shift:shift.id, person:p.id, role};
@@ -785,7 +788,7 @@ export function staffing(data, week, describeGap, describeCover) {
     const criteria = [...(targets.get(w.name) || [])];
     if ((data.ledger.targets || []).some(t => t.band === w.name && t.female?.minimum > 0 && t.day <= dayOfMinute(hi))) criteria.push(null);
     for (const role of criteria) {
-      const assigned = rows.filter(r => (role === null ? data.ledger.profiles?.[r.id]?.sex === "Female" : r.role === role) && r.name === w.name && overlaps(r.pair,[lo,hi]));
+      const assigned = rows.filter(r => (role === null ? r.female : r.role === role) && r.name === w.name && overlaps(r.pair,[lo,hi]));
       const points = new Set([lo,hi]);
       const midnight = (w.day+1)*1440;
       if (midnight > lo && midnight < hi) points.add(midnight);
@@ -1922,6 +1925,66 @@ export function projectActualAttendance(data,source,previous,input) {
   Object.assign(a, source ? weekendCredit(data,source,a) : {weekend:0, weekendShift:false});
   return a;
 }
+export const agencyStatuses=["Requested","Confirmed","Attended","No-show","Cancelled"];
+export function agencyOnDuty(b) {
+  return b.status==="Confirmed" || b.status==="Attended";
+}
+export function agencyCover(b) {
+  return agencyOnDuty(b) ? b.intervals ?? ranges(b) : [];
+}
+export function agencyPerson(b) {
+  return b.workerId || b.id;
+}
+export function agencyRequestsForGap(data,gap) {
+  const requests=(data.ledger.agencyBookings ?? []).filter(b=>b.status==="Requested" &&
+    b.day>=gap.day-1 && b.day<=gap.day+1 && (gap.check==="female" ? b.female && gap.roles.includes(b.role) : b.role===gap.role));
+  if (!requests.length) return [];
+  if (gap.band==="Daily") return requests.filter(b=>ranges(b).some(([lo])=>dayOfMinute(lo)===gap.day));
+  const window=[gap.day*1440+gap.start,gap.day*1440+gap.end];
+  const teams=staffingWindows(data,gap.day-2,gap.day+2), handovers=handoverWindows(teams);
+  return requests.filter(b=>ranges(b).some(pair=>overlaps(pair,window) &&
+    staffingIntervals(b,pair,teams,handovers,pair[0]).some(s=>s.name===gap.band && overlaps(s.pair,window))));
+}
+function saveAgencyBooking(data,input) {
+  const bookings=data.ledger.agencyBookings ?? [];
+  const old=bookings.find(b=>b.id===input.id);
+  if (input.id && !old) throw Error("Booking no longer exists. Reopen the planner.");
+  const {day,kind,role,parts,status}=input;
+  if (!validDay(day) || !Object.hasOwn(templates,kind) || !agencyStatuses.includes(status))
+    throw Error("Choose a valid date, shift type and booking status.");
+  if (!roleList(data).some(r=>r.id===role && (!r.archived || old?.role===role)))
+    throw Error("Choose an available role.");
+  const agency=String(input.agency ?? "").trim(), name=String(input.name ?? "").trim();
+  if (!agency || agency.length>100 || name.length>100) throw Error("Enter the agency and keep names within 100 characters.");
+  if (!Array.isArray(parts) || parts.length!==(kind==="Split" ? 2 : 1)) throw Error("Enter the hours for each shift interval.");
+  shiftCredit(parts);
+  const b={id:old?.id ?? "agency-"+crypto.randomUUID(),agency,name,day,kind,role,parts,status,female:input.female===true};
+  const plan=ranges(b);
+  validateSplitOrder(plan);
+  for (const [lo,hi] of [...plan,...(old ? ranges(old) : [])]) requireOpenDates(data.ledger,dayOfMinute(lo),lastDutyDay(hi));
+  if (status==="Attended") {
+    if (!Array.isArray(input.intervals) || !input.intervals.length || input.intervals.length>plan.length)
+      throw Error("Enter the hours attended, or choose No-show.");
+    b.intervals=input.intervals.map((pair,i)=>{
+      if (!Array.isArray(pair) || pair.length!==2 || !pair.every(Number.isSafeInteger) || pair[0]>=pair[1] ||
+          !plan.some(([lo,hi])=>lo<=pair[0] && pair[1]<=hi) || (i && input.intervals[i-1][1]>pair[0]))
+        throw Error("Attended hours must be within the booked intervals. Amend the booking times first if needed.");
+      return pair;
+    });
+  }
+  if (name) {
+    const key=s=>s.trim().toLocaleLowerCase("en-GB").replace(/\s+/g," ");
+    const selected=input.workerId && bookings.find(x=>x.workerId===input.workerId);
+    if (input.workerId && (!selected || key(selected.name)!==key(name))) throw Error("Select the returning worker again.");
+    const returning=selected || (!input.newWorker && bookings.find(x=>x.workerId && key(x.agency)===key(agency) && key(x.name)===key(name)));
+    b.workerId=returning?.workerId ?? "worker-"+crypto.randomUUID();
+    if (agencyOnDuty(b) && bookings.some(other=>other.id!==b.id && other.workerId===b.workerId &&
+        agencyCover(other).some(a=>agencyCover(b).some(c=>overlaps(a,c)))))
+      throw Error("This agency worker is already covering another booking during these hours.");
+  }
+  data.ledger.agencyBookings=old ? bookings.map(x=>x.id===old.id ? b : x) : [...bookings,b];
+}
+
 export function applyDecision(data, input, actor, stamp) {
   const l = data.ledger;
   const reviewedWithdrawal=input.type==="withdraw" && typeof input.reviewedWithdrawal==="string";
@@ -1940,6 +2003,11 @@ export function applyDecision(data, input, actor, stamp) {
   const reason = String(input.reason || "")
     .trim()
     .slice(0, 500);
+  if (input.type==="agencyBooking") {
+    saveAgencyBooking(data,input);
+    l.rev++;
+    return;
+  }
   if(input.type==="copyWeek"){
     if(!validWeek(input.week)||!validWeek(input.to)||input.week===input.to)throw Error("Select a different destination week.");
     requireOpenDates(l,input.to*7,input.to*7+6);
@@ -2454,6 +2522,7 @@ export function applyDecision(data, input, actor, stamp) {
       ...(reopened ? {reopenedFrom:reopened.version} : {}),
       assumedIds,
       start,
+      agencyBookings:structuredClone((l.agencyBookings ?? []).filter(b=>b.day>=start*7 && b.day<input.weeks*7)),
       report: periodReport(data, start, input.weeks),
     };
     l.periods.push(structuredClone(l.closed));
@@ -2505,6 +2574,8 @@ export function workingPublication(data,week,shifts=weekAssignments(data,week)) 
   return {
     week,
     intervalsVersion: 18,
+    agencyDuties:(l.agencyBookings ?? []).filter(b=>agencyOnDuty(b) && weekOfDay(b.day)===week)
+      .map(b=>({person:agencyPerson(b),name:b.name || "Name pending",day:b.day,role:b.role,kind:b.kind,time:cardTime(agencyCover(b),b.day)})),
     trainingBlocks: floorTraining(data,allActivities).filter(s=>weekOfDay(s.day)===week || dutyDays.has(s.day)),
     absences: publicationRecords(
       l.actuals.filter(

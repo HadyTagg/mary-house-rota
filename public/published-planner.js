@@ -252,6 +252,12 @@ function publicationGroups(p,legacyDirectory,viewerPerson,compact,includeStaffId
       if (cell?.every(item=>item.kind==="Training" && !item.segments)) cell.push({kind:"Unavailable",time:""});
     }
   }
+  for (const b of p.agencyDuties ?? []) {
+    if (!people.has(b.person)) people.set(b.person,{id:b.person,name:"Agency · "+b.name,days:Array.from({length:7},()=>[])});
+    const entry={kind:b.kind,time:b.time};
+    people.get(b.person).days[b.day-week*7].push(entry);
+    dutyRoles.set(entry,b.role);
+  }
   const labels = (p.roleLabels ?? legacyRoles.map(id => ({id, name:id})))
     .map(r => ({...r, name:roleTitle(r.name, r.id)}));
   labels.sort((a,b) => a.name.localeCompare(b.name,"en-GB",{sensitivity:"base"}));

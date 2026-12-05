@@ -352,6 +352,7 @@ export function auditSnapshot(d) {
         mergeAuditSpans([[first,last ?? first],...civilSpan(value.absence?.span),...(absenceDuties(null,value) || []).flatMap(civilSpan),...(value.intervals||[]).flatMap(civilSpan)]),
       value:pickAudit(value),privateNotes:value.notes, shiftNote:type==="shift" ? l.shiftNotes?.[id] : undefined, absenceReason:value.absenceReason,privateReason:value.reason,privateExtraReason:type==="outcome" ? value.extraReason || undefined : undefined});
   };
+  for(const b of l.agencyBookings ?? [])add("agency booking",b.id,{...b,title:b.agency},null,b.day,lastDutyDay(ranges(b).at(-1)[1]));
   for(const s of d.shifts)add("shift",s.id,s,s.person,s.day);
   for(const p of d.people)add("profile",p.id,{...p,...l.profiles?.[p.id],contract:l.contracts[p.id],archived:!!l.archivedStaff?.[p.id]},p.id);
   for(const s of d.sessions)add("session",s.id,s,null,s.day);

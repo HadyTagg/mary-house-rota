@@ -14,7 +14,7 @@ import {
   datedLeaveRows, bookingFor, bookingRowShift, bookingLockedPeriod, weekBookingRows, attendanceBeforeSickness,
 } from "./workforce.js";
 import {
-  applyDecision,
+  applyDecision, agencyStatuses, agencyPerson, agencyOnDuty, agencyRequestsForGap,
   reopenedPeriod, payrollOverlap, nextPayrollStart, gapShiftDay, annualPickup,
   floorTraining, plannerSessionCards,
   unknownLearning, attendanceNeedsTimes, conflictingAttendance, withdrawalImpact, overrideWithdrawalImpact, shiftStaffingImpact, projectedShift,
@@ -296,7 +296,7 @@ function render(keep = false) {
   weekTraining = floorTraining(data,weekActivities);
   const g = gaps(),
     sessions = trainingSessionRows("week").filter(row => !row.session.individual),
-    sh = data.shifts.filter(s=>weekOfDay(s.day)===week);
+    sh = data.shifts.filter(s=>weekOfDay(s.day)===week).concat(agencyBookings().filter(b=>agencyOnDuty(b) && weekOfDay(b.day)===week).map(b=>({...b,person:agencyPerson(b)})));
   const period = lockedPeriod(data.ledger,week*7);
   main.innerHTML =
     '<div class="intro rota-intro"><div><div class="headingline"><h1>Weekly rota</h1></div>' +
@@ -471,6 +471,119 @@ function sessChip(s) {
     recordedOnly:s.status==="Attended" && s.start!=null && s.credit!==s.end-s.start,
     review:s.status==="Attended" && data.ledger.attendance[s.id+"-"+s.people[0]]?.review});
 }
+function agencyBookings() {
+  return data.ledger.agencyBookings ?? [];
+}
+function agencyChip(b) {
+  const [style,icon]=styleOf(b.kind);
+  const title=b.name || (b.status==="Requested" ? "Agency requested" : "Name pending");
+  const times=briefDutyTime(b.intervals ?? ranges(b),b.day);
+  return plannerCard({style,icon,title,time:b.kind+" · "+times,
+    caption:b.status==="Confirmed" || (!b.name && b.status==="Requested") ? "" : b.status,
+    action:["agencyedit",b.id],actionLabel:"Agency booking · "+title+" · "+b.status+" · "+times,
+    details:cardLine(b.agency)+cardLine(roleText(b.role)+" · "+short(b.day))+cardLine(b.status)+
+      detailSection("Booked hours",cardLine(cardTime(ranges(b),b.day)))+
+      (b.intervals ? detailSection("Attended",cardLine(cardTime(b.intervals,b.day))) : "")});
+}
+function agencyHours(periodBookings) {
+  if (!periodBookings.length) return "";
+  const recorded=periodBookings.filter(b=>b.status==="Attended");
+  const total=recorded.reduce((sum,b)=>sum+intervalMinutes(b.intervals),0);
+  return '<details class="training-review"><summary>Agency hours · '+hours(total)+' h attended</summary>'+
+    '<p>Only recorded attendance contributes to this total.</p>'+
+    periodBookings.map(b=>'<p>'+esc([short(b.day),b.agency,b.name || "Name pending",roleText(b.role),b.kind,b.status].join(" · "))+
+      (b.intervals ? ' · '+hours(intervalMinutes(b.intervals))+' h' : '')+'</p>').join("")+'</details>';
+}
+function agencyForm(seed={}) {
+  const b=seed, existing=!!b.id;
+  const day=b.day ?? week*7, kind=b.kind ?? "Early";
+  const lock=existing && ranges(b).map(([lo,hi])=>lockedPeriod(data.ledger,dayOfMinute(lo),dayOfMinute(hi-1))).find(Boolean);
+  if (lock) {
+    panel("Agency booking",short(day),lockBanner(lock)+cardLine(b.agency+" · "+(b.name || "Name pending"))+cardLine(roleText(b.role)+" · "+b.kind+" · "+b.status)+cardLine(cardTime(b.intervals ?? ranges(b),b.day)));
+    return;
+  }
+  const rolesAvailable=roleList(data).filter(r=>!r.archived || r.id===b.role);
+  const history=agencyBookings();
+  const workersById=new Map(history.filter(x=>x.workerId).map(x=>[x.workerId,x]));
+  const suggestions=(id,values)=>'<datalist id="'+id+'">'+[...new Set(values.filter(Boolean))].sort().map(v=>'<option value="'+esc(v)+'"></option>').join("")+'</datalist>';
+  const status=b.status ?? "Requested";
+  const statusInfo={Requested:"A request keeps the staffing gap open.",Confirmed:"The agency has confirmed a qualified worker for these hours.",
+    Attended:"Enter the hours the worker attended.", "No-show":"The worker did not attend. Cover and attended hours are zero.",
+    Cancelled:"This booking has been cancelled. Cover and attended hours are zero."};
+  decisionForm(existing ? "Agency booking" : "Book agency cover",short(day),
+    field("Agency","agencyName",b.agency,"text",'maxlength="100" list="agencyNames" required')+
+    suggestions("agencyNames",history.map(x=>x.agency))+
+    (workersById.size ? select("Worker","agencyReturning",[["","Name pending"],["new","Enter a new worker"],
+      ...[...workersById.values()].sort((a,b)=>a.name.localeCompare(b.name)).map(x=>{
+        const same=[...workersById.values()].filter(w=>w.name===x.name && w.agency===x.agency);
+        return [x.workerId,x.name+" · "+x.agency+(same.length>1 ? " · "+x.workerId.slice(-6) : "")];
+      })],b.workerId ?? "") : "")+
+    '<div id="agencyWorkerField"'+(workersById.size ? " hidden" : "")+'>'+
+      field(workersById.size ? "New worker’s name" : "Worker name (if known)","agencyWorker","","text",'maxlength="100"')+'</div>'+
+    select("Booked role","agencyRole",[["","Choose a role"],...rolesAvailable.map(r=>[r.id,r.name])],b.role || role)+
+    '<div class="pair">'+dateField("Shift date","agencyDay",day)+select("Shift type","agencyKind",Object.keys(templates).map(k=>[k,k]),kind)+'</div>'+
+    '<div id="agencyPlan"></div>'+
+    select("Booking status","agencyStatus",agencyStatuses.map(s=>[s,s]),status)+
+    '<p class="sub" id="agencyStatusInfo"></p><div id="agencyActual"></div>'+
+    '<label class="attendee"><input type="checkbox" id="agencyFemale" '+(b.female ? "checked" : "")+'><span id="agencyFemaleLabel"></span></label>',
+    ()=>{
+      const parts=readParts(), day=readDay("agencyDay"), status=$("#agencyStatus").value;
+      const choice=$("#agencyReturning")?.value, returning=workersById.get(choice);
+      const name=returning?.name ?? $("#agencyWorker").value.trim();
+      if (choice==="new" && !name) throw Error("Enter the new worker’s name or choose Name pending.");
+      const input={type:"agencyBooking",id:b.id,day,parts,kind:$("#agencyKind").value,status,
+        workerId:returning?.workerId,newWorker:choice==="new",role:$("#agencyRole").value,agency:$("#agencyName").value,name,female:$("#agencyFemale").checked};
+      if (status==="Attended") input.intervals=ranges({day,parts}).flatMap(([lo,hi],i)=>{
+        const from=$("#agencyFrom"+i).value, to=$("#agencyTo"+i).value;
+        if (!from && !to) return [];
+        let start=dayOfMinute(lo)*1440+minutes(from);
+        if (start<lo) start+=1440;
+        let end=dayOfMinute(start)*1440+minutes(to);
+        if (end<=start) end+=1440;
+        return [[start,end]];
+      });
+      return input;
+    },decisionActions("Save booking","check"));
+  const readParts=()=>Array.from($("#agencyPlan").querySelectorAll(".pair"),(_,i)=>
+    [minutes($("#agencyStart"+i).value),minutes($("#agencyEnd"+i).value)]);
+  const pair=(i,a,z,actual)=>'<div class="pair">'+
+    field((i ? "Second " : "")+(actual ? "Attended from" : "Start"),(actual ? "agencyFrom" : "agencyStart")+i,a,"time")+
+    field((i ? "Second " : "")+(actual ? "Attended until" : "Finish"),(actual ? "agencyTo" : "agencyEnd")+i,z,"time")+'</div>';
+  const showActual=(saved)=>{
+    const status=$("#agencyStatus").value;
+    $("#agencyStatusInfo").textContent=statusInfo[status];
+    $("#agencyFemaleLabel").textContent=status==="Requested" ? "Request a worker who meets the female staffing target" : "Agency confirmed eligibility for the female staffing target";
+    $("#agencyActual").innerHTML=status!=="Attended" ? "" : ranges({day:readDay("agencyDay"),parts:readParts()}).map(([lo,hi],i)=>{
+      const span=saved ? saved.find(([s,e])=>lo<=s && e<=hi) : [lo,hi];
+      return pair(i,span ? clock(span[0]) : "",span ? clock(span[1]) : "",true);
+    }).join("")+($("#agencyKind").value==="Split" ? '<p class="sub">Leave both times blank for a missed interval.</p>' : "");
+  };
+  const showPlan=(saved)=>{
+    const kind=$("#agencyKind").value;
+    const first=shiftTemplates(data,readDay("agencyDay"))[kind].slice(0,2);
+    const parts=saved ?? (kind==="Split" ? [first,[900,1080]] : [first]);
+    $("#agencyPlan").innerHTML=parts.map(([s,e],i)=>pair(i,clock(s),clock(e),false)).join("");
+  };
+  showPlan(b.parts); showActual(b.intervals);
+  const resetEligibility=()=>{if ($("#agencyStatus").value!=="Requested") $("#agencyFemale").checked=false;};
+  $("#agencyName").oninput=resetEligibility;
+  $("#agencyWorker").oninput=resetEligibility;
+  $("#agencyRole").onchange=resetEligibility;
+  if ($("#agencyReturning")) $("#agencyReturning").onchange=()=>{
+    const choice=$("#agencyReturning").value, selected=workersById.get(choice);
+    $("#agencyWorkerField").hidden=choice!=="new";
+    $("#agencyWorker").value="";
+    if (!$("#agencyName").value && selected) $("#agencyName").value=selected.agency;
+    resetEligibility();
+  };
+  $("#agencyKind").onchange=()=>{showPlan();showActual();};
+  let previousStatus=status;
+  $("#agencyStatus").onchange=()=>{
+    if (previousStatus==="Requested") resetEligibility();
+    previousStatus=$("#agencyStatus").value;
+    showActual(b.intervals);
+  };
+}
 function plannerGapCard(gap) {
   const title=(gap.need-gap.have)+" short · "+gapName(gap);
   const segments=gapSegments(gap);
@@ -479,8 +592,9 @@ function plannerGapCard(gap) {
     return cardLine(gap.band==="Daily" ? names : short(s.day)+" · "+clock(s.start)+"–"+clock(s.end)+" · "+names);
   }).join("");
   const time=plannerGapTime(gap);
-  const actionLabel=(gapPayrollLock(gap) ? "View locked gap" : "Add cover")+" · "+title+" · "+short(gap.day)+" · "+gapTime(gap);
-  return plannerCard({style:"problem",title,time,icon:"alert",action:["gap",JSON.stringify(gap)],actionLabel,
+  const requested=agencyRequestsForGap(data,gap);
+  const actionLabel=(gapPayrollLock(gap) ? "View locked gap" : requested.length ? "Review agency request" : "Add cover")+" · "+title+" · "+short(gap.day)+" · "+gapTime(gap);
+  return plannerCard({style:"problem",title,time,caption:requested.length ? "Agency requested" : "",icon:"alert",action:["gap",JSON.stringify(gap)],actionLabel,
     details:cardLine(short(gap.day))+detailSection("When",cardLine(time))+
       detailSection("Staffing",cardLine(gap.have+" available · "+gap.need+" required"))+
       detailSection("Training affects cover",peopleDuring("training"))+
@@ -567,8 +681,10 @@ function content() {
     if (role && role!==r) return;
     const ppl=directory.filter(p=>matchesStaff(p,query) &&
       (p.role===r || p.dayRoles?.includes(r) || sh.some(s=>s.person===p.id && shiftRoles.get(s.id)===r)));
-    if (!ppl.length && (query || !g.some(x=>x.role === r))) return;
-    matched += ppl.length;
+    const agency=agencyBookings().filter(b=>weekOfDay(b.day)===week && b.role===r &&
+      (!query || [b.agency,b.name,"Agency"].join(" ").toLowerCase().includes(query.toLowerCase())));
+    if (!ppl.length && !agency.length && (query || !g.some(x=>x.role === r))) return;
+    matched += ppl.length+agency.length;
     out +=
       '<tr class="role-row" data-role-key="' + esc(r) + '"><td class="first"><div class="role-heading">' +
       (collapsed.has(r) ? '<button class="role-grip" aria-keyshortcuts="ArrowUp ArrowDown" aria-label="Reorder ' + esc(name) +
@@ -580,7 +696,7 @@ function content() {
       I(collapsed.has(r) ? "right" : "down") +
       esc(name) +
       ' <span class="rolecount">' +
-      ppl.length +
+      (ppl.length+new Set(agency.filter(agencyOnDuty).map(agencyPerson)).size) +
       '</span></button></div></td><td colspan="7"></td></tr>';
     if (collapsed.has(r)) return;
     const roleGaps = g.filter(gap=>gap.role===r);
@@ -599,6 +715,8 @@ function content() {
           )
           .join("") +
         "</tr>";
+    if (agency.length) out+='<tr><th class="first" scope="row">Agency cover</th>'+days.map(d=>
+      '<td>'+agency.filter(b=>b.day===d).map(agencyChip).join("")+'</td>').join("")+'</tr>';
     for (const p of ppl) {
       const tally = weeklyHours.get(p.id);
       out +=
@@ -657,7 +775,7 @@ function content() {
   box.innerHTML =
     out +
     "</tbody></table>" +
-    (!data.people.length
+    (!data.people.length && !matched
       ? '<div class="no-match">Your rota is empty. ' + button("Add staff member", "addStaff", "plus") + "</div>"
       : !matched ? '<p class="no-match">No matching staff</p>' : "") +
     '</div><div class="legend">' +
@@ -684,7 +802,8 @@ function countedCover(g, details) {
   const spans = gapSegments(g,details);
   if (!spans.length) return "";
   const names = (ids,span) => ids.map(id=>{
-    const name=getPerson(id)?.name;
+    const agency=agencyBookings().find(b=>agencyPerson(b)===id);
+    const name=getPerson(id)?.name ?? (agency && ("Agency · "+(agency.name || "Name pending")));
     if (!name) return "";
     const role=span.personRoles?.[id] ?? span.role;
     return esc(role ? name+" ("+roleText(role)+")" : name);
@@ -1372,8 +1491,8 @@ function impact() {
       .join("");
 }
 function quickShift(person, day = week * 7) {
-  if (!activeStaff().length) return profileForm();
   if (!closePanel()) return;
+  if (!activeStaff().length) return agencyForm({day});
   active = "quick";
   const people = activeStaff().filter((p) => p.eligible);
   const matches = people.filter(
@@ -1399,7 +1518,7 @@ function quickShift(person, day = week * 7) {
       dateField("Shift date", "quickDay", day) +
       '<p class="sub">Choose a shift to add it to the working rota.</p><div class="quick-shifts" id="quickOptions"></div>' +
       '<div id="error" class="err" role="alert"></div>',
-    button("Other shift options", "quickDetails", "sliders"),
+    button("Book agency cover","quickAgency","people")+button("Other shift options", "quickDetails", "sliders"),
   );
   const candidate = (kind) => {
     const [s, e, credit] = shiftTemplates(data, readDay("quickDay"))[kind];
@@ -1680,6 +1799,7 @@ function dayPanel(d) {
   const coverage=weekCoverage(weekOfDay(d));
   const gapCards=coverage.gaps.map(g=>gapCard(g,coverage,d)).join("");
   const sh = dayAssignments(data, d);
+  const agencies=agencyBookings().filter(b=>ranges(b).some(pair=>overlaps(pair,[d*1440,(d+1)*1440])));
   const outcomes=new Map(data.ledger.actuals.map(row=>[row.id,row]));
   const credits=alongsideCredits();
   panel(
@@ -1690,7 +1810,8 @@ function dayPanel(d) {
       coverage.details.filter(s=>s.day===d && s.band==="Daily" && s.have>=s.need).map(s=>
         '<p class="impact">Daily cover · '+esc(roleText(s.role))+" · "+s.have+" of "+s.need+"</p>").join("")) +
       "<h3>" +
-      countLabel(sh.length, "scheduled shift", "scheduled shifts") + "</h3>" +
+      countLabel(sh.length+agencies.filter(agencyOnDuty).length, "scheduled shift", "scheduled shifts") + "</h3>" +
+      agencies.map(agencyChip).join("")+
       sh
         .map(
           ({ shift: a, available, work, carryIn, exclusion }) =>
@@ -1827,6 +1948,16 @@ document.addEventListener("click", async (ev) => {
   const b = ev.target.closest("button");
   if (!b) return;
   const cmd = b.dataset.action;
+  if (cmd==="quickAgency") {
+    const day=readDay("quickDay");
+    if (validDay(day) && closePanel()) agencyForm({day});
+    return;
+  }
+  if (b.dataset.agencyedit || b.dataset.agencynew) {
+    const seed=b.dataset.agencyedit ? agencyBookings().find(x=>x.id===b.dataset.agencyedit) : JSON.parse(b.dataset.agencynew);
+    if (seed && closePanel()) agencyForm(seed);
+    return;
+  }
   if (cmd === "close") {
     closePanel();
     return;
@@ -1894,12 +2025,26 @@ document.addEventListener("click", async (ev) => {
       panel("Open cover",context,lockBanner(lock)+countedCover(gap,coverage.details));
       return;
     }
+    const agencySeed={day:gap.day,role:gap.role ?? gap.roles[0],female:gap.check==="female",kind:gap.band==="Daily" ? "Custom" : gap.band,
+      parts:gap.band==="Daily" ? [[480,960]] : [[gap.start,gap.end%1440]]};
+    const requested=agencyRequestsForGap(data,gap);
+    if (requested.length && !b.dataset.staffonly) {
+      if (requested.length===1) agencyForm(requested[0]);
+      else panel("Agency requests",context,requested.map(agencyChip).join(""));
+      drawer.querySelector(".drawer-main").insertAdjacentHTML("beforeend",
+        command("Book another agency worker","agencynew",JSON.stringify(agencySeed),"plus")+'<button class="btn" data-staffonly="true" data-gap="'+
+        esc(b.dataset.gap)+'" data-gapweek="'+coverage.week+'"'+(b.dataset.gapday!==undefined ? ' data-gapday="'+gap.day+'"' : '')+'>Choose staff cover instead</button>');
+      return;
+    }
+    const offerAgency=()=>drawer.querySelector(".drawer-main").insertAdjacentHTML("afterbegin",
+      command("Book agency cover","agencynew",JSON.stringify(agencySeed),"people"));
     if (gap.band==="Daily") {
       const counted=coverage.details.find(s=>s.band==="Daily" && s.day===gap.day && s.role===gap.role)?.counted ?? [];
       const candidates=activeStaff().filter(p=>p.eligible && !counted.includes(p.id) &&
         matchesStaffingGap(data,gap,p.id,roleOn(data,p,gap.day)));
       if (candidates.length) newShift(candidates[0].id,gap.day,{kind:"Custom",parts:[[480,960]],credit:480},candidates);
       else panel("Add shift",context,"<p>No additional eligible staff member has this role.</p>");
+      offerAgency();
       return;
     }
     const parts = [[gap.start,gap.end % 1440]];
@@ -1915,6 +2060,7 @@ document.addEventListener("click", async (ev) => {
     });
     if (available.length) newShift(available[0].id,gap.day,patch,available);
     else panel("Add shift",context,"<p>No available staff member meets this target for the full interval.</p>");
+    offerAgency();
     return;
   }
   if (b.dataset.group !== undefined) {
@@ -2540,6 +2686,7 @@ function payrollView({periods,start,end,locked,openVersion,record}) {
           .join(" · ") +
         "</p>"
       : "") +
+    (!selectedPerson ? agencyHours(locked ? (locked.agencyBookings ?? []) : agencyBookings().filter(b=>b.day>=start*7 && b.day<end*7)) : "") +
     (pendingTraining.length ? '<details class="training-review" id="pendingTraining"><summary>Reconcile training attendance before sign-off · '+
       countLabel(pendingTraining.length,"record","records")+'</summary><ul>'+pendingTraining.map(r=>
         '<li>'+command(r.person+' · '+r.title+' · '+short(r.day)+(r.reason?' · '+r.reason:''), "paytraining", JSON.stringify([r.session,r.personId,r.day]), "book")+'</li>').join("")+'</ul></details>' : "") +
@@ -2712,7 +2859,7 @@ document.addEventListener("click", async (ev) => {
       firstDestination=locked.weeks;
     }
     decisionForm("Copy allocated shifts",weekTitle(),dateField("Destination week","copyTo",firstDestination*7)+
-      "<p>Copy the planned shifts for the entire team. Leave, sickness and training are entered separately.</p>",
+      "<p>Copy the planned employee shifts. Book agency cover separately for the destination week. Leave, sickness and training are entered separately.</p>",
       ()=>({type:"copyWeek",week,to:weekOfDay(readDay("copyTo"))}), decisionActions("Copy week", "copy"));
     return;
   }

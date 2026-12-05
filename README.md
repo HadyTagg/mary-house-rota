@@ -120,3 +120,13 @@ PostgreSQL assigns each account a UUID and each event a sequence ID. Successful 
 The application has no facility to delete or modify audit entries. Its database trigger rejects updates, deletes and truncation. An administrator with database-owner or filesystem access can still replace the database. There is no in-app database restore, reset, data import or external payroll export. For disaster recovery, keep protected off-machine backups and retain PostgreSQL WAL through the desired recovery time. Restore into a separate database and reconcile against the newer audit history before switching instances. Replacing the active database with an older backup alone loses later events. Off-machine archival, WAL retention and disaster recovery are deployment responsibilities and are not provisioned by this local test build.
 
 Standalone preview history is demonstration data in browser storage. Clearing that storage removes the demonstration history. Use the PostgreSQL build for permissions and durable audit evidence. Printing records the manager's print request. A browser or printer does not report whether a physical copy was produced.
+
+### Agency bookings trial
+
+In **Week planner**, choose **Add shift → Book agency cover**, or open a specific **Open cover** card and choose **Book agency cover** to start with its role and hours. Choose the agency, role and shift type. Select a returning worker when you know who is coming, or leave the name pending. Each booking reserves one place.
+
+- **Requested** keeps the gap open. Select the marked gap to follow up with the agency.
+- **Confirmed** means the agency has committed a qualified worker. It counts only for the booked intervals. Tick the female staffing option only if the agency confirms eligibility.
+- Open the agency card to name or replace the worker, cancel, record a no-show, or choose **Attended** and enter the hours worked. Identification of a returning worker prevents overlapping confirmed bookings and counts that person once towards Daily cover.
+- Publishing shows confirmed and attended duties under their booked roles. The agency name and eligibility details stay in the manager workspace. Book agency cover afresh when copying employee shifts to another week.
+- Under **Payroll → All staff → Agency hours**, use the recorded attendance for invoice reconciliation. Employee payroll and contracted hours exclude agency bookings. Signing the period freezes its agency hours alongside the employee handover.
