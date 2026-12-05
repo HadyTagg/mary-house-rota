@@ -2767,8 +2767,6 @@ button.metric-alert:hover { border-color: #bb935d; background: #fbefd9; }
 }
 @media (max-width: 44em) {
   .member-actions { gap: 5px; }
-  .member-actions [data-archiveperson] { width: 40px; padding-inline: 0; }
-  .member-actions [data-archiveperson] span { display: none; }
   .directory-group { grid-template-columns: minmax(0, 1fr); }
   .directory-identity { grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 8px; border-inline-end: none; border-block-end: 1px solid var(--line); border-radius: 9px 9px 0 0; padding: 12px; }
   .directory-identity > .btn { grid-column: 2; grid-row: 1; }
