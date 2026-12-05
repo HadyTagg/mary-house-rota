@@ -1274,6 +1274,9 @@ function trainingSessionCard({session:s,attendance,title,pending,review,booked,d
     (recorded ? '<details class="training-records"><summary>'+countLabel(recorded,"attendance record","attendance records")+'</summary><ul>'+
       attendance.map(a=>'<li class="sub">'+esc(attendanceLine(a,s))+'</li>').join("")+'</ul></details>' : "")+'</article>';
 }
+function summaryMetric(icon,label,value) {
+  return '<div><dt>'+I(icon)+esc(label)+'</dt><dd>'+esc(value)+'</dd></div>';
+}
 function trainingSummary(sessions) {
   const people = new Set();
   let awaiting = 0, review = 0;
@@ -1282,11 +1285,10 @@ function trainingSummary(sessions) {
     awaiting += row.pending;
     review += row.review;
   }
-  const metric = (icon,label,count) => '<div><dt>'+I(icon)+label+'</dt><dd>'+count+'</dd></div>';
-  return '<section class="training-total" aria-label="Training summary" aria-live="polite" aria-atomic="true" tabindex="-1">'+
-    '<div class="training-count"><span>Training sessions</span><strong>'+sessions.length+'</strong><small>'+scopeTitle(trainingScope)+'</small></div>'+
-    '<dl>'+metric("people","People booked",people.size)+metric("clock","Awaiting attendance",awaiting)+
-    metric("alert","Review required",review)+'</dl></section>';
+  return '<section class="summary-bar training-total" aria-label="Training summary" aria-live="polite" aria-atomic="true" tabindex="-1">'+
+    '<div class="summary-primary training-count"><span>Training sessions</span><strong>'+sessions.length+'</strong><small>'+scopeTitle(trainingScope)+'</small></div>'+
+    '<dl>'+summaryMetric("people","People booked",people.size)+summaryMetric("clock","Awaiting attendance",awaiting)+
+    summaryMetric("alert","Review required",review)+'</dl></section>';
 }
 function training() {
   const filter = bookingStaffFilter("training",trainingPerson);
@@ -3119,6 +3121,16 @@ function payrollCalculationGuide(locked) {
     'The 6 weekend hours are already in care.</p>'+
     '<p>Agency attendance is reported separately for invoice checks and is excluded from employee totals.</p></details>';
 }
+function payrollOverview(totals,staffScope) {
+  const formatHours = minutes => hours(minutes).toLocaleString("en-GB")+" h";
+  const variance = totals.Variance;
+  const varianceLabel = variance < 0 ? "Below contract" : variance > 0 ? "Above contract" : "Contract difference";
+  return '<section class="summary-bar pay-overview" aria-label="Payroll summary">'+
+    '<div class="summary-primary"><span>Total payroll hours</span><strong>'+formatHours(totals["Total hours"])+'</strong><small>'+esc(staffScope)+'</small></div>'+
+    '<dl>'+summaryMetric("file","Contracted hours",formatHours(totals["Contracted hours"]))+
+    summaryMetric("overview",varianceLabel,formatHours(Math.abs(variance)))+
+    summaryMetric("clock","Overtime hours",formatHours(totals["Overtime hours"]))+'</dl></section>';
+}
 function payrollView({periods,start,end,locked,openVersion,record}) {
   const unlockEvent = locked && data.ledger.unlocks?.find(u=>u.weeks===locked.weeks && u.version===locked.version);
   const options = [...periods].reverse().map((p) => [
@@ -3137,7 +3149,10 @@ function payrollView({periods,start,end,locked,openVersion,record}) {
   if (selectedPerson && !report.some(p=>p.id===selectedPerson)) selectedPerson="";
   const rows = report.filter((p) => !selectedPerson || p.id === selectedPerson).sort(comparePlannerStaff);
   const cols = handoverColumns;
-  const totals = sumReportColumns(rows.map(p=>handoverRow(p.total)),cols);
+  const periodRows = rows.map(p=>handoverRow(p.total));
+  const totals = sumReportColumns(periodRows,cols);
+  const staffScope = selectedPerson ? rows[0].name :
+    countLabel(periodRows.filter(row=>row["Total hours"]>0).length,"person","people")+" with payroll hours";
   const row = (label, v) =>
     '<tr><th class="first" scope="row">'+label+'</th>'+
     cols.map(k=>'<td>'+hours(v[k] || 0)+'</td>').join("")+'</tr>';
@@ -3172,6 +3187,7 @@ function payrollView({periods,start,end,locked,openVersion,record}) {
     (locked ? '<small>Signed by '+esc(locked.actor)+' · '+esc(payrollStamp(locked.stamp))+'</small>' :
       unlocked ? '<small>Unlocked by '+esc(openVersion.actor)+'<span class="period-note"> · '+esc(openVersion.reason)+'</span></small>' : '')+
     '</div><div class="tab-filters pay-controls"><div class="head-fields">'+staffControl+handoverOptions+'</div></div>'+
+    payrollOverview(totals,staffScope)+
     (unlockEvent ? '<p class="sub">Unlocked by '+esc(unlockEvent.actor)+' · '+esc(payrollStamp(unlockEvent.stamp))+' · '+esc(unlockEvent.reason)+'</p>' : "")+
     (locked?.change === "deleteTraining"
       ? '<div class="impact">Correction to v'+locked.prior+' · Deleted training · '+esc(locked.sessionTitle)+
@@ -3204,9 +3220,6 @@ function payrollView({periods,start,end,locked,openVersion,record}) {
     (issues.length ? '<details class="training-review" id="payRefIssues"><summary>Check payroll references before sign-off · '+
       countLabel(issues.length,"staff member","staff members")+'</summary><p>Missing or duplicate payroll references. Update these in Staff → Edit profile.</p><ul>'+
       issues.map(issue=>'<li>'+esc(issue)+'</li>').join("")+'</ul></details>' : '')+
-    '<div class="pay-overview"><dl aria-label="Period hours for '+esc(selectedPerson ? rows[0].name : "all staff")+'">'+[
-      ["Total hours","clock"],["Contracted hours","file"],["Variance","overview"]
-    ].map(([key,icon])=>'<div><dt>'+I(icon)+key+'</dt><dd>'+hours(totals[key]).toLocaleString("en-GB")+' <small>h</small></dd></div>').join("")+'</dl></div>'+
     '<div class="pay-report-head"><h3>'+(selectedPerson ? "Weekly breakdown" : "Staff hours")+'</h3>'+
     '<label><input type="checkbox" id="payCategories" aria-controls="payReport"'+(showPayCategories ? ' checked' : '')+'> Show hour categories</label></div>'+
     '<div id="payReport" class="payScroll'+(showPayCategories ? '' : ' pay-condensed')+'" role="region" aria-label="Payroll hours" tabindex="0"><table>'+
