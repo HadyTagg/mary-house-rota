@@ -1237,7 +1237,7 @@ function trainingSessionRows(scope, filter = {people:data.people, ids:null}) {
     if (booked || attendance.length) {
       const title = booked ? session.title : [...new Set(attendance.map(a=>a.title))].join(" / ");
       const day = attendance.reduce((first,a)=>Math.min(first,a.facts.day),booked ? session.day : Infinity);
-      sessions.push({session,attendance,booked,title,day,pending,review:review.size});
+      sessions.push({session,attendance,booked,bookedPeople,title,day,pending,review:review.size});
     }
   }
   sessions.sort((a,b)=>a.day-b.day || (a.session.start??0)-(b.session.start??0) || a.title.localeCompare(b.title));
@@ -1267,6 +1267,20 @@ function trainingSessionCard({session:s,attendance,title,pending,review,booked,d
     (recorded ? '<details class="training-records"><summary>'+countLabel(recorded,"attendance record","attendance records")+'</summary><ul>'+
       attendance.map(a=>'<li class="sub">'+esc(attendanceLine(a,s))+'</li>').join("")+'</ul></details>' : "")+'</article>';
 }
+function trainingSummary(sessions) {
+  const people = new Set();
+  let awaiting = 0, review = 0;
+  for (const row of sessions) {
+    for (const id of row.bookedPeople) people.add(id);
+    awaiting += row.pending;
+    review += row.review;
+  }
+  const metric = (icon,label,count) => '<div><dt>'+I(icon)+label+'</dt><dd>'+count+'</dd></div>';
+  return '<section class="training-total" aria-label="Training summary" aria-live="polite" aria-atomic="true" tabindex="-1">'+
+    '<div class="training-count"><span>Training sessions</span><strong>'+sessions.length+'</strong><small>'+scopeTitle(trainingScope)+'</small></div>'+
+    '<dl>'+metric("people","People booked",people.size)+metric("clock","Awaiting attendance",awaiting)+
+    metric("alert","Review required",review)+'</dl></section>';
+}
 function training() {
   const filter = bookingStaffFilter("training",trainingPerson);
   const sessions=trainingSessionRows(trainingScope,filter).filter(row=>{
@@ -1286,8 +1300,7 @@ function training() {
   const emptyAction=filtered ? button("Clear staff and attendance filters","clearTrainingFilters","filter") :
     trainingScope==="all" ? "<p>Choose Book training to add the first session.</p>" : button("Show all dates","allTrainingDates","cal");
   return managementHeader("Training","Book training","bookTraining","training",trainingScope,trainingPerson)+
-    '<p class="leave-total training-total" role="status" tabindex="-1"><strong>'+countLabel(sessions.length,"session","sessions")+
-    '</strong> · '+scopeTitle(trainingScope)+'</p>'+
+    trainingSummary(sessions)+
     (agenda || '<div class="directory-empty">'+I("book")+'<strong>No training matches this selection.</strong>'+emptyAction+'</div>')+'</div>';
 }
 function panel(title, kicker, body, foot = "", focus = true) {
