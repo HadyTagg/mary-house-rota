@@ -1107,7 +1107,13 @@ function checks() {
     dailyTargetsMet(coverage.details,true)+(conflicts.length ? '<section class="checks-agreements"><h3>Working agreements</h3>'+
     conflicts.map(agreementWarning).join("")+'</section>' : "")+'</div>';
 }
-let trainingScope = "week", trainingPerson = "";
+let trainingScope = "week", trainingPerson = "", trainingStatus = "all";
+const attendanceFilters = [
+  ["all","All sessions","Shows every session for the selected staff and dates."],
+  ["pending","Attendance to record","At least one booked attendee still needs an attendance record."],
+  ["review","Attendance to review","A booking changed after attendance was recorded. Check the affected record."],
+  ["recorded","Attendance recorded","At least one attendee has a recorded outcome, including absence."]
+];
 function chosenPeriod() {
   const signed = payrollPeriods(data.ledger).find(p => handoverChoice === p.weeks + "/" + p.version);
   const opened = handoverChoice.startsWith("unlocked/") && reopenedPeriod(data.ledger,Number(handoverChoice.slice(9)));
@@ -1150,15 +1156,30 @@ function managementHeader(title, label, action, prefix, scope, person) {
   if (search) choices.push(["@matches",showMatches]);
   const staff = staffSelect(prefix+"Staff", data.people, person || (search ? "@matches" : ""), {choices, picker:{matchQuery:search}});
   const selection = getPerson(person)?.name || showMatches || "All staff";
-  const summary = selection + " · " + bookingScopes.find(([id])=>id===scope)[1];
+  const isTraining = prefix==="training";
+  const attendance = isTraining && attendanceFilters.find(([id])=>id===trainingStatus);
+  const summary = selection + " · " + bookingScopes.find(([id])=>id===scope)[1] +
+    (isTraining && trainingStatus!=="all" ? " · "+attendance[1] : "");
   const add = scope==="week" && payrollLocked(data.ledger,week*7) ? "" : button(label, action, "plus", "btn primary");
   return '<div class="pane">'+tabTitleBar(title, add)+'<div class="tab-filters">' +
     '<button class="btn booking-filter-toggle" aria-controls="bookingFilters" aria-label="Filters, ' + esc(summary) + '" aria-expanded="' +
     (expandedBookingFilters === prefix) + '">' + I("filter") + esc(summary) + '</button>' +
     '<div class="head-fields booking-filters" id="bookingFilters">' + staff +
-    select("Show",prefix+"Scope",bookingScopes,scope) + '</div></div>';
+    select(isTraining ? "Dates" : "Show",prefix+"Scope",bookingScopes,scope) +
+    (isTraining ? select("Attendance status","trainingStatus",attendanceFilters.map(([id,name])=>[id,name]),trainingStatus,false,"attendanceFilterHint")+
+      '<p class="sub" id="attendanceFilterHint">'+esc(attendance[2])+'</p>' : "") + '</div></div>';
 }
 document.addEventListener("click", event => {
+  const reset = event.target.closest('[data-action="clearTrainingFilters"],[data-action="allTrainingDates"]');
+  if (reset) {
+    if (reset.dataset.action==="allTrainingDates") trainingScope="all";
+    trainingStatus="all";
+    trainingPerson="";
+    bookingSearch.training="";
+    content();
+    $(".training-total").focus();
+    return;
+  }
   const toggle = event.target.closest(".booking-filter-toggle");
   if (toggle) {
     const open = toggle.getAttribute("aria-expanded") !== "true";
@@ -1187,47 +1208,107 @@ document.addEventListener("staffmatches", event => {
   content();
   $("#"+tab+"Staff").focus();
 });
-function trainingSessionRows(scope, filter = {people:data.people, ids:null}) {
-  const sessions = [];
-  for (const session of data.sessions) {
-    const booked = inScope(session.day,scope) && (!filter.ids || session.people.some(id=>filter.ids.has(id)));
-    const attendance = [];
-    for (const person of filter.people) {
-      if (filter.ids && !filter.ids.has(person.id)) continue;
-      const record=data.ledger.attendance[session.id+"-"+person.id];
-      if (!record) continue;
-      const {day,interval,sickInterval}=attendanceFacts(session,record);
-      if (!inScope(day,scope)) continue;
-      const present=hasAttended(record);
-      const shownTime=interval ?? sickInterval;
-      const time=shownTime ? " · "+shownTime.map(clock).join("–") : "";
-      const title=attendanceTitle(session,record,person.id);
-      attendance.push({day,title,text:person.name+" · "+(sickInterval && interval ? "Attended " : sickInterval ? "Absent – sick · " : present ? "Attended " : "Absent ")+short(day)+time+
-        (sickInterval && interval ? " · Went home sick "+sickInterval.map(clock).join("–") : "")+
-        (record.unpaidIntervals?.length ? " · Unpaid "+record.unpaidIntervals.map(pair=>pair.map(clock).join("–")).join(" / ") : "")+
-        (title!==session.title ? " · "+title : "")+
-        (record.review ? " · Review required" : "")});
-    }
-    if (booked || attendance.length) {
-      const title = booked ? session.title : [...new Set(attendance.map(a => a.title))].join(" / ");
-      sessions.push({session, attendance, booked, title, day:Math.min(booked ? session.day : Infinity, ...attendance.map(a=>a.day))});
+function sessionAttendanceIndex(people) {
+  const byPerson=new Map(people.map(person=>[person.id,person]));
+  const bySession=new Map(data.sessions.map(session=>[session.id,[]]));
+  for (const [key,record] of Object.entries(data.ledger.attendance)) {
+    // Older records store both IDs only in the key. Either ID can contain a hyphen.
+    for (let split=key.indexOf("-"); split!==-1; split=key.indexOf("-",split+1)) {
+      const group=bySession.get(key.slice(0,split));
+      if (!group) continue;
+      const person=byPerson.get(key.slice(split+1));
+      if (person) group.push({person,record});
     }
   }
-  sessions.sort((a,b)=>a.day-b.day || (a.session.start??0)-(b.session.start??0) || a.session.title.localeCompare(b.session.title));
+  return bySession;
+}
+function trainingSessionRows(scope, filter = {people:data.people, ids:null}) {
+  const sessions = [];
+  const [start,end] = scope==="period" ? chosenPeriod() : [week,week+1];
+  const matchesDay = day => scope==="all" || (day>=start*7 && day<end*7);
+  const people = filter.ids ? filter.people.filter(p=>filter.ids.has(p.id)) : filter.people;
+  const recordsBySession = sessionAttendanceIndex(people);
+  for (const session of data.sessions) {
+    const scheduled = matchesDay(session.day);
+    const bookedPeople = scheduled ? session.people.filter(id=>!filter.ids || filter.ids.has(id)) : [];
+    const booked = scheduled && (!filter.ids || bookedPeople.length>0);
+    const pending = bookedPeople.filter(id=>!data.ledger.attendance[session.id+"-"+id]).length;
+    const attendance = [];
+    const review = new Set(bookedPeople.filter(id=>data.ledger.attendance[session.id+"-"+id]?.review));
+    for (const {person,record} of recordsBySession.get(session.id)) {
+      const facts = attendanceFacts(session,record);
+      if (!matchesDay(facts.day)) continue;
+      if (record.review) review.add(person.id);
+      attendance.push({person,record,facts,title:attendanceTitle(session,record,person.id)});
+    }
+    if (booked || attendance.length) {
+      const title = booked ? session.title : [...new Set(attendance.map(a=>a.title))].join(" / ");
+      const day = attendance.reduce((first,a)=>Math.min(first,a.facts.day),booked ? session.day : Infinity);
+      sessions.push({session,attendance,booked,bookedPeople,title,day,pending,review:review.size});
+    }
+  }
+  sessions.sort((a,b)=>a.day-b.day || (a.session.start??0)-(b.session.start??0) || a.title.localeCompare(b.title));
   return sessions;
 }
+function attendanceLine({person,record,facts,title},session) {
+  const {day,interval,sickInterval}=facts;
+  const time=interval ?? sickInterval;
+  return person.name+" · "+(sickInterval && !interval ? "Absent – sick · " : hasAttended(record) ? "Attended " : "Absent ")+short(day)+
+    (time ? " · "+time.map(clock).join("–") : "")+
+    (sickInterval && interval ? " · Went home sick "+sickInterval.map(clock).join("–") : "")+
+    (record.unpaidIntervals?.length ? " · Unpaid "+record.unpaidIntervals.map(pair=>pair.map(clock).join("–")).join(" / ") : "")+
+    (title!==session.title ? " · "+title : "")+(record.review ? " · Review required" : "");
+}
+function trainingSessionCard({session:s,attendance,title,pending,review,booked,day}) {
+  const showScheduledDate=s.occurrence || day!==s.day || attendance.some(a=>a.facts.day!==s.day);
+  const schedule=(showScheduledDate ? "Scheduled "+short(s.day)+" · " : "")+
+    (s.start==null ? "Time unspecified" : sessionTime(s));
+  const recorded=attendance.length;
+  return '<article class="training-session listitem"><div><h4>'+esc(title)+'</h4>'+
+    '<div class="training-meta"><span>'+I(showScheduledDate ? "cal" : "clock")+schedule+(!booked && s.title!==title ? " · "+esc(s.title) : "")+'</span>'+
+    '<span>'+I("people")+countLabel(s.people.length,"attendee","attendees")+'</span><span>'+I("clock")+bookedTrainingDuration(s)+' per person</span></div>'+
+    '<div class="training-progress">'+(pending ? '<span class="pending">'+I("clock")+pending+' awaiting attendance</span>' : "")+
+    (review ? '<span class="review">'+I("alert")+review+' to review</span>' : "")+
+    (recorded && !review && !pending ? '<span class="recorded">'+I("check")+'Attendance recorded</span>' : "")+'</div></div>'+
+    command("View session","session",s.id,"book")+
+    (recorded ? '<details class="training-records"><summary>'+countLabel(recorded,"attendance record","attendance records")+'</summary><ul>'+
+      attendance.map(a=>'<li class="sub">'+esc(attendanceLine(a,s))+'</li>').join("")+'</ul></details>' : "")+'</article>';
+}
+function trainingSummary(sessions) {
+  const people = new Set();
+  let awaiting = 0, review = 0;
+  for (const row of sessions) {
+    for (const id of row.bookedPeople) people.add(id);
+    awaiting += row.pending;
+    review += row.review;
+  }
+  const metric = (icon,label,count) => '<div><dt>'+I(icon)+label+'</dt><dd>'+count+'</dd></div>';
+  return '<section class="training-total" aria-label="Training summary" aria-live="polite" aria-atomic="true" tabindex="-1">'+
+    '<div class="training-count"><span>Training sessions</span><strong>'+sessions.length+'</strong><small>'+scopeTitle(trainingScope)+'</small></div>'+
+    '<dl>'+metric("people","People booked",people.size)+metric("clock","Awaiting attendance",awaiting)+
+    metric("alert","Review required",review)+'</dl></section>';
+}
 function training() {
-  const filter = bookingStaffFilter("training", trainingPerson);
-  const sessions = trainingSessionRows(trainingScope,filter);
-  return managementHeader("Training","Book training","bookTraining","training",trainingScope,trainingPerson) +
-    '<p class="leave-total"><strong>' + countLabel(sessions.length,"session","sessions") +
-    '</strong> · ' + scopeTitle(trainingScope) + '</p>' +
-    (sessions.map(({session:s,attendance,booked,title}) => '<div class="listitem flex"><div><strong>' + esc(title) +
-      '</strong><div class="sub">Scheduled ' + short(s.day) + ' · ' + sessionTime(s) +
-      (!booked && attendance.some(a=>a.title!==s.title) ? " · "+esc(s.title) : "") + '</div>' +
-      attendance.map(a=>'<div class="sub">'+esc(a.text)+'</div>').join("") + '<small>'  + countLabel(s.people.length,"attendee","attendees") + ' · ' + bookedTrainingDuration(s) +
-      ' per person</small></div>' + command("View session", "session", s.id, "book") + '</div>').join("") ||
-      "<p>No training matches this selection.</p>") + "</div>";
+  const filter = bookingStaffFilter("training",trainingPerson);
+  const sessions=trainingSessionRows(trainingScope,filter).filter(row=>{
+    if (trainingStatus==="pending") return row.pending>0;
+    if (trainingStatus==="review") return row.review>0;
+    if (trainingStatus==="recorded") return row.attendance.length>0;
+    return true;
+  });
+  const days = new Map();
+  for (const row of sessions) {
+    if (!days.has(row.day)) days.set(row.day,[]);
+    days.get(row.day).push(row);
+  }
+  const agenda = [...days].map(([day,rows])=>'<section class="training-day"><h3>'+I("cal")+
+    dateLabel(day,{weekday:"long",day:"numeric",month:"long",year:"numeric"})+'</h3>'+rows.map(trainingSessionCard).join("")+'</section>').join("");
+  const filtered=filter.ids || trainingStatus!=="all";
+  const emptyAction=filtered ? button("Clear staff and attendance filters","clearTrainingFilters","filter") :
+    trainingScope==="all" ? "<p>Choose Book training to add the first session.</p>" : button("Show all dates","allTrainingDates","cal");
+  return managementHeader("Training","Book training","bookTraining","training",trainingScope,trainingPerson)+
+    trainingSummary(sessions)+
+    (agenda || '<div class="directory-empty">'+I("book")+'<strong>No training matches this selection.</strong>'+emptyAction+'</div>')+'</div>';
 }
 function panel(title, kicker, body, foot = "", focus = true) {
   drawer.classList.remove("at-planner-shift");
@@ -1385,10 +1466,10 @@ function alphabeticalSelect(label, id, options, value) {
     a === "" ? -1 : b === "" ? 1 : nameA.localeCompare(nameB, "en-GB", {sensitivity:"base", numeric:true}));
   return select(label, id, ordered, value);
 }
-function select(label, id, options, value, staffPicker = false) {
+function select(label, id, options, value, staffPicker = false, describedBy = "") {
   return (
     '<label class="field"><span>' + label + '</span><select id="' +
-    id + '"' + (staffPicker ? ' data-staff-picker aria-haspopup="dialog"' : '') +
+    id + '"' + (describedBy ? ' aria-describedby="'+esc(describedBy)+'"' : "") + (staffPicker ? ' data-staff-picker aria-haspopup="dialog"' : '') +
     (staffPicker?.matchQuery != null ? ' data-match-query="' + esc(staffPicker.matchQuery) + '"' : '') +
     (staffPicker?.searchLabel ? ' data-search-label="' + esc(staffPicker.searchLabel) + '"' : '') + '>' +
     options
@@ -1757,15 +1838,14 @@ function sessionPanel(id) {
   const period = trainingBookingLock(data,s);
   const deletionLock = period || trainingLockedPeriods(data,s)[0];
   const conflicts=conflictingAttendance(data,{session:id});
-  const needTimes=data.people.filter(p=>attendanceNeedsTimes(data,s,p.id));
+  const bookedIds=new Set(s.people);
+  const participants=data.people.filter(p=>bookedIds.has(p.id) || data.ledger.attendance[s.id+"-"+p.id]).sort(comparePlannerStaff);
+  const needTimes=participants.filter(p=>attendanceNeedsTimes(data,s,p.id));
   panel(
     esc(s.title),
-    short(s.day),
-    '<p class="badge-line">' +
-      sessionTime(s) +
-      " · " +
-      bookedTrainingDuration(s) +
-      " booked</p>" +
+    dateLabel(s.day,{weekday:"long",day:"numeric",month:"long",year:"numeric"}),
+    '<div class="training-detail-meta">'+I("clock")+(s.start==null ? "Time unspecified" : sessionTime(s))+
+      ' · '+bookedTrainingDuration(s)+' per person</div>'+
       conflicts.map(c=>'<p class="impact">'+esc(c.person+" · "+short(c.day)+" · "+c.reason)+"</p>").join("") +
       (needTimes.length
         ? '<p class="impact">Training timing unresolved. Enter attendance times or record absence for '+needTimes.map(p=>esc(p.name)).join(", ")+'.</p>'
@@ -1774,26 +1854,19 @@ function sessionPanel(id) {
       (deletionLock ? "" : command("Delete training session", "deletesession", s.id, "trash")) + "</div>") +
       (!period && deletionLock ? '<p class="sub">Deleting this session would remove attendance from the signed handover for '+
         periodLabel(deletionLock.start??0,deletionLock.weeks)+'.</p>' : "") +
-      [
-        ...new Set([
-          ...s.people,
-          ...data.people
-            .filter((p) => data.ledger.attendance[s.id + "-" + p.id])
-            .map((p) => p.id),
-        ]),
-      ]
-        .map((id) => {
+      '<h3 class="training-attendees-title">'+I("people")+'Attendees</h3>'+
+      participants.map(({id,name}) => {
           const a = data.ledger.attendance[s.id + "-" + id];
           const facts = a && attendanceFacts(s,a);
           const title = a && attendanceTitle(s,a,id);
           return (
-            '<div class="listitem"><strong>' +
-            esc(getPerson(id).name) +
+            '<div class="listitem training-attendee"><strong>' +
+            esc(name) +
             "</strong>" +
             (a?.review
               ? '<span class="segment away">Attendance review required</span>'
               : "") +
-            (!s.people.includes(id) ? " · Removed from booking" : "") +
+            (!bookedIds.has(id) ? " · Removed from booking" : "") +
             '<p class="sub">' +
             (facts
               ? attendanceSummary(facts) + " · " + short(facts.day) +
@@ -1801,7 +1874,7 @@ function sessionPanel(id) {
                 (title !== s.title ? " · " + esc(title) : "") +
                 (a.reason ? " · " + esc(a.reason) : "")
               : "Awaiting attendance") +
-            (a?.absenceReason ? noteDisplay(a.absenceReason,"Absence reason · managers only") : "") +
+            (a?.absenceReason ? noteDisplay(a.absenceReason,"Absence reason · managers only") : "") + "</p>" +
             (a?.history?.length
               ? "<details><summary>Previous decisions</summary>" +
                 a.history
@@ -1819,11 +1892,8 @@ function sessionPanel(id) {
                   .join("") +
                 "</details>"
               : "") +
-            "</p>" + (!canRecordAttendance(data,s,id) ? "" : '<button class="btn" data-attend="' +
-            s.id +
-            "," +
-            id +
-            '">' + I("clock") + 'Record attendance</button>') + "</div>"
+            (!canRecordAttendance(data,s,id) ? "" : '<button class="btn" data-attend="' +
+            esc(s.id+","+id) + '">' + I("clock") + (a?.review ? "Review attendance" : a ? "Edit attendance" : "Record attendance") + '</button>') + "</div>"
           );
         })
         .join(""),
@@ -1909,7 +1979,7 @@ function attendanceForm(session,person,record) {
     '<p id="attendanceSummary" aria-live="polite"></p>',() => {
       const input=draftAttendance();
       return {...input,attended:projectTrainingAttendance(session,record,input).attended};
-    });
+    },decisionActions("Save attendance","check"));
   refreshAttendanceLock=update;
   times(record?.attendedInterval ?? [event().start,event().end]);
   $("#attDate")?.addEventListener("change",()=>{
@@ -2266,6 +2336,7 @@ document.addEventListener("click", async (ev) => {
       tab = cmd;
       if (cmd === "training" && b.classList.contains("metric")) {
         trainingScope = "week";
+        trainingStatus = "all";
         trainingPerson = "";
         bookingSearch.training = "";
       }
@@ -2309,8 +2380,9 @@ document.addEventListener("change", (ev) => {
     $("#staffRows").innerHTML = staffRows();
     return;
   }
-  if (ev.target.id === "trainingScope" || ev.target.id === "trainingStaff") {
+  if (["trainingScope","trainingStaff","trainingStatus"].includes(ev.target.id)) {
     if (ev.target.id === "trainingScope") trainingScope = ev.target.value;
+    else if (ev.target.id === "trainingStatus") trainingStatus = ev.target.value;
     else { trainingPerson = ev.target.value; bookingSearch.training = ""; }
     content(); $("#"+ev.target.id)?.focus(); return;
   }
@@ -2941,7 +3013,7 @@ function locateOpenShift(shift) {
 function openRecordWorkspace(target,day,person) {
   if (tab==="payroll") payrollReturn={week,selectedPerson,handoverChoice};
   if (target==="leave") { leaveStaff=person; leaveScope="week"; bookingSearch.leave=""; }
-  if (target==="training") { trainingPerson=person; trainingScope="week"; bookingSearch.training=""; }
+  if (target==="training") { trainingPerson=person; trainingScope="week"; trainingStatus="all"; bookingSearch.training=""; }
   tab=target;
   week=weekOfDay(day);
   weekMemo=null;
@@ -3366,18 +3438,19 @@ document.addEventListener("click", async (ev) => {
     decisionForm(
       existing ? "Amend training" : "Book training",
       weekTitle(),
-      field("Session title", "trTitle", existing?.title || "") +
+      field("Session title", "trTitle", existing?.title || "", "text", "required") +
+        '<fieldset class="training-fieldset"><legend>Schedule</legend>' +
         dateField("Date", "trDay", existing?.day ?? week * 7) +
         select(
-          "Duration entry",
+          "Session time",
           "trMode",
           [
-            ["timed", "Start and finish"],
-            ["direct", "Direct hours"],
+            ["timed", "Start and finish times"],
+            ["direct", "Duration only"],
           ],
           originalMode,
         ) +
-        '<div id="timedFields">' +
+        '<div class="pair" id="timedFields">' +
         field(
           "Start",
           "trStart",
@@ -3396,7 +3469,7 @@ document.addEventListener("click", async (ev) => {
           "trHrs",
           existing ? hours(existing.credit) : 3,
         ) +
-        '</div><div class="field"><span>Attendees</span><button type="button" class="btn" data-staff-picker-for="trPeople" aria-haspopup="dialog"></button>' +
+        '<p class="sub">Use start and finish times if an attendee has a shift on this date.</p></div></fieldset><div class="field"><span>Attendees</span><button type="button" class="btn" data-staff-picker-for="trPeople" aria-haspopup="dialog"></button>' +
         '<select multiple hidden id="trPeople" aria-label="Attendees">' +
         data.people.filter(p=>!isArchived(data,p.id) || existing?.people.includes(p.id)).sort(comparePlannerStaff)
           .map(p=>'<option value="'+esc(p.id)+'"'+(existing?.people.includes(p.id) ? " selected" : "")+'>'+esc(p.name)+'</option>').join("") +
@@ -3416,7 +3489,7 @@ document.addEventListener("click", async (ev) => {
         credit: existing && originalMode === "direct" && $("#trMode").value === "direct" &&
           $("#trHrs").valueAsNumber === hours(existing.credit)
           ? existing.credit : wholeMinutesFromHours($("#trHrs").valueAsNumber),
-      }),
+      }), decisionActions(existing ? "Save changes" : "Save booking","check"),
     );
     const attendees = $("#trPeople");
     const attendeeButton = $('[data-staff-picker-for="trPeople"]');
