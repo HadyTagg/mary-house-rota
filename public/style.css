@@ -2749,3 +2749,4 @@ button.metric-alert:hover { border-color: #bb935d; background: #fbefd9; }
 .shift-type-list small {color:var(--muted)}
 
 .shift-type-actions {display:flex;align-items:center;gap:.35rem}
+.shift-type-fixed {display:inline-flex;align-items:center;gap:.35rem;color:var(--muted);font-size:var(--text-compact)}

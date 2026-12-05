@@ -62,13 +62,17 @@ export const templates = {
   Custom: shiftTemplate(540, 1020),
   Split: shiftTemplate(450, 750),
 };
+const fixedShiftKinds = ["Custom", "Split"];
+export function isFixedShiftKind(kind) {
+  return fixedShiftKinds.includes(kind);
+}
 export function shiftKinds(ledger, day) {
   const added = Object.keys(ledger?.shiftTypes ?? {}).filter(id => !Object.hasOwn(templates,id));
   added.sort((a,b) => shiftName(ledger,a,day).localeCompare(shiftName(ledger,b,day),"en-GB"));
   return [...Object.keys(templates), ...added];
 }
 export function namedShiftKinds(ledger, day) {
-  return shiftKinds(ledger,day).filter(id => id !== "Custom" && id !== "Split");
+  return shiftKinds(ledger,day).filter(id => !isFixedShiftKind(id));
 }
 export function activeShiftKinds(ledger, day) {
   return shiftKinds(ledger,day).filter(id => !ledger.shiftTypes?.[id]?.archived);
@@ -98,7 +102,7 @@ function saveShiftType(ledger, input, stamp) {
   if (!creating && (!knownShift(ledger,input.id) || ledger.shiftTypes?.[input.id]?.archived)) throw Error("Choose an existing shift type.");
   const name = typeof input.name === "string" ? input.name.trim().replace(/\s+/g," ") : "";
   if (!name || name.length > 40) throw Error("Enter a shift name of up to 40 characters.");
-  const reserved = ["Daily", "Daily cover", "Training", "Unavailable", "Times unconfirmed", ...leaveTypes];
+  const reserved = [...fixedShiftKinds, "Daily", "Daily cover", "Training", "Unavailable", "Times unconfirmed", ...leaveTypes];
   // Clients predating the date field start a rename on the day it is saved.
   const from = creating ? -Infinity : input.day === undefined ? londonDay(stamp) : input.day;
   if (!creating && !validDay(from)) throw Error("Choose a valid effective date.");
@@ -1254,15 +1258,32 @@ export function premiumMinutes(data, shift, record) {
 export function weekendDuty(data, shift, record) {
   return weekendCredit(data, shift, record ?? {}).weekendShift;
 }
-export function upgradeLedger(ledger, shifts) {
+function restoreFixedShiftTypes(ledger, today) {
+  let changed = false;
+  for (const kind of fixedShiftKinds) {
+    const entry = ledger.shiftTypes?.[kind];
+    if (entry?.archived) {
+      delete entry.archived;
+      changed = true;
+    }
+    const history = ledger.shiftNameChanges?.[kind] ?? [];
+    if (shiftName(ledger,kind,today) === kind && !history.some(change => change.day > today)) continue;
+    const earlierNames = history.filter(change => change.day < today);
+    if (shiftName(ledger,kind,today-1) !== kind) earlierNames.push({day:today,name:kind});
+    (ledger.shiftNameChanges ??= {})[kind] = earlierNames;
+    changed = true;
+  }
+  return changed;
+}
+export function upgradeLedger(ledger, shifts, today = londonDay()) {
   // Historical standalone rows need a permanent reference for an in-place correction.
-  let identified=false;
+  let changed=restoreFixedShiftTypes(ledger,today);
   for (const record of ledger.actuals) {
-    if (record.id == null) { record.id=crypto.randomUUID(); identified=true; }
+    if (record.id == null) { record.id=crypto.randomUUID(); changed=true; }
   }
   if (ledger.payRules === 2) {
-    if (identified) ledger.rev++;
-    return identified;
+    if (changed) ledger.rev++;
+    return changed;
   }
   const byId = new Map(shifts.map((s) => [s.id, s]));
   for (const a of ledger.actuals) {
@@ -2171,6 +2192,8 @@ export function applyDecision(data, input, actor, stamp) {
     l.payrollWindow = {start:input.start,length:input.length};
     l.rev++; return;
   }
+  if ((input.type === "shiftType" || input.type === "deleteShiftType") && isFixedShiftKind(input.id))
+    throw Error(input.id + " is a fixed shift type and cannot be edited or deleted.");
   if (input.type === "deleteShiftType") {
     if (!knownShift(l,input.id) || l.shiftTypes?.[input.id]?.archived) throw Error("Choose an active shift type.");
     const types = l.shiftTypes ??= {};

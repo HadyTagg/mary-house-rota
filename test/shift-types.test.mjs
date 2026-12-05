@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {demoRota} from "../seed.mjs";
-import {applyDecision, saveMetadata, shiftKinds, shiftName, shiftTemplates, staffing, templates, validate, weekendCredit} from "../public/core.js";
+import {activeShiftKinds, applyDecision, saveMetadata, shiftKinds, shiftName, shiftTemplates, staffing, templates, upgradeLedger, validate, weekendCredit} from "../public/core.js";
 import {hasUnpublishedChanges, publishedWeek} from "../public/published-planner.js";
 import {agreementConflicts} from "../public/workforce.js";
 
@@ -10,6 +10,51 @@ function fixture() {
   const save = (type,fields) => applyDecision(data,{type,...fields,rev:data.ledger.rev},"manager","2026-12-03T12:00:00Z");
   return {data,save};
 }
+
+test("Custom and Split are reserved shift types with individually booked hours", () => {
+  const {data,save} = fixture();
+  save("agencyProfile",{action:"save",name:"Example agency"});
+  for (const [kind,parts] of [["Custom",[[600,720]]],["Split",[[480,600],[900,960]]]]) {
+    const before = structuredClone(data.ledger);
+    assert.throws(()=>save("shiftType",{id:kind,name:"Renamed",day:7}),/fixed shift type/);
+    assert.throws(()=>save("deleteShiftType",{id:kind}),/fixed shift type/);
+    assert.throws(()=>save("shiftType",{name:kind.toUpperCase(),times:[540,720]}),/already in use/);
+    assert.throws(()=>save("shiftType",{id:"Early",name:kind.toLowerCase(),day:7}),/already in use/);
+    assert.deepEqual(data.ledger,before);
+    const shift = {id:kind,person:"MH001",day:7,kind,parts,credit:kind==="Split" ? 180 : 120,status:"Confirmed"};
+    validate(data,shift);
+    save("agencyBooking",{agency:"Example agency",role:"Registered nurse",day:7,kind,parts,status:"Confirmed"});
+    assert.deepEqual(data.ledger.agencyBookings.at(-1).parts,parts);
+  }
+  const times = Object.fromEntries(Object.keys(templates).map(k=>[k,templates[k].slice(0,2)]));
+  save("shiftTimes",{day:7,times:{...times,Custom:[60,120],Split:[180,240]}});
+  for (const kind of ["Custom","Split"]) assert.deepEqual(shiftTemplates(data,7)[kind],templates[kind]);
+});
+
+test("upgrading restores previously deleted fixed types and keeps historical and published names", () => {
+  const {data,save} = fixture();
+  const ledger = data.ledger;
+  ledger.shiftTypes = {Custom:{name:"Relief",archived:true},Split:{archived:true},Late:{archived:true}};
+  ledger.shiftNameChanges = {Split:[{day:4,name:"Two visits"},{day:12,name:"Two calls"}]};
+  data.shifts.push({id:"relief",person:"MH001",day:8,kind:"Custom",parts:[[600,720]],credit:120,status:"Confirmed",rev:1});
+  save("publish",{week:1,reason:"Original issue"});
+  const issued = publishedWeek(data,1);
+  const rev = ledger.rev;
+  assert.ok(upgradeLedger(ledger,data.shifts,7));
+  assert.equal(ledger.rev,rev+1);
+  const active = activeShiftKinds(ledger,7);
+  assert.ok(active.includes("Custom") && active.includes("Split") && !active.includes("Late"));
+  assert.equal(shiftName(ledger,"Custom",6),"Relief");
+  assert.equal(shiftName(ledger,"Split",6),"Two visits");
+  for (const kind of ["Custom","Split"]) {
+    assert.equal(shiftName(ledger,kind,7),kind);
+    assert.equal(shiftName(ledger,kind,12),kind);
+  }
+  assert.deepEqual(publishedWeek(data,1),issued);
+  assert.equal(shiftName(issued,"Custom",8),"Relief");
+  assert.equal(upgradeLedger(ledger,data.shifts,8),false);
+  assert.equal(ledger.rev,rev+1);
+});
 
 test("renaming a staffed band preserves its target, approved restriction and issued week", () => {
   const {data,save} = fixture();

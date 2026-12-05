@@ -39,7 +39,7 @@ import {
   ranges,
   roles,
   groups,
-  shiftKinds, activeShiftKinds, namedShiftKinds, shiftName, copySourceShifts,
+  shiftKinds, activeShiftKinds, namedShiftKinds, isFixedShiftKind, shiftName, copySourceShifts,
   clock,
   minutes,
   dateAt,
@@ -2547,11 +2547,13 @@ function manageShiftTypes() {
       clock(start)+"–"+clock(end)+(end < start ? " · Next day" : "");
     const next = data.ledger.shiftNameChanges?.[id]?.find(c=>c.day>today);
     const upcoming = next ? "<small>From "+dateLabel(next.day)+" · "+esc(next.name)+"</small>" : "";
-    return '<li><span class="shift-type-icon">'+I(styleOf(id)[1])+'</span><div><strong>'+esc(shiftLabel(id,today))+
-      '</strong><small>'+caption+'</small>'+upcoming+'</div><div class="shift-type-actions"><button class="btn" data-editshifttype="'+esc(id)+
-      '" aria-label="Rename '+esc(shiftLabel(id,today))+'">'+I("pencil")+'Rename</button>'+
-      '<button class="iconbtn" data-deleteshifttype="'+esc(id)+'" aria-label="Delete '+esc(shiftLabel(id,today))+'" title="Delete shift type">'+
-      I("trash")+'</button></div></li>';
+    const name = esc(shiftLabel(id,today));
+    const actions = isFixedShiftKind(id) ? '<span class="shift-type-fixed">'+I("lock")+'Fixed</span>' :
+      '<div class="shift-type-actions"><button class="btn" data-editshifttype="'+esc(id)+'" aria-label="Rename '+name+'">'+
+      I("pencil")+'Rename</button><button class="iconbtn" data-deleteshifttype="'+esc(id)+'" aria-label="Delete '+name+
+      '" title="Delete shift type">'+I("trash")+'</button></div>';
+    return '<li><span class="shift-type-icon">'+I(styleOf(id)[1])+'</span><div><strong>'+name+
+      '</strong><small>'+caption+'</small>'+upcoming+'</div>'+actions+'</li>';
   }).join("");
   panel("Shift types","Rota planning",rows ? '<ul class="shift-type-list">'+rows+'</ul>' : '<p>No shift types available.</p>',
     button("Create shift type","newShiftType","plus","btn primary"));
