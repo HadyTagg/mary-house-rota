@@ -101,7 +101,7 @@ Run `npm test` to exercise the rota and payroll rules, disposable PostgreSQL sto
 
 ## Staff archive and management screens
 
-In **Staff**, switch between **Staff members** and **Agencies**. The directory remembers your last tab on this browser. Each tab has its own search and **Include archived** filter.
+In **Staff**, switch between **Staff members** and **Agencies**. The directory remembers your last tab on this browser. Staff members are grouped by their role at the start of the selected week and listed by surname within each role. Search by staff name, ID or role. Agencies group their workers by provider. Each tab has its own search and **Include archived** filter.
 
 Select **Staff members → Archive** to hide someone from the active directory and new bookings. A linked login is deactivated. Existing shifts, attendance, leave, publications and payroll records are retained. Archive does not cancel future bookings or change a contract. Select **Include archived → Restore** to make the person available again. Reactivate their login separately in Accounts if needed.
 

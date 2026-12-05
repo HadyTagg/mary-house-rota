@@ -243,9 +243,9 @@ function auditView(view,person,first=week*7,last=first+6,record){
 let staffSearch = "";
 const bookingSearch = {training: "", leave: ""};
 let expandedBookingFilters = "";
-function staffSearchBox(value) {
+function staffSearchBox(value, directory = false) {
   return '<label class="searchbox">' + I("search") +
-    '<input type="search" aria-label="Find staff by name or ID" id="search" placeholder="Find staff" value="' +
+    '<input type="search" aria-label="'+(directory ? "Find staff by name, ID or role" : "Find staff by name or ID")+'" id="search" placeholder="'+(directory ? "Find staff member" : "Find staff")+'" value="' +
     esc(value) + '"></label>';
 }
 function staffSearchText(person) {
@@ -506,8 +506,8 @@ function agencySummary(b) {
     '</p></div></header><dl>'+row("Status",b.status)+row("Role",roleText(b.role))+row("Shift",b.kind+" · "+cardTime(ranges(b),b.day))+
     (b.intervals ? row("Attended",cardTime(b.intervals,b.day)) : "")+'</dl></section>';
 }
-function sortedAgencies(agencies) {
-  return [...agencies].sort((a,b)=>a.name.localeCompare(b.name,"en-GB",{sensitivity:"base",numeric:true}));
+function sortedDirectoryNames(entries) {
+  return [...entries].sort((a,b)=>a.name.localeCompare(b.name,"en-GB",{sensitivity:"base",numeric:true}));
 }
 function agencyWorkerLabels(team) {
   const counts=new Map();
@@ -527,7 +527,7 @@ function agencyForm(seed={}) {
   }
   const rolesAvailable=roleList(data).filter(r=>!r.archived || r.id===b.role);
   const directory=readAgencyDirectory(data.ledger);
-  const agencies=sortedAgencies(directory.agencies.filter(a=>!a.archived));
+  const agencies=sortedDirectoryNames(directory.agencies.filter(a=>!a.archived));
   if (!existing && !agencies.length) {
     panel("Book agency cover",short(day),
       '<p>No active agencies are available. Add or restore an agency in <strong>Staff → Agencies</strong> to book cover.</p>',
@@ -2581,10 +2581,26 @@ function agencyContactLinks(agency) {
     '<span>'+I("phone")+esc(agency.phone)+'</span>');
   return email || phone ? '<div class="agency-contacts">'+(email || "")+(phone || "")+'</div>' : "";
 }
+const directoryArchiveBadge = '<span class="directory-archived">'+I("archive")+'Archived</span>';
 function directoryEditButton(kind,id) {
-  const attr=kind==="agency" ? "agencyprofile" : "agencyworkerprofile";
+  const attr = {agency:"agencyprofile", worker:"agencyworkerprofile", profile:"profile"}[kind];
   return '<button type="button" class="btn" data-'+attr+'="'+esc(id)+'" aria-label="Edit '+kind+'">'+
-    I("pencil")+'<span>Edit<span class="agency-edit-noun"> '+kind+'</span></span></button>';
+    I("pencil")+'<span>Edit<span class="directory-edit-noun"> '+kind+'</span></span></button>';
+}
+function directoryGroup({name, icon, archived=false, details="", label, count, action="", body}) {
+  return '<section class="directory-group" aria-label="'+esc(name)+'"><header class="directory-identity">'+
+    '<div class="directory-name"><span class="directory-mark">'+I(icon)+'</span><h2>'+esc(name)+'</h2>'+
+    (archived ? directoryArchiveBadge : '')+'</div>'+details+'</header>'+
+    '<div class="directory-team"><div class="directory-team-heading"><h3>'+label+' <span class="rolecount">'+esc(count)+
+    '</span></h3>'+action+'</div>'+body+'</div></section>';
+}
+function directoryPerson(name, label, archived, detail="") {
+  return '<div class="directory-person"><span aria-hidden="true" class="initials">'+esc(initials(name).slice(0,2))+
+    '</span><span>'+esc(label)+(detail ? '<small>'+esc(detail)+'</small>' : '')+'</span>'+
+    (archived ? directoryArchiveBadge : '')+'</div>';
+}
+function directoryCount(shown, total) {
+  return shown === total ? total : shown+" of "+total;
 }
 function agencyDirectoryRows() {
   const dir=readAgencyDirectory(data.ledger), matches=staffSearchMatcher(agencySearch);
@@ -2592,23 +2608,19 @@ function agencyDirectoryRows() {
   for (const worker of dir.workers) {
     if (includeArchivedAgencies || !worker.archived) teams.get(worker.agencyId)?.push(worker);
   }
-  const archived='<span class="directory-archived">'+I("archive")+'Archived</span>';
-  const rows=sortedAgencies(dir.agencies).map(a=>{
+  const rows=sortedDirectoryNames(dir.agencies).map(a=>{
     if (a.archived && !includeArchivedAgencies) return "";
     const team=teams.get(a.id);
     const workers=team.filter(w=>matches(a.name+" "+w.name)).sort(comparePlannerStaff);
     if (!matches(a.name) && !workers.length) return "";
     const labels=agencyWorkerLabels(team);
-    const count=workers.length===team.length ? team.length : workers.length+" of "+team.length;
-    return '<section class="agency-directory-group" aria-label="'+esc(a.name)+'"><header class="agency-identity">'+
-      '<div class="agency-name"><span class="agency-mark">'+I("building")+'</span><h2>'+esc(a.name)+'</h2>'+(a.archived ? archived : '')+'</div>'+
-      agencyContactLinks(a)+directoryEditButton("agency",a.id)+'</header>'+
-      '<div class="agency-team-list"><div class="agency-team-heading"><h3>Workers <span class="rolecount">'+count+'</span></h3>'+
-      (a.archived ? "" : command("Add worker","agencyworkernew",a.id,"plus"))+'</div>'+
-      (workers.length ? '<ul>'+workers.map(w=>'<li><div class="agency-worker-name"><span aria-hidden="true" class="initials">'+esc(initials(w.name).slice(0,2))+
-        '</span><span>'+esc(labels.get(w.id))+'</span>'+(w.archived ? archived : '')+'</div>'+
-        directoryEditButton("worker",w.id)+'</li>').join("")+'</ul>' : '<p class="agency-no-workers">No workers listed.</p>')+
-      '</div></section>';
+    return directoryGroup({
+      name:a.name, icon:"building", archived:a.archived, details:agencyContactLinks(a)+directoryEditButton("agency",a.id),
+      label:"Workers", count:directoryCount(workers.length,team.length),
+      action:a.archived ? "" : command("Add worker","agencyworkernew",a.id,"plus"),
+      body:workers.length ? '<ul>'+workers.map(w=>'<li>'+directoryPerson(w.name,labels.get(w.id),w.archived)+
+        directoryEditButton("worker",w.id)+'</li>').join("")+'</ul>' : '<p class="agency-no-workers">No workers listed.</p>'
+    });
   }).join("");
   if (rows) return rows;
   const filtered=agencySearch.trim();
@@ -2619,7 +2631,7 @@ function agencyDirectoryRows() {
 function directoryProfile(type,record,agencyId) {
   const isAgency=type==="agencyProfile", label=isAgency ? "agency" : "worker";
   const dir=readAgencyDirectory(data.ledger), rev=data.ledger.rev;
-  const agencies=sortedAgencies(dir.agencies.filter(a=>!a.archived || a.id===record?.agencyId));
+  const agencies=sortedDirectoryNames(dir.agencies.filter(a=>!a.archived || a.id===record?.agencyId));
   const change=(action)=>({type,id:record?.id,rev,action});
   const controls=record ? '<div class="agency-profile-actions">'+
     command(record.archived ? "Restore "+label : "Archive "+label,"agencyprofileaction",record.archived ? "restore" : "archive",record.archived ? "refresh" : "archive")+
@@ -3583,7 +3595,7 @@ function staffList() {
   const agency = directorySection === "agencies";
   const search = agency ? '<label class="searchbox">'+I("search")+
     '<input id="agencySearch" type="search" aria-label="Search agencies and workers" placeholder="Find agency or worker" value="'+esc(agencySearch)+'"></label>'
-    : staffSearchBox(staffSearch);
+    : staffSearchBox(staffSearch, true);
   const add = agency ? button("Add agency","addAgencyProfile","plus","btn primary")
     : button("Add staff member","addStaff","plus","btn primary");
   return '<section class="staff-directory" aria-labelledby="directoryTitle">'+
@@ -3599,26 +3611,33 @@ function staffList() {
     (agency ? '><div id="agencyDirectoryRows">'+agencyDirectoryRows()+'</div>' : ' hidden>')+'</div></section>';
 }
 function staffRows() {
-  const matchesQuery = staffSearchMatcher(staffSearch);
-  const matches = data.people.filter(p => (showArchived || !isArchived(data,p.id)) && matchesQuery(staffSearchText(p)));
-  if (!matches.length) {
-    const hint = staffSearch.trim() ? "Try another name or staff ID." : data.people.length ?
-      "Select Include archived to see archived staff." : "Choose Add staff member to create a profile.";
-    return '<div class="directory-empty" role="status">'+I(staffSearch.trim() ? "search" : "people")+
-      '<strong>No matching staff.</strong><p>'+hint+'</p></div>';
+  const matches = staffSearchMatcher(staffSearch);
+  const teams = new Map();
+  for (const person of data.people) {
+    if (!showArchived && isArchived(data, person.id)) continue;
+    const role = roleOn(data, person, week * 7);
+    if (!teams.has(role)) teams.set(role, {name:roleText(role), people:[], total:0});
+    const team = teams.get(role);
+    team.total++;
+    if (matches(staffSearchText(person)+" "+team.name)) team.people.push(person);
   }
-  return '<ul class="member-list">'+matches.sort(comparePlannerStaff).map(p => {
-    const archived = isArchived(data, p.id);
-    const action = archived ? "Restore" : "Archive";
-    return '<li><div class="member-identity"><span class="initials" aria-hidden="true">'+esc(initials(p.name).slice(0,2))+
-      '</span><div><strong>'+esc(p.name)+'</strong><small>'+esc(p.id)+'</small></div></div>'+
-      '<div class="member-role">'+esc(roleText(roleOn(data, p, week * 7)))+
-      (archived ? '<span class="directory-archived">'+I("archive")+'Archived</span>' : '')+'</div>'+
-      '<div class="member-actions"><button class="btn" data-profile="'+esc(p.id)+'" aria-label="Edit profile">'+
-      I("pencil")+'<span>Edit<span class="member-edit-noun"> profile</span></span></button>'+
-      '<button class="btn" data-archiveperson="'+esc(p.id)+'" aria-label="'+action+'" title="'+action+'">'+
-      I(archived ? "refresh" : "archive")+'<span>'+action+'</span></button></div></li>';
-  }).join("")+'</ul>';
+  const cards = sortedDirectoryNames(teams.values()).filter(team=>team.people.length).map(team=>{
+    const rows = team.people.sort(comparePlannerStaff).map(person=>{
+      const archived = isArchived(data,person.id);
+      const action = archived ? "Restore" : "Archive";
+      return '<li>'+directoryPerson(person.name,person.name,archived,person.id)+
+        '<div class="member-actions">'+directoryEditButton("profile",person.id)+
+        '<button class="btn" data-archiveperson="'+esc(person.id)+'" aria-label="'+action+'" title="'+action+'">'+
+        I(archived ? "refresh" : "archive")+'<span>'+action+'</span></button></div></li>';
+    });
+    return directoryGroup({name:team.name, icon:"people", label:"Staff members", count:directoryCount(rows.length,team.total),
+      body:'<ul>'+rows.join("")+'</ul>'});
+  }).join("");
+  if (cards) return cards;
+  const hint = staffSearch.trim() ? "Try another name, staff ID or role." : data.people.length ?
+    "Select Include archived to see archived staff." : "Choose Add staff member to create a profile.";
+  return '<div class="directory-empty" role="status">'+I(staffSearch.trim() ? "search" : "people")+
+    '<strong>No matching staff.</strong><p>'+hint+'</p></div>';
 }
 function profileRoleField(person,day,choice) {
   const effective=person && roleOn(data,person,day);

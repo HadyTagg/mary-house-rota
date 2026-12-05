@@ -10,7 +10,7 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     directory = lambda: request(page, "rota")["ledger"]["agencyDirectory"]
 
     def group(name):
-        return manager.locator(".agency-directory-group").filter(has=manager.get_by_role("heading", name=name, exact=True))
+        return manager.get_by_role("region", name=name, exact=True)
 
     def directory_page():
         navigate(page, f"/staff?week={week}")
@@ -108,9 +108,9 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     group(second).get_by_role("button", name="Edit agency").click()
     confirm("Archive agency")
     manager.locator("#includeArchivedAgencies").uncheck()
-    expect(manager.locator(".agency-directory-group").filter(has_text=second)).to_have_count(0)
+    expect(group(second)).to_have_count(0)
     manager.locator("#includeArchivedAgencies").check()
-    manager.locator(".agency-directory-group").filter(has_text=second).get_by_role("button", name="Edit agency").click()
+    group(second).get_by_role("button", name="Edit agency").click()
     confirm("Restore agency")
 
     group(first).get_by_role("button", name="Edit agency").click()

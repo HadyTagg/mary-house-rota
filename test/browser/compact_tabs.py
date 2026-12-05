@@ -33,10 +33,18 @@ def run(page, view, signer, other, reader, staff, navigate, request, decision):
             if positions:
                 assert positions == nav, (width, name, positions, nav)
             positions = nav
-            if name == "staff" and width <= 760:
-                find = view.locator(".directory-filters .searchbox").bounding_box()
-                filters = view.locator(".directory-archive").bounding_box()
-                assert 0 < filters["x"] - find["x"] - find["width"] <= 10
+            if name == "staff":
+                group = view.locator("#staffRows .directory-group").first
+                role = group.locator(".directory-identity").bounding_box()
+                team = group.locator(".directory-team").bounding_box()
+                if width <= 704:
+                    assert role["y"] + role["height"] <= team["y"] + 1
+                else:
+                    assert role["x"] + role["width"] <= team["x"] + 1
+                if width <= 760:
+                    find = view.locator(".directory-filters .searchbox").bounding_box()
+                    filters = view.locator(".directory-archive").bounding_box()
+                    assert filters["x"] >= find["x"] + find["width"] or filters["y"] >= find["y"] + find["height"]
             if name in ("leave", "training"):
                 toggle = view.locator(".booking-filter-toggle")
                 if width <= 760:
@@ -82,6 +90,20 @@ def run(page, view, signer, other, reader, staff, navigate, request, decision):
 
     tab(view, "staff")
     find = view.get_by_role("searchbox")
+    directory = view.locator("#staffRows")
+    departments = directory.locator(".directory-name h2").all_text_contents()
+    assert len(departments) > 1 and departments == sorted(departments, key=str.casefold)
+    expect(directory.locator("li")).to_have_count(49)
+    nurses = directory.get_by_role("region", name="Registered Nurse", exact=True)
+    ids = nurses.locator("[data-profile]").evaluate_all("buttons => buttons.map(b=>b.dataset.profile)")
+    names = {p["id"]: p["name"] for p in request(page, "rota")["people"]}
+    assert len(ids) > 1 and ids == sorted(ids, key=lambda id: (names[id].split()[-1], names[id]))
+    find.fill("Registered Nurse")
+    expect(directory.get_by_role("region")).to_have_count(1)
+    expect(nurses.locator("li")).to_have_count(len(ids))
+    find.fill(ids[0])
+    expect(nurses.locator(".rolecount")).to_have_text(f"1 of {len(ids)}")
+    find.fill("")
     find.press_sequentially("MH049")
     expect(find).to_be_focused()
     expect(view.locator("#staffRows")).to_contain_text("No matching staff.")
