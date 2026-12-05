@@ -4,7 +4,7 @@ import {weekShiftNames} from "./shift-names.js";
 import {readAgencyDirectory, agencyNameKey, bookingAgencyId} from "./agency-directory.js";
 import {roleIconGroups, roleIconLabels} from "./role-icons.js";
 import {uiIcon, setButtonLabel} from "./ui-icons.js";
-import {installCardStatuses, plannerCard, trainingCard, cardLine, detailSection, detailTimeline, cardIcon, cardKey, leaveStyles, styleOf} from "./planner-card.js";
+import {installCardStatuses, plannerCard, trainingCard, cardLine, detailSection, detailTimeline, cardIcon, cardKey, plannerLegend, leaveStyles, styleOf} from "./planner-card.js";
 import {weekFromQuery, dayFromDateInput, isoDay, dayOfMinute, weekOfDay, minuteOfDay, wholeMinutesFromHours, shiftTimeRange} from "./rota-time.js";
 import {groupTrainingAttendance, hasUnpublishedChanges} from "./published-planner.js";
 import {installRoleReordering} from "./role-reorder.js";
@@ -163,10 +163,12 @@ async function renderNavigatedWeek() {
     const latest = await api("rota");
     // A later navigation or save can replace this view before the read returns.
     if (box.isConnected && drawer.hidden && latest.ledger.rev > data.ledger.rev) {
+      const focusedTab = document.activeElement.matches(".tabs .active");
       const weekControl = document.activeElement.closest("#prev,#next,#jumpWeek")?.id;
       useLoadedRota(latest);
       render(true);
       if (weekControl) $("#"+weekControl)?.focus({preventScroll:true});
+      else if (focusedTab) $(".tabs .active")?.focus({preventScroll:true});
     }
   } catch {
     if (box.isConnected) box.insertAdjacentHTML("afterbegin", '<p class="impact warn" role="status">Showing the last loaded staffing figures. Select this tab again to retry the connection.</p>');
@@ -319,10 +321,20 @@ function weekStatusBadge(period) {
     ? '<span class="rota-status locked">' + I("lock") + 'Payroll locked</span>'
     : '<span class="rota-status">' + I("pencil") + 'Working rota</span>';
 }
+const workspaceTabs = [
+  ["rota", "Week planner", "grid", "Planner"],
+  ["overview", "Shift overview", "overview", "Overview"],
+  ["checks", "Staffing checks", "shield", "Checks"],
+  ["leave", "Leave", "cal"],
+  ["training", "Training", "book"],
+  ["staff", "Staff", "home"],
+  ["payroll", "Payroll", "clock"],
+];
 function render(keep = false) {
   if (tab !== "rota") window.MaryAccess.leavePlannerFullscreen();
   if (tab!=="payroll") rememberSignedReport();
   window.MaryAccess.replaceWeek(tab === "staff" ? directoryPath() : tab === "rota" ? "/manager" : "/" + tab, week);
+  window.MaryAccess.pageTitle(tab==="settings" ? "Settings" : workspaceTabs.find(([id])=>id===tab)[1]);
   mast();
   if (tab === "settings") {
     recordTab("settings","settings",null,week*7,week*7+6);
@@ -353,34 +365,26 @@ function render(keep = false) {
       countLabel(sessions.reduce((sum, row) => sum + (row.booked ? row.session.people.length : 0), 0), "booking", "bookings"), "training") +
     '</div></div>' +
     (period && tab!=="payroll" ? lockBanner(period) : "") +
-    '<section class="board' + (tab === "rota" ? " rota-board" : "") + '"><div class="boardtop"><div class="tabs">' +
-    [
-      ["rota", "Week planner", "grid"],
-      ["overview", "Shift overview", "overview"],
-      ["checks", "Staffing checks", "shield"],
-      ["leave", "Leave", "cal"],
-      ["training", "Training", "book"],
-      ["staff", "Staff", "home"],
-      ["payroll", "Payroll", "clock"],
-    ]
+    '<section class="board' + (tab === "rota" ? " rota-board" : "") + '"><div class="boardtop"><nav class="tabs" aria-label="Rota workspaces">' +
+    workspaceTabs
       .map(
-        ([id, name, ic]) =>
+        ([id, name, ic, shortName]) =>
           '<button class="tab ' +
           (tab === id ? "active" : "") +
           '" data-action="' +
           id +
-          '" aria-pressed="' +
+          '" aria-label="'+name+(id==="checks" && g.length ? ', '+countLabel(g.length,"gap","gaps") : '')+'" aria-pressed="' +
           (tab === id) +
           '">' +
           I(ic) +
-          name +
+          (shortName ? '<span class="tab-long">'+name+'</span><span class="tab-short" aria-hidden="true">'+shortName+'</span>' : name) +
           (id === "checks" && g.length
             ? '<span class="count">' + g.length + "</span>"
             : "") +
           "</button>",
       )
       .join("") +
-    '</div>' +
+    '</nav>' +
     (tab === "rota"
       ? '<div class="toolbar planner-toolbar"><div class="filters">' + staffSearchBox(query) +
         '<label class="ctrl">' +
@@ -405,8 +409,8 @@ function render(keep = false) {
     (payrollReturn && tab!=="payroll" ? '<div class="source-return">'+button("Return to Payroll", "returnPayroll", "left")+'</div>' : "") +
     '<div id="content"></div></section>';
   content();
-  if (tab === "staff") {
-    const selected = $('.tabs [data-action="staff"]'), strip = selected.parentElement;
+  {
+    const selected = $(".tabs .active"), strip = selected.parentElement;
     if (strip.scrollWidth > strip.clientWidth)
       strip.scrollLeft = selected.offsetLeft - strip.offsetLeft - (strip.clientWidth - selected.offsetWidth) / 2;
   }
@@ -746,15 +750,16 @@ function content() {
   const weekAttendance = new Map(data.ledger.actuals.map(r=>[r.id,r]));
   const activities=weekActivities.filter(s=>weekOfDay(s.day)===week);
   const sess=plannerSessionCards(data,groupTrainingAttendance(activities,true),weekAttendance);
+  const today=londonDay();
   const bookedKinds = new Set([...sh,...agencyBookings().filter(b=>days.includes(b.day))].map(s=>s.kind));
   let out =
-    '<div class="scroller" tabindex="0" aria-label="Weekly rota, scroll to see more staff and days"><table aria-label="Weekly staff rota"><colgroup><col class="staffcol">' +
+    '<div class="scroller" role="region" tabindex="0" aria-label="Weekly rota, scroll to see more staff and days"><table aria-label="Weekly staff rota"><colgroup><col class="staffcol">' +
     days.map(() => "<col>").join("") +
     '</colgroup><thead><tr><th class="first" scope="col">Staff member</th>' +
     days
       .map(
         (d, i) =>
-          '<th scope="col" class="' +
+          '<th scope="col"'+(d===today ? ' aria-current="date"' : '')+' class="' +
           (i > 4 ? "weekend" : "") +
           '"><button data-day="' +
           d +
@@ -775,11 +780,27 @@ function content() {
   const alongside=alongsideCredits();
   const linkedRows=new Set(alongside.map(c=>c.row));
   const shiftsById=new Map(data.shifts.map(s=>[s.id,s]));
-  const shiftRoles=new Map(sh.map(s=>[s.id,assignedRole(data,s)]));
+  const shiftsByPerson = new Map();
+  const shiftRoles = new Map();
+  for (const shift of sh) {
+    if (!shiftsByPerson.has(shift.person)) shiftsByPerson.set(shift.person, []);
+    shiftsByPerson.get(shift.person).push(shift);
+    shiftRoles.set(shift.id, assignedRole(data,shift));
+  }
+  const leaveByCell = new Map();
+  for (const booking of data.ledger.bookings || []) {
+    for (const row of booking.rows) {
+      if (row.shift || linkedRows.has(row) || row.day < days[0] || row.day > days[6]) continue;
+      if (row.weekMarker && booking.rows.some(x=>shiftsById.get(x.shift)?.day===row.day)) continue;
+      const cell = booking.person+":"+row.day;
+      if (!leaveByCell.has(cell)) leaveByCell.set(cell, []);
+      leaveByCell.get(cell).push({booking,row});
+    }
+  }
   orderedPlannerRoles(roleList(data), data.ledger.plannerRoleOrder).forEach(({ id: r, name, icon }) => {
     if (role && role!==r) return;
     const ppl=directory.filter(p=>matchesQuery(staffSearchText(p)) &&
-      (p.role===r || p.dayRoles?.includes(r) || sh.some(s=>s.person===p.id && shiftRoles.get(s.id)===r)));
+      (p.role===r || p.dayRoles?.includes(r) || shiftsByPerson.get(p.id)?.some(s=>shiftRoles.get(s.id)===r)));
     const agency=agencyBookings().filter(b=>weekOfDay(b.day)===week && b.role===r &&
       matchesQuery([b.agency,b.name,"Agency"].join(" ")));
     if (!ppl.length && !agency.length) return;
@@ -811,7 +832,7 @@ function content() {
         hours(tally.total) + " h total · " + hours(contractAt(data,p.id,week)) + " h contract" +
         "</small>" + (tally.training || sess.some(s=>s.status!=="Unavailable" && s.people.includes(p.id)) ? '<small class="weekly-hours training-hours">Includes '+hours(tally.training)+
           ' h training'+(tally.timingReview ? ' · overlap to review' : '')+'</small>' : '')+"</th>";
-      const personShifts=sh.filter(s=>s.person===p.id && shiftRoles.get(s.id)===r);
+      const personShifts=(shiftsByPerson.get(p.id) || []).filter(s=>shiftRoles.get(s.id)===r);
       for (const [i, d] of days.entries()) {
         const profileRole=(p.dayRoles?.[i] ?? p.role)===r;
         const entries = personShifts
@@ -822,18 +843,15 @@ function content() {
               .filter((s) => profileRole && s.day === d && s.people.includes(p.id))
               .map(sessChip),
           );
-        for (const b of data.ledger.bookings || [])
-          for (const row of b.rows) {
-            if (b.person!==p.id || row.shift || linkedRows.has(row)) continue;
-            if (profileRole && row.day===d &&
-                !(row.weekMarker && b.rows.some(x=>shiftsById.get(x.shift)?.day===d))) {
-              const [style,icon] = styleOf(b.category);
-              const time=b.sickMinutes!=null ? "Period total · "+sicknessPeriodLabel(b) : row.weekMarker ? "Whole week" : hours(quarter(row.leave))+" h";
-              entries.unshift(plannerCard({style:"leave-chip "+style,icon,title:b.category,
-                iconMinutes:row.weekMarker || b.sickMinutes!=null ? undefined : quarter(row.leave),time:row.weekMarker ? time : short(d),
-                action:["booking",b.id],details:cardLine(p.name)+detailSection(row.weekMarker ? "Booking" : "Booked leave",cardLine(short(d))+cardLine(time))}));
-            }
+        if (profileRole) {
+          for (const {booking:b,row} of leaveByCell.get(p.id+":"+d) || []) {
+            const [style,icon] = styleOf(b.category);
+            const time=b.sickMinutes!=null ? "Period total · "+sicknessPeriodLabel(b) : row.weekMarker ? "Whole week" : hours(quarter(row.leave))+" h";
+            entries.unshift(plannerCard({style:"leave-chip "+style,icon,title:b.category,
+              iconMinutes:row.weekMarker || b.sickMinutes!=null ? undefined : quarter(row.leave),time:row.weekMarker ? time : short(d),
+              action:["booking",b.id],details:cardLine(p.name)+detailSection(row.weekMarker ? "Booking" : "Booked leave",cardLine(short(d))+cardLine(time))}));
           }
+        }
         out +=
           '<td class="' +
           (i > 4 ? "weekend" : "") +
@@ -860,13 +878,13 @@ function content() {
     "</tbody></table>" +
     (!data.people.length && !matched
       ? '<div class="no-match">Your rota is empty. ' + button("Add staff member", "addStaff", "plus") + "</div>"
-      : !matched ? '<p class="no-match">No matching staff</p>' : "") +
-    '</div><div class="legend">' +
-    [...namedShiftKinds(data.ledger,week*7).filter(id=>bookedKinds.has(id) || (!id.startsWith("shift-") && !shiftRetiredOn(data.ledger,id,week*7))), ...Object.keys(leaveStyles)]
-      .flatMap(kind => weekShiftNames(data.ledger,kind,week).map(name=>cardKey(styleOf(kind)[1],name)))
-      .join("") +
-    [["book","Training"],["heart","Sick leave"],["unpaid","Unpaid absence"]].map(([key,label])=>cardKey(key,label)).join("") +
-    "</div>";
+      : !matched ? '<div class="no-match">No matching staff'+(role || query ? ' <button class="btn" data-clear-search="search">'+I("refresh")+'Clear filters</button>' : "")+'</div>' : "") +
+    '</div>'+plannerLegend(
+      [...namedShiftKinds(data.ledger,week*7).filter(id=>bookedKinds.has(id) || (!id.startsWith("shift-") && !shiftRetiredOn(data.ledger,id,week*7))), ...Object.keys(leaveStyles)]
+        .flatMap(kind => weekShiftNames(data.ledger,kind,week).map(name=>cardKey(styleOf(kind)[1],name)))
+        .join("") +
+      [["book","Training"],["heart","Sick leave"],["unpaid","Unpaid absence"]].map(([key,label])=>cardKey(key,label)).join("")
+    );
 }
 function gapName(g) { return g.check === "female" ? "Female staff" : roleText(g.role); }
 function gapTime(g, showEndDate=false, issue) {
@@ -959,7 +977,7 @@ function agreementWarning(c) {
   const action = shift ? command(locked ? "View shift" : "Edit shift", "edit", shift.id, locked ? "grid" : "pencil") : "";
   return '<div class="impact warn"><p>' + esc(c.text) + '</p>' + action + '</div>';
 }
-let overviewWeek;
+let overviewWeek, overviewDay = "";
 const careRoles = ["Registered nurse", "Senior support", "Support worker"];
 function sortedOverviewRoles(ids) {
   return Array.from(ids, id => ({id, name: id === null ? "Female staff" : roleText(id)}))
@@ -1022,6 +1040,7 @@ function coverStatusCell(band, index, status) {
 function overviewView() {
   overviewWeek = shiftStaffingOverview(data, week);
   const days = Array.from({length:7}, (_, i) => week*7+i);
+  const visibleDays = days.map((day,index)=>({day,index})).filter(({index})=>overviewDay==="" || index===Number(overviewDay));
   const sections = targetBands(data.ledger,week*7).map(band => {
     const shifts = overviewWeek[band];
     if (!shifts) return "";
@@ -1029,15 +1048,16 @@ function overviewView() {
     if (!shiftBands.includes(band) && !shifts.some(roles => [...roles.values()].some(spans => spans.some(s => s.need)))) return "";
     const visible = new Set(overviewRolesFor(band, shifts));
     if (shifts.some(shift => shift.get(null)?.some(s => s.need))) visible.add(null);
-    const status = shifts.map((shift, i) => {
+    const status = visibleDays.map(({index:i}) => {
+      const shift = shifts[i];
       if (shiftRetiredOn(data.ledger,band,days[i])) return '<td aria-label="Retired">—</td>';
       const limit = limitingCoverInterval([...shift.values()].flat());
       const label = !limit ? "No target" : limit.have < limit.need ? "Short" : "Met";
       return coverStatusCell(band, i, label);
     }).join("");
     const rows = sortedOverviewRoles(visible).map(({id:role, name}) => '<tr><th scope="row">'+esc(name)+'</th>'+
-      shifts.map(shift => {
-        const spans = shift.get(role);
+      visibleDays.map(({index}) => {
+        const spans = shifts[index].get(role);
         if (!spans?.length || (role === null && !spans.some(s => s.need))) return '<td>—</td>';
         const limit = limitingCoverInterval(spans);
         if (!limit) return '<td title="Available staff · No target"><strong>'+availableRange(spans)+'</strong></td>';
@@ -1051,9 +1071,10 @@ function overviewView() {
   }).join("");
   const carryIn=gaps().find(g=>gapShiftDay(g)<days[0]);
   const carryLink=carryIn ? '<p><button class="btn" data-day="'+days[0]+'">'+I("cal")+'View '+short(days[0])+' gaps carried over from '+short(gapShiftDay(carryIn))+'</button></p>' : "";
-  return '<section class="shift-overview">'+tabTitleBar("Shift overview")+'<div class="overview-content"><p>Available staff / target when cover is tightest, by shift start date. Staffing checks show gaps from today onwards.</p>'+carryLink+
-    '<div class="cover-scroll" role="region" aria-label="Weekly staffing by shift" tabindex="0"><table aria-label="Shift staffing overview">'+
-    '<thead><tr><th scope="col">Shift and role</th>'+days.map(d=>'<th scope="col">'+short(d)+'</th>').join("")+
+  return '<section class="shift-overview">'+tabTitleBar("Shift overview")+'<div class="overview-content"><div class="overview-tools"><p>Available staff and target at the point of lowest cover. Select a shift status for details.</p>'+
+    select("Days shown","overviewDay",[["","Whole week"],...days.map((day,index)=>[String(index),long(day)])],overviewDay)+'</div>'+carryLink+
+    '<div class="cover-scroll'+(overviewDay==="" ? "" : " single-day")+'" role="region" aria-label="Weekly staffing by shift" tabindex="0"><table aria-label="Shift staffing overview">'+
+    '<thead><tr><th scope="col">Shift and role</th>'+visibleDays.map(({day:d})=>'<th scope="col">'+short(d)+'</th>').join("")+
     '</tr></thead>'+sections+'</table></div></div></section>';
 }
 function showCoverBreakdown(band, index) {
@@ -1094,15 +1115,16 @@ function checks() {
   let empty="";
   if (!groups.length) {
     const first=Math.max(week*7,coverage.today), last=week*7+6;
-    let message="No current staffing gaps for this week.", icon="shield";
+    let message="No current staffing gaps for this week.", icon="shield", action="";
     if (first>last) {
       message="No current staffing gaps. Checks show current and upcoming cover.";
       icon="cal";
     } else if (!Array.from({length:last-first+1},(_,i)=>first+i).some(day=>hasStaffingTargetOnDay(data,day))) {
       message=first===week*7 ? "No shift staffing targets apply this week." : "No shift staffing targets apply for the rest of this week.";
       icon="cal";
+      action = '<button class="btn" data-action="rules" data-target-day="'+first+'">'+I("shield")+'Set staffing targets</button>';
     }
-    empty='<p class="checks-empty">'+I(icon)+message+'</p>';
+    empty='<div class="check-result"><p class="checks-empty">'+I(icon)+message+'</p>'+action+'</div>';
   }
   return '<div class="pane checks-pane">'+tabTitleBar("Staffing checks")+groups.join("")+empty+
     dailyTargetsMet(coverage.details,true)+(conflicts.length ? '<section class="checks-agreements"><h3>Working agreements</h3>'+
@@ -1176,6 +1198,13 @@ document.addEventListener("click", event => {
     content();
     const toggle=$(".booking-filter-toggle");
     (toggle?.offsetWidth && toggle.getAttribute("aria-expanded")==="false" ? toggle : $("#leaveTypeFilter"))?.focus();
+    return;
+  }
+  if (event.target.closest('[data-action="allLeaveDates"]')) {
+    leaveScope="all";
+    content();
+    const toggle=$(".booking-filter-toggle");
+    (toggle.offsetWidth && toggle.getAttribute("aria-expanded")==="false" ? toggle : $("#leaveScope")).focus();
     return;
   }
   const reset = event.target.closest('[data-action="clearTrainingFilters"],[data-action="allTrainingDates"]');
@@ -1334,10 +1363,12 @@ function training() {
   const agenda = [...days].map(([day,rows])=>'<section class="training-day"><h3>'+I("cal")+
     dateLabel(day,{weekday:"long",day:"numeric",month:"long",year:"numeric"})+'</h3>'+rows.map(trainingSessionCard).join("")+'</section>').join("");
   const filtered=filter.ids || trainingStatus!=="all";
+  const emptyTitle=filtered ? "No sessions match these filters." : trainingScope==="week" ? "No training booked this week." :
+    trainingScope==="period" ? "No training booked in this payroll period." : "No training sessions yet.";
   const emptyAction=filtered ? button("Clear staff and attendance filters","clearTrainingFilters","filter") :
     trainingScope==="all" ? "<p>Choose Book training to add the first session.</p>" : button("Show all dates","allTrainingDates","cal");
   return managementHeader("Training","Book training","bookTraining","training",trainingScope,trainingPerson,trainingSummary(sessions))+
-    (agenda || '<div class="directory-empty">'+I("book")+'<strong>No training matches this selection.</strong>'+emptyAction+'</div>')+'</div>';
+    (agenda || '<div class="directory-empty">'+I("book")+'<strong>'+emptyTitle+'</strong>'+emptyAction+'</div>')+'</div>';
 }
 function panel(title, kicker, body, foot = "", focus = true) {
   drawer.classList.remove("at-planner-shift");
@@ -1415,7 +1446,7 @@ document.addEventListener(
     if (!formChanged) return;
     if (
       target.matches(
-        '[data-action="commitDecision"],[data-action="close"],[data-access],#appendLeaveDay,#reviewAgreement,[data-staff-picker-for],.booking-filter-toggle',
+        '[data-action="commitDecision"],[data-action="close"],[data-access],#appendLeaveDay,#reviewAgreement,[data-staff-picker-for],.booking-filter-toggle,.legend-toggle',
       )
     )
       return;
@@ -2374,8 +2405,21 @@ document.addEventListener("click", async (ev) => {
     gridScroll = [0, 0];
     renderNavigatedWeek();
     if (cmd === "next" || cmd === "prev") $("#" + cmd).focus({preventScroll:true});
+    else $(".tabs .active")?.focus({preventScroll:true});
     return;
   }
+});
+main.addEventListener("click", event => {
+  const reset = event.target.closest("[data-clear-search]");
+  if (!reset) return;
+  const input = document.getElementById(reset.dataset.clearSearch);
+  if (tab==="rota") {
+    role="";
+    $("#role").value="";
+  }
+  input.value="";
+  input.dispatchEvent(new Event("input",{bubbles:true}));
+  input.focus();
 });
 document.addEventListener("input", (ev) => {
   if (ev.target.id==="agencySearch" || ev.target.id==="includeArchivedAgencies") {
@@ -2405,6 +2449,12 @@ document.addEventListener("input", (ev) => {
   }
 });
 document.addEventListener("change", (ev) => {
+  if (ev.target.id === "overviewDay") {
+    overviewDay=ev.target.value;
+    content();
+    $("#overviewDay").focus({preventScroll:true});
+    return;
+  }
   if (ev.target.id === "staffArchiveFilter") {
     showArchived = ev.target.checked;
     $("#staffRows").innerHTML = staffRows();
@@ -2961,7 +3011,7 @@ function agencyDirectoryRows() {
   const filtered=agencySearch.trim();
   const title=filtered ? "No matches" : dir.agencies.length ? "No active agencies" : "No agencies yet";
   const hint=filtered ? "Try another agency or worker name." : dir.agencies.length ? "Select Include archived to view archived agencies." : "Choose Add agency to create your first directory entry.";
-  return '<div class="directory-empty" role="status">'+I(filtered ? "search" : "building")+'<strong>'+title+'</strong><p>'+hint+'</p></div>';
+  return '<div class="directory-empty" role="status">'+I(filtered ? "search" : "building")+'<strong>'+title+'</strong><p>'+hint+'</p>'+(filtered ? '<button class="btn" data-clear-search="agencySearch">'+I("refresh")+'Clear search</button>' : '')+'</div>';
 }
 function directoryProfile(type,record,agencyId) {
   const isAgency=type==="agencyProfile", label=isAgency ? "agency" : "worker";
@@ -3002,6 +3052,9 @@ function directoryProfile(type,record,agencyId) {
 }
 
 function settingsView() {
+  const roles=roleList(data);
+  const activeRoles=roles.filter(r=>!r.archived).length;
+  const roleSummary=countLabel(activeRoles,"active role","active roles")+(roles.length>activeRoles ? " · "+(roles.length-activeRoles)+" archived" : "");
   const start = payStart ?? nextPayrollStart(data.ledger,week,periodWeeks);
   const item = (label, detail, icon, target) => {
     const accountLink = target.startsWith("/");
@@ -3022,7 +3075,7 @@ function settingsView() {
       item("Edit payroll period", periodLabel(start,start+periodWeeks), "cal", "editPeriod") +
       item("Edit weekend hours", hours(fridayLongMinutes(data,week*7+4))+" h of weekend credit for a full Friday "+shiftLabel("Long day",week*7+4)+".", "clock", "weekendSettings")) +
     group("Staff administration",
-      item("Manage roles", "Role names, icons and archive status.", "people", "manageRoles") +
+      item("Manage roles", roleSummary, "people", "manageRoles") +
       item("Manage accounts", "Individual sign-ins and access levels.", "shield", "/accounts?week="+week)) + '</div>';
 }
 function displayedHandover() {
@@ -4057,7 +4110,7 @@ function staffRows() {
   const hint = staffSearch.trim() ? "Try another name, staff ID or role." : data.people.length ?
     "Select Include archived to see archived staff." : "Choose Add staff member to create a profile.";
   return '<div class="directory-empty" role="status">'+I(staffSearch.trim() ? "search" : "people")+
-    '<strong>No matching staff.</strong><p>'+hint+'</p></div>';
+    '<strong>No matching staff.</strong><p>'+hint+'</p>'+(staffSearch.trim() ? '<button class="btn" data-clear-search="search">'+I("refresh")+'Clear search</button>' : '')+'</div>';
 }
 function profileRoleField(person,day,choice) {
   const effective=person && roleOn(data,person,day);
@@ -4805,7 +4858,7 @@ function leaveWindow() {
       '<div class="leave-empty">'+I("cal")+'<div><strong>No leave in this view</strong><p>'+
       (leaveTypeFilter ? 'No matching records for the selected staff and dates.' : leaveScope==="all" && !filter.ids ? 'Leave bookings, shift absences and sickness during training will appear here.' :
         'Try another staff member or change the date range.')+'</p>'+
-      (leaveTypeFilter ? button("Show all leave types","allLeaveTypes","filter") : '')+'</div></div>')+'</div>';
+      (leaveTypeFilter ? button("Show all leave types","allLeaveTypes","filter") : leaveScope!=="all" ? button("Show all dates","allLeaveDates","cal") : '')+'</div></div>')+'</div>';
 }
 function teamLeave() {
   if (!closePanel()) return;

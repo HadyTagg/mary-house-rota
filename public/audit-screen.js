@@ -29,6 +29,7 @@ function valueText(key,value) {
 }
 
 export async function renderAuditScreen(main,A,safe) {
+ A.pageTitle("Audit Log");
  const $=selector=>main.querySelector(selector);
  const button=(icon,label)=>uiIcon(icon)+label;
  const field=(name,label,type="text",placeholder="")=>'<label class="field">'+label+'<input name="'+name+'" type="'+type+
@@ -102,7 +103,9 @@ export async function renderAuditScreen(main,A,safe) {
      const heading=day===lastDay ? "" : '<h3 class="audit-date">'+safe(day)+'</h3>';
      lastDay=day;
      return heading+rowHtml(e);
-   }).join("") || '<div class="audit-empty">'+uiIcon("search")+'<h3>No matching events</h3><p>Change a filter or clear the search to see more activity.</p></div>';
+   }).join("") || '<div class="audit-empty">'+uiIcon("search")+
+     (Object.keys(filters).length ? '<h3>No matching events</h3><button class="btn" type="reset" form="auditFilters">'+uiIcon("refresh")+'Clear filters</button>' :
+       '<h3>No activity recorded yet</h3>')+'</div>';
  }
  function detailHtml(e) {
    const dates=(e.spans||[]).map(([a,b])=>a===b ? rotaDay(a) : rotaDay(a)+" – "+rotaDay(b)).join(", ");
@@ -132,8 +135,21 @@ export async function renderAuditScreen(main,A,safe) {
      context.append(b);
    }
    for (const [key,v] of Object.entries(filters)) {
-     const tag=document.createElement("span");
+     const tag=document.createElement(back.length ? "span" : "button");
      tag.className="audit-filter-tag";tag.textContent=key==="withChanges" ? filterLabels[key] : filterLabels[key]+" · "+(key==="action" ? auditActionLabel(v) : v);
+     if (!back.length) {
+       tag.type="button";
+       tag.setAttribute("aria-label","Remove filter: "+tag.textContent);
+       tag.insertAdjacentHTML("beforeend",uiIcon("x"));
+       tag.onclick=()=>{
+         delete filters[key];
+         const field=form.elements.namedItem(key);
+         if (field?.type==="checkbox") field.checked=false;
+         else if (field) field.value="";
+         anchor=null;snapshotId=null;load([]);
+         $("#auditHeading").focus({preventScroll:true});
+       };
+     }
      context.append(tag);
    }
  }

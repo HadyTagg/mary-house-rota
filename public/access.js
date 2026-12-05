@@ -203,6 +203,7 @@ import {currentWeek, isoDay, validWeek} from "./rota-time.js";
     '<img class="trust-logo" src="/martha-trust-logo.png" width="260" height="239" alt="Martha Trust">' +
     '<span class="brand-copy"><strong aria-hidden="true">Martha Trust</strong><span>Mary House rota</span></span>';
   window.MaryAccess = {
+    pageTitle(label) { document.title = label+" · Mary House rota · Martha Trust"; },
     brandIdentity,
     managerTabs,
     withPlannerNote,

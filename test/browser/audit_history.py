@@ -41,6 +41,11 @@ def exercise(browser, url, password, demo=False):
         assert len(rows) == 1 and rows[0]["action"] == "Add shift"
         view.locator(".audit-latest.completed").click()
         expect(view.locator(".audit-row[open] .audit-facts")).to_contain_text("#"+rows[0]["id"])
+        view.get_by_role("button",name="Back to results").click()
+        view.get_by_role("button",name="Remove filter: Staff · MH001").click()
+        expect(view.locator("#auditContext")).not_to_contain_text("MH001")
+        expect(view.locator("#auditContext")).to_contain_text("Rota")
+        expect(view.locator('[name="person"]')).to_have_value("")
         view.locator("#auditReset").click()
         expect(view.locator('[name="person"]')).to_have_value("")
         for width in (375, 768, 1440):

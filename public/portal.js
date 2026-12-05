@@ -1,7 +1,7 @@
 import {shiftName, weekShiftNames} from "./shift-names.js";
 import {uiIcon, setButtonLabel} from "./ui-icons.js";
-import {installCardStatuses, plannerCard, trainingCard, cardLine, detailSection, detailTimeline, cardKey, styleOf} from "./planner-card.js";
-import {dateLabel, dayFromDateInput, isoDay, validWeek, weekFromQuery, weekOfDay, clock} from "./rota-time.js";
+import {installCardStatuses, plannerCard, trainingCard, cardLine, detailSection, detailTimeline, cardKey, plannerLegend, styleOf} from "./planner-card.js";
+import {londonDay, dateLabel, dayFromDateInput, isoDay, validWeek, weekFromQuery, weekOfDay, clock} from "./rota-time.js";
 import {renderAuditScreen} from "./audit-screen.js";
 import {comparePlannerStaff, installStaffPickers, staffSearchMatcher} from "./staff-picker.js";
 installStaffPickers();
@@ -33,6 +33,7 @@ function header() {
   A.header(mast,me,week,A.path()==="/audit" ? "audit" : A.path()==="/accounts" ? "settings" : "planner");
 }
 function login(reset = false) {
+  A.pageTitle(reset ? "Set your password" : "Sign in");
   if (reset) header();
   else mast.replaceChildren();
   main.innerHTML =
@@ -81,6 +82,7 @@ function login(reset = false) {
       dollar("#formError").textContent = err.message;
       dollar("#password").value = "";
       btn.disabled = false;
+      dollar("#password").focus();
     }
   };
 }
@@ -117,15 +119,16 @@ function grid() {
       ).sort((a,b)=>Number(!!a.agency)-Number(!!b.agency) || comparePlannerStaff(a,b)),
     }))
     .filter((g) => g.staff.length);
+  const today=londonDay();
   const cols = Array.from({ length: 7 }, (_, i) => week * 7 + i);
   return (
-    '<div class="scroller" tabindex="0" aria-label="Weekly rota"><table aria-label="Weekly staff rota"><colgroup><col class="staffcol">' +
+    '<div class="scroller" role="region" tabindex="0" aria-label="Published weekly rota"><table aria-label="Weekly staff rota"><colgroup><col class="staffcol">' +
     cols.map(() => "<col>").join("") +
     '</colgroup><thead><tr><th scope="col" class="first">Staff member</th>' +
     cols
       .map(
         (d, i) =>
-          '<th scope="col" class="' +
+          '<th scope="col"'+(d===today ? ' aria-current="date"' : '')+' class="' +
           (i > 4 ? "weekend" : "") +
           '"><span class="dow">' +
           dateLabel(d, { weekday: "short" }) +
@@ -181,17 +184,18 @@ function grid() {
       )
       .join("") +
     "</tbody></table>" +
-    (!groups.length ? '<p class="no-match">No matching staff</p>' : "") +
-    '</div><div class="legend">' +
-    ["Early", "Late", "Long day", "Night", ...Object.keys(listing.shiftLabels ?? {}).filter(id=>id.startsWith("shift-"))]
-      .sort((a,b)=>shiftName(listing,a,week*7).localeCompare(shiftName(listing,b,week*7),"en-GB",{sensitivity:"base",numeric:true}))
-      .flatMap(kind => weekShiftNames(listing,kind,week).map(name => cardKey(styleOf(kind)[1],name)))
-      .join("") +
-    cardKey("book","Training") + cardKey("unavailable","Unavailable") +
-    "</div>"
+    (!groups.length ? '<div class="no-match">'+(filter || search ? 'No matching staff <button class="btn" id="clearPlannerFilters">'+uiIcon("refresh")+'Clear filters</button>' : "No staff in this published week.")+'</div>' : "") +
+    '</div>'+plannerLegend(
+      ["Early", "Late", "Long day", "Night", ...Object.keys(listing.shiftLabels ?? {}).filter(id=>id.startsWith("shift-"))]
+        .sort((a,b)=>shiftName(listing,a,week*7).localeCompare(shiftName(listing,b,week*7),"en-GB",{sensitivity:"base",numeric:true}))
+        .flatMap(kind => weekShiftNames(listing,kind,week).map(name => cardKey(styleOf(kind)[1],name)))
+        .join("") +
+      cardKey("book","Training") + cardKey("unavailable","Unavailable")
+    )
   );
 }
 async function planner() {
+  A.pageTitle("Published planner");
   const turn = ++request,
     current = week;
   header();
@@ -201,8 +205,8 @@ async function planner() {
     dateLabel(current * 7 + 6, { day: "numeric", month: "short", year: "numeric" });
   if (!dollar("#plannerBoard")) {
     main.innerHTML =
-      '<div class="intro published-intro"><div><div class="headingline"><h1>Weekly rota</h1><span id="publicationBadge"></span></div>' +
-      '<p class="sub">Mary House, Hastings</p>' + A.weekNavigation(current, title) +
+      '<div class="intro published-intro"><div><div class="headingline"><h1>Weekly rota</h1></div>' +
+      '<div class="sub rota-meta"><span>Mary House, Hastings</span><span id="publicationBadge"></span></div>' + A.weekNavigation(current, title) +
       '</div></div><section class="board" id="plannerBoard"></section>';
     function changeWeek(chosen) {
       if (chosen !== week) {
@@ -244,9 +248,9 @@ async function planner() {
   if (turn !== request) return;
   listing = output;
   if (!listing.groups?.some(group=>group.role===filter)) filter="";
-  if (listing.published) {
-    dollar("#publicationBadge").innerHTML = '<span class="pill draft">Published · v' + listing.version + '</span>';
-  }
+  dollar("#publicationBadge").innerHTML = listing.published
+    ? '<span class="pill published-status">'+uiIcon("check")+'Published · v'+listing.version+'</span>'
+    : '<span class="pill draft">Unpublished</span>';
   board.innerHTML =
     (listing.published
       ? '<div class="toolbar planner-toolbar"><div class="filters"><label class="searchbox">' + uiIcon("search") + '<input type="search" id="find" aria-label="Find staff by name" placeholder="Find staff" value="' +
@@ -286,6 +290,13 @@ function fail(e) {
   dollar("#retryPage").onclick = () => A.go(A.path()+"?week="+week);
 }
 document.addEventListener("click", (e) => {
+  if (e.target.closest("#clearPlannerFilters")) {
+    filter=search="";
+    dollar("#role").value=dollar("#find").value="";
+    dollar("#publishedGrid").innerHTML=grid();
+    dollar("#find").focus();
+    return;
+  }
   const b = e.target.closest("[data-collapse]");
   if (b) {
     const k = b.dataset.collapse;
@@ -297,7 +308,9 @@ document.addEventListener("click", (e) => {
     board.querySelector('[data-collapse="' + CSS.escape(k) + '"]').focus({preventScroll:true});
   }
 });
+let accountSearch="";
 async function accounts(message = "", returnTo) {
+  A.pageTitle("Accounts");
   directory = await A.call("accounts");
   header();
   const rows = directory.accounts.map((account,index)=>{
@@ -313,7 +326,29 @@ async function accounts(message = "", returnTo) {
     (message ? '<p class="impact" role="status">'+safe(message)+'</p>' : '')+
     '<section class="account-directory board"><div class="account-heading"><h2>Staff accounts <span class="rolecount">'+rows.length+
     '</span></h2><button class="btn primary" id="create">'+uiIcon("plus")+'Create account</button></div>'+
+    (rows.length > 1 ? '<div class="account-tools"><label class="searchbox">'+uiIcon("search")+
+      '<input type="search" id="accountSearch" aria-label="Find an account by name or username" placeholder="Find name or username"></label>'+
+      '<output id="accountMatches" for="accountSearch"></output></div>' : '')+
     '<ul>'+rows.join("")+'</ul></section>';
+  const search = dollar("#accountSearch");
+  if (search) {
+    const buttons = [...main.querySelectorAll("[data-account]")];
+    const apply = () => {
+      accountSearch=search.value;
+      const matches=staffSearchMatcher(accountSearch);
+      let shown=0;
+      for (const button of buttons) {
+        const account=directory.accounts[Number(button.dataset.account)];
+        const visible=matches(account.name+" "+account.username);
+        button.parentElement.hidden=!visible;
+        if (visible) shown++;
+      }
+      dollar("#accountMatches").textContent=accountSearch.trim() ? (shown ? shown+" of "+buttons.length : "No matching accounts") : "";
+    };
+    search.value=accountSearch;
+    search.oninput=apply;
+    apply();
+  }
   dollar("#create").onclick = () => accountForm(null);
   main
     .querySelectorAll("[data-account]")
@@ -328,6 +363,7 @@ async function accounts(message = "", returnTo) {
   }
 }
 function accountForm(a) {
+  A.pageTitle(a ? "Manage account" : "Create account");
   main.innerHTML =
     '<section class="login-card"><header class="window-head"><div class="eyebrow">Account management</div><h1 tabindex="-1">' +
     (a ? safe(a.name) : "Create an account") +

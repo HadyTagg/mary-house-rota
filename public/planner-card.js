@@ -1,5 +1,5 @@
 // The face and disclosure are siblings so editing a shift never expands it.
-import {plannerIcons} from "./ui-icons.js";
+import {plannerIcons, uiIcon} from "./ui-icons.js";
 export {plannerIcons} from "./ui-icons.js";
 
 export const leaveStyles = {
@@ -57,6 +57,12 @@ export function cardIcon(key, label, minutes) {
   return amount ? '<span class="card-measure">'+symbol+'<span>'+amount+'</span></span>' : symbol;
 }
 
+let legendExpanded = false;
+export function plannerLegend(keys) {
+  return '<div class="legend-shell"><button type="button" class="legend-toggle" aria-expanded="'+legendExpanded+
+    '" aria-controls="plannerLegend">'+uiIcon("grid")+'Rota key'+uiIcon("down")+'</button><div class="legend" id="plannerLegend">'+keys+'</div></div>';
+}
+
 export function cardKey(key, label) {
   return '<span class="key">'+cardIcon(key)+escapeCard(label)+'</span>';
 }
@@ -104,6 +110,12 @@ function fitCardStatuses(strip) {
 }
 
 export function installCardStatuses() {
+  document.addEventListener("click",event=>{
+    const toggle=event.target.closest(".legend-toggle");
+    if (!toggle) return;
+    legendExpanded=!legendExpanded;
+    toggle.setAttribute("aria-expanded",String(legendExpanded));
+  });
   const observer=new ResizeObserver(entries=>{
     const strips=new Set(entries.map(({target})=>target.closest("rota-card-statuses")));
     for (const strip of strips) if (strip?.isConnected) fitCardStatuses(strip);
