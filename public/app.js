@@ -2897,7 +2897,7 @@ function settingsView() {
     '<div class="setting-item"><div><h3>' + title + '</h3><p>' + detail + '</p></div>' + action + '</div>';
   const group = (title, items) =>
     '<section class="settings-group"><h2>' + title + '</h2><div class="settings-items">' + items + '</div></section>';
-  return '<div class="intro"><h1>Settings</h1></div><div class="settings-list">' +
+  return '<header class="martha-page-header"><h1>Settings</h1></header><div class="settings-list">' +
     group("Rota planning",
       item("Shift types", "Name the shifts used on the rota and create new shift types.", button("Manage shift types", "shiftTypes", "clock")) +
       item("Shift times", "Default start and finish times for each shift.", button("Edit shift times", "shiftSettings", "clock")) +

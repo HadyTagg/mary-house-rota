@@ -35,7 +35,7 @@ export async function renderAuditScreen(main,A,safe) {
    '" maxlength="200"'+(name==="action"?' list="auditActions"':"")+(placeholder?' placeholder="'+placeholder+'"':"")+'></label>';
  const options=values=>values.map(v=>'<option value="'+safe(v)+'">'+safe(titleCase(v))+'</option>').join("");
  main.innerHTML=`<div class="audit-page">
-   <header class="audit-head"><div><h1>Audit Log</h1><p id="coverage">Loading coverage…</p></div></header>
+   <header class="martha-page-header"><div><h1>Audit Log</h1><p id="coverage">Loading coverage…</p></div></header>
    <section class="audit-overview" aria-label="Latest outcomes across Mary House" id="auditOverview"></section>
    <div class="audit-workspace">
     <aside class="audit-sidebar board"><div class="audit-section-head"><h2>${uiIcon("filter")}<span class="audit-filter-title"> Filters</span><button type="button" id="auditFilterToggle" aria-controls="auditFilters" aria-expanded="false">Filters ${uiIcon("down")}</button></h2>

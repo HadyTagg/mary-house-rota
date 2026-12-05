@@ -2851,19 +2851,19 @@ button.metric-alert:hover { border-color: #bb935d; background: #fbefd9; }
 
 /* Mary House audit workspace */
 .audit-page { max-width: 1440px; margin-inline: auto; }
-.audit-head {
+.martha-page-header {
   position: relative; isolation: isolate; overflow: hidden;
   padding: clamp(20px, 2.6vw, 36px); color: white; border-radius: 14px;
   background: var(--navy-surface);
 }
-.audit-head::after {
+.martha-page-header::after {
   content: ""; position: absolute; z-index: -1; inset: 0 0 0 auto; width: 41%;
   background: var(--flower-blue) right 92px center / 86px no-repeat,
               var(--flower-green) right 26px top -13px / 62px no-repeat,
               var(--flower-yellow) right 48px bottom -11px / 40px no-repeat;
 }
-.audit-head h1 { margin: 0; font-size: clamp(1.9rem, 3vw, 2.65rem); letter-spacing: -.035em; }
-.audit-head p { margin: 5px 0 0; color: #d6eaf6; font-size: var(--text-compact); }
+.martha-page-header h1 { margin: 0; font-size: clamp(1.9rem, 3vw, 2.65rem); letter-spacing: -.035em; }
+.martha-page-header p { margin: 5px 0 0; color: #d6eaf6; font-size: var(--text-compact); }
 .audit-overview, .audit-workspace, .audit-filters, .audit-advanced > div { display: grid; gap: 15px; }
 .audit-overview { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 15px 0 22px; }
 .audit-latest {
@@ -2949,9 +2949,9 @@ button.metric-alert:hover { border-color: #bb935d; background: #fbefd9; }
   .audit-area-icon { display: none; }
 }
 @media (max-width: 45em) {
-  .audit-head { padding: 17px; }
-  .audit-head::after { opacity: .85; width: 26%; background: var(--flower-blue) right -12px top -16px / 75px no-repeat; }
-  .audit-head p { max-width: 86%; font-size: var(--text-caption); }
+  .martha-page-header { padding: 17px; }
+  .martha-page-header::after { opacity: .85; width: 26%; background: var(--flower-blue) right -12px top -16px / 75px no-repeat; }
+  .martha-page-header p { max-width: 86%; font-size: var(--text-caption); }
   .audit-workspace { grid-template-columns: minmax(0,1fr); }
   .audit-overview { gap: 6px; margin: 10px 0 12px; }
   .audit-latest { padding: 9px; flex-direction: column; gap: 6px; }
