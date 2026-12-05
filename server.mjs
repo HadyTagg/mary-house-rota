@@ -19,16 +19,6 @@ function drainRequests() {
 }
 const db = await database(undefined, drainRequests),
   accounts = await accountStore(db);
-// Verify this one-time release on the database used by the HTTP process.
-const demoRelease = process.env.RAILWAY_PUBLIC_DOMAIN === "mary-house-rota-production.up.railway.app" ||
-  (process.env.RAILWAY_ENVIRONMENT_ID === "f83d9ab8-3219-4f76-99ca-204521fd72ba" &&
-   process.env.RAILWAY_SERVICE_ID === "13f6bc1e-5579-42c6-9784-f46e59b49f2b");
-if (demoRelease) {
-  if (!process.env.DATABASE_URL) throw Error("The demo release requires the production PostgreSQL connection.");
-  const {importDemo,verifyDemo} = await import("./migrations/demo-payroll.mjs");
-  await importDemo(db);
-  console.log("Verified demo payroll in the live manager rota",verifyDemo(await db.read()));
-}
 const contentTypes = {
   html: "text/html; charset=utf-8",
   js: "text/javascript; charset=utf-8",
@@ -121,7 +111,6 @@ server = http.createServer(async (req, res) => {
     }
   };
   try {
-    if (get && demoRelease && r === "/health/demo-payroll") { res.writeHead(204); res.end(); return; }
     if (get && Object.hasOwn(publicFiles, r)) return await file(publicFiles[r]);
     if (
       post &&
