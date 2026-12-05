@@ -10,7 +10,7 @@ const plain = (s) =>
 const uiIcons = plain(local("ui-icons.js"));
 const routes = plain(local("manager-routes.js"));
 const time = plain(local("rota-time.js"));
-const core = ["rota-time.js", "shift-names.js", "agency-directory.js", "core.js", "workforce.js","audit-model.js"].map((n) => plain(local(n))).join("\n");
+const core = ["rota-time.js", "shift-names.js", "agency-directory.js", "core.js", "workforce.js","audit-actions.js","audit-model.js"].map((n) => plain(local(n))).join("\n");
 const planner = ["team-directory.js","published-planner.js"].map(n=>plain(local(n))).join("\n");
 const inline = (s) =>
   "<script>" + s.replace(/<\/script/gi, "<\\/script") + "</script>";
@@ -43,7 +43,7 @@ const page = (name, app) =>
     .replace(/\/martha-[a-z-]+\.png/g, embeddedImage);
 const pages = {
   manager: page("index.html", plain(local("role-reorder.js")) + "\n" + core + "\n" + planner + "\n" + plain(local("settings-timeline.js")) + "\n" + plain(local("app.js"))),
-  portal: page("portal.html", time+"\n"+plain(local("shift-names.js"))+"\n"+plain(local("audit-csv.js"))+"\n"+plain(local("portal.js"))),
+  portal: page("portal.html", [time,...["shift-names.js","audit-actions.js","audit-csv.js","audit-screen.js","portal.js"].map(n=>plain(local(n)))].join("\n")),
 };
 const script =
   "(()=>{const fixture=" +

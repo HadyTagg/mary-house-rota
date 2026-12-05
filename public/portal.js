@@ -2,7 +2,7 @@ import {shiftName, weekShiftNames} from "./shift-names.js";
 import {uiIcon, setButtonLabel} from "./ui-icons.js";
 import {installCardStatuses, plannerCard, trainingCard, cardLine, detailSection, detailTimeline, cardKey, styleOf} from "./planner-card.js";
 import {dateLabel, dayFromDateInput, isoDay, validWeek, weekFromQuery, weekOfDay, clock} from "./rota-time.js";
-import {auditCsv} from "./audit-csv.js";
+import {renderAuditScreen} from "./audit-screen.js";
 import {comparePlannerStaff, installStaffPickers, staffSearchMatcher} from "./staff-picker.js";
 installStaffPickers();
 installCardStatuses();
@@ -408,77 +408,6 @@ function accountForm(a) {
   if (a) dollar("#reset").onclick = () => submit("reset");
   dollar("#cancel").onclick = () => accounts().catch(fail);
 }
-const auditTime=value=>new Intl.DateTimeFormat("en-GB",{dateStyle:"medium",timeStyle:"long",timeZone:"Europe/London"}).format(new Date(value));
-const auditDay=n=>Number.isInteger(n)?dateLabel(n,{day:"numeric",month:"short",year:"numeric"}):"";
-function shiftTimes(parts){return (parts||[]).map(pair=>pair.map(clock).join("–")).join(", ");}
-function auditSummary(e){
- const who=e.actor?.name||e.attemptedUsername||e.source||"System";
- const what=[e.names?.join(", "),e.kind,e.type,e.record,auditDay(e.first)].filter(Boolean).join(" · ");
- const parts=e.changes?.parts;
- return who+" · "+(e.verb||e.action)+" "+what+(parts?" · "+[shiftTimes(parts.before),shiftTimes(parts.after)].filter(Boolean).join(" → "):"");
-}
-async function auditScreen(){
- header();
- main.innerHTML='<section class="board pane"><h1>Audit Log</h1><p id="coverage"></p><form id="auditFilters" class="audit-filters">'+
- [["q","Search","search"],["actor","Changed by","text"],["person","Affected staff member","text"],["since","Action from (UTC)","datetime-local"],["until","Action until (UTC)","datetime-local"],["first","Rota or payroll from","date"],["last","Rota or payroll through","date"],["action","Exact action","text"]].map(([id,label,type])=>'<label class="field">'+label+'<input name="'+id+'" type="'+type+'"></label>').join("")+
- '<label class="field">Outcome<select name="outcome"><option value="">All outcomes</option><option>completed</option><option>blocked</option><option>failed</option></select></label><button class="btn primary">' + uiIcon("search") + 'Search</button></form><div class="actions"><button class="btn" id="auditExport">' + uiIcon("download") + 'Export filtered CSV</button><button class="btn" id="auditPrev">' + uiIcon("left") + 'Previous</button><button class="btn" id="auditNext">' + uiIcon("right") + 'Next</button></div><p id="auditStatus" role="status"></p><div id="auditRows"></div></section>';
- const form=dollar("#auditFilters"),box=dollar("#auditRows"),status=dollar("#auditStatus");
- const prev=dollar("#auditPrev"), next=dollar("#auditNext"), exportButton=dollar("#auditExport");
- let filters={},anchor,pages=[],result,serial=0;
- async function load(nextPages = pages){
-   const turn=++serial;
-   prev.disabled = next.disabled = exportButton.disabled = true;
-   status.textContent = "Loading audit events…";
-   box.replaceChildren();
-   try{
-    const r=await A.call("audit",{...filters,anchor,before:nextPages.at(-1)});if(turn!==serial)return;
-    result=r;anchor=r.anchor;pages=nextPages;
-    exportButton.disabled=false;
-    dollar("#coverage").textContent=(A.sim?"Demonstration history stored in this browser. ":"")+"Coverage began "+auditTime(r.coverage)+".";
-    status.textContent="Page "+(pages.length+1)+" · "+r.rows.length+" events";
-    dollar("#auditPrev").disabled=!pages.length;dollar("#auditNext").disabled=!r.more;
-    box.innerHTML=r.rows.map(e=>'<details class="audit-row"><summary><time>'+safe(auditTime(e.stamp))+'</time> <strong>'+safe(e.action)+'</strong> <span>'+safe(e.outcome)+'</span><br>'+safe(auditSummary(e))+'</summary><pre></pre></details>').join("")||"<p>No matching events.</p>";
-    box.querySelectorAll("details").forEach((el,i)=>el.ontoggle=async()=>{
-      const pre=el.querySelector("pre");
-      if (!el.open || pre.textContent || el.getAttribute("aria-busy")==="true") return;
-      el.setAttribute("aria-busy","true");
-      try{
-        const d=await A.call("audit",{id:r.rows[i].id}),event=d.rows[0];
-        if (turn!==serial) return;
-        pre.textContent=JSON.stringify(event,null,2);
-        const links=document.createElement("div");links.className="actions";el.append(links);
-        for(const [label,query] of [["Related operation",{operation:event.operation}],["Previous record event",{id:event.related}],["Preceding payroll unlock",{id:event.lastUnlock}]]){
-          if(!Object.values(query)[0])continue;
-          const link=document.createElement("button");link.className="btn";setButtonLabel(link, "history", label);links.append(link);
-          link.onclick=async()=>{try{link.disabled=true;
-            const rows=[]; let cursor;
-            do {
-              const page=await A.call("audit",{...query,anchor:r.anchor,before:cursor});
-              rows.push(...page.rows); cursor=page.more ? page.rows.at(-1).id : null;
-            } while(cursor);
-            pre.textContent=JSON.stringify(rows,null,2);}catch(error){status.textContent=error.message;}finally{link.disabled=false;}};
-        }
-      }catch(e){if(turn===serial)status.textContent=e.message;}
-      finally{el.removeAttribute("aria-busy");}
-    });
-   }catch(e){
-     if(turn!==serial)return;
-     status.textContent=e.message+" ";
-     const retry=document.createElement("button");
-     retry.className="btn";setButtonLabel(retry, "refresh", "Retry search");retry.onclick=()=>load(nextPages);
-     status.append(retry);
-   }
- }
- form.onsubmit=e=>{e.preventDefault();filters=Object.fromEntries(new FormData(form));for(const k of ["since","until"])if(filters[k])filters[k]+="Z";anchor=null;load([]);};
- next.onclick=()=>load([...pages,result.rows.at(-1).id]);
- prev.onclick=()=>load(pages.slice(0,-1));
- dollar("#auditExport").onclick=async()=>{
-   try{const r=await A.call("audit",{...filters,anchor,export:true});const url=URL.createObjectURL(new Blob(["\uFEFF",auditCsv(r.rows)],{type:"text/csv;charset=utf-8"}));
-   const link=document.createElement("a");link.href=url;link.download="Mary-House-audit.csv";link.click();setTimeout(()=>URL.revokeObjectURL(url),3000);status.textContent=r.rows.length+" events exported.";}catch(e){status.textContent=e.message;}
- };
- await load();
-}
-
 function route() {
   if (me.temporary) {
     A.monitor(me);
@@ -488,7 +417,7 @@ function route() {
   A.monitor(me);
   const path = A.path();
   const weekQuery = param === null ? "" : "?week=" + week;
-  if (path === "/audit" && me.access === "Manager") { auditScreen().catch(fail); return; }
+  if (path === "/audit" && me.access === "Manager") { header(); renderAuditScreen(main,A,safe).catch(fail); return; }
   if (path === "/accounts" && me.access === "Manager") { accounts().catch(fail); return; }
   if (path !== "/planner") {
     let destination = "/planner";

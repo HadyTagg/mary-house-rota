@@ -1,5 +1,5 @@
-import {initAudit,appendAudit} from "./audit.mjs";
-import {recoverPayrollDuties,auditSnapshot,auditChanges,operationAuditEvent,savedShiftEvents,rejectedWorkforceScope,rejectedShiftScope,rejectedTrainingScope,bookingRejection} from "./public/audit-model.js";
+import {prepareAudit,ensureAuditIndexes,backfillAuditBatch,appendAudit} from "./audit.mjs";
+import {recoverPayrollDuties,auditSnapshot,auditChanges,operationAuditEvent,savedShiftEvents,rejectedWorkforceScope,rejectedShiftScope,rejectedTrainingScope,bookingRejection,rejectedAgencyScope} from "./public/audit-model.js";
 import { Pool } from "pg";
 import {fork} from "node:child_process";
 import {once} from "node:events";
@@ -124,6 +124,12 @@ export async function database(initialRota = demoRota, beforeClose) {
       ORDER BY week LIMIT 1`,[start,end,resign])).rows[0];
     if (conflict) throw payrollOverlapError(conflict.period_start,conflict.period_end);
   }
+  await tx(async c=>{
+    await c.query("SELECT pg_advisory_xact_lock(178331)");
+    await prepareAudit(c);
+  });
+  await ensureAuditIndexes(pool);
+  while (await tx(backfillAuditBatch)) { /* resume at the committed event ID */ }
   await tx(async (c) => {
     await c.query("SELECT pg_advisory_xact_lock(178331)");
     await c.query(`CREATE TABLE IF NOT EXISTS mh_decision_receipt(
@@ -138,7 +144,6 @@ export async function database(initialRota = demoRota, beforeClose) {
     await c.query(
       "CREATE TABLE IF NOT EXISTS mh_ledger(id integer PRIMARY KEY, payload jsonb NOT NULL); CREATE TABLE IF NOT EXISTS mh_decision_log(id bigserial PRIMARY KEY, actor text NOT NULL, stamp timestamptz DEFAULT now(), event jsonb NOT NULL)",
     );
-    await initAudit(c);
     const existing = (await c.query("SELECT * FROM mh_shift ORDER BY day,id"))
       .rows;
     const upgrading = !!(await c.query("SELECT 1 FROM mh_person LIMIT 1")).rowCount;
@@ -305,6 +310,7 @@ export async function database(initialRota = demoRota, beforeClose) {
         } catch (error) {
           if (["attendance","session","deleteTraining"].includes(input.type)) error.trainingAuditScope=rejectedTrainingScope(d,input);
           if (["contract","agreement","deleteAgreement","close","unlock","payrollWindow"].includes(input.type)) error.workforceAuditScope=rejectedWorkforceScope(d,input);
+          if (["agencyBooking","deleteAgencyBooking"].includes(input.type)) error.agencyAuditScope=rejectedAgencyScope(d,input);
           if (input.type==="booking") error.bookingAuditScope=bookingRejection(d,input);
           if (["actual","departure","exceptionalPay","withdraw","copyWeek"].includes(input.type)) error.shiftAuditScope=rejectedShiftScope(d,"decision",input);
           throw error;

@@ -1,9 +1,10 @@
 import {readAgencyDirectory} from "./agency-directory.js";
+import {auditAreas} from "./audit-actions.js";
 import {dayOfMinute, lastDutyDay, rotaDateInput} from "./rota-time.js";
 import {sessionContext,clockMinutes,affectedDutyRanges,attendanceChangeRanges,payrollLocked,ranges,validDay,validWeek,copySourceShifts,absenceDuties,leaveTypes,payrollPeriods,trainingImpactDays,trainingBookingDays,trainingFinish} from "./core.js";
 import {bookingRowShift,roleList,spanFor,individualLeaveTiming,sicknessTiming,attendanceBeforeSickness} from "./workforce.js";
 // Build audit records from committed domain objects. Unlisted fields never leave this projection.
-const fields = "departure duties absenceDay context actualDay roleDay agencyId id person day week start end from to weeks title name role sex email payRef archived retiredFrom contract pattern once days kinds limit maxShifts maxConsecutive selectedDaysOnly firm kind parts credit status category minutes attended paid attendedInterval unpaidIntervals sickInterval fullAttendance review weekMinutes keepShifts duration mode people version length minimum roles band nurse senior support chef counts times female rows shift creditShift leave worked span cutoff absence intervals extraPaid eligible".split(" ");
+const fields = "workerId departure duties absenceDay context actualDay roleDay agencyId id person day week start end from to weeks title name role sex email payRef archived retiredFrom contract pattern once days kinds limit maxShifts maxConsecutive selectedDaysOnly firm kind parts credit status category minutes attended paid attendedInterval unpaidIntervals sickInterval fullAttendance review weekMinutes keepShifts duration mode people version length minimum roles band nurse senior support chef counts times female rows shift creditShift leave worked span cutoff absence intervals extraPaid eligible".split(" ");
 function pickAudit(obj) {
   if (obj==null || typeof obj!=="object") return obj;
   if (Array.isArray(obj)) return obj.map(pickAudit);
@@ -50,8 +51,18 @@ export function auditEventTerms(event) {
   return auditSearchTerms(JSON.stringify(document));
 }
 export function auditFilters(input) {
-  const fields=["q","actor","person","since","until","first","last","action","outcome","id","operation","anchor","before"];
-  return Object.fromEntries(fields.filter(key=>input[key]).map(key=>[key,String(input[key]).slice(0,200)]));
+  const fields=["withChanges","area","q","actor","person","since","until","first","last","action","outcome","id","operation","anchor","before"];
+  const filters=Object.fromEntries(fields.filter(key=>input[key]).map(key=>[key,String(input[key]).trim().slice(0,200)]).filter(([,value])=>value));
+  for (const key of ["id","before","anchor"]) {
+    if (filters[key] && (!/^\d{1,19}$/.test(filters[key]) || BigInt(filters[key])>9223372036854775807n)) throw Error("Enter a valid event number.");
+  }
+  for (const key of ["since","until"]) {
+    if (filters[key] && !Number.isFinite(Date.parse(filters[key]))) throw Error("Enter a valid action time.");
+  }
+  if (filters.since && filters.until && Date.parse(filters.since)>Date.parse(filters.until)) throw Error("The end time must be on or after the start time.");
+  if (filters.withChanges && filters.withChanges!=="yes") throw Error("Choose a valid change filter.");
+  if (filters.area && !Object.hasOwn(auditAreas,filters.area) && filters.area!=="Other") throw Error("Choose an activity area.");
+  return filters;
 }
 export function auditDateBounds(filters) {
   const first=filters.first ? rotaDateInput(filters.first) : null;
@@ -128,6 +139,18 @@ export function rejectedBookingScope(rows,shifts,storedRows=[],actuals=[],weeks=
   const dates=mergeAuditSpans(spans);
   return {...(dates.length ? {spans:dates,first:dates[0][0],last:dates.at(-1)[1]} : {}),
     ...(references.size ? {record:[...references][0],scope:{shifts:[...references]}} : {})};
+}
+export function rejectedAgencyScope(data,input) {
+  const bookings=data.ledger.agencyBookings ?? [];
+  const saved=bookings.find(b=>b.id===input.id);
+  const source=input.workerId && readAgencyDirectory(data.ledger).workers.find(w=>w.id===input.workerId);
+  const parts=Array.isArray(input.parts) && input.parts.length<=2 && input.parts.every(pair=>
+    Array.isArray(pair) && pair.length===2 && pair.every(n=>Number.isInteger(n) && n>=0 && n<1440)) ? input.parts : [];
+  const proposed=input.type==="agencyBooking" && validDay(input.day) ? shiftAuditSpan(input.day,parts) : [];
+  const spans=mergeAuditSpans([...(saved ? shiftAuditSpan(saved.day,saved.parts) : []),...proposed]);
+  const workers=[saved,source && {workerId:source.id,name:source.name}].filter(Boolean);
+  return {type:"agency booking",record:saved?.id,spans,first:spans[0]?.[0],last:spans.at(-1)?.[1],
+    people:[...new Set(workers.map(b=>b.workerId).filter(Boolean))],names:[...new Set(workers.map(b=>b.name).filter(Boolean))]};
 }
 export function bookingRejection(data,input) {
   const booking=data.ledger.bookings?.find(b=>b.id===input.id);
@@ -347,7 +370,7 @@ export function auditSnapshot(d) {
   const l=d.ledger, records=new Map(), partsFor=new Map(d.shifts.map(s=>[s.id,s.parts]));
   const add=(type,id,value,person,first,last=first,key=id)=>{
     const people=[...new Set([person,...(value.people||[])].filter(Boolean))];
-    records.set(type+"/"+key,{type,id:String(id),people,names:people.map(id=>d.people.find(p=>p.id===id)?.name||id),
+    records.set(type+"/"+key,{type,id:String(id),people,names:people.map(id=>(type==="agency booking" ? value.name : d.people.find(p=>p.id===id)?.name)||id),
       first,last,spans:type==="shift" ? shiftAuditSpan(first,value.parts) :
         type==="leave" ? mergeAuditSpans(bookingDays(value.rows,partsFor)) :
         mergeAuditSpans([[first,last ?? first],...civilSpan(value.absence?.span),...(absenceDuties(null,value) || []).flatMap(civilSpan),...(value.intervals||[]).flatMap(civilSpan)]),
@@ -359,7 +382,7 @@ export function auditSnapshot(d) {
   const directory=readAgencyDirectory(l);
   for (const a of directory.agencies) add("agency",a.id,{name:a.name,archived:a.archived,version:a.version});
   for (const w of directory.workers) add("agency worker",w.id,{name:w.name,agencyId:w.agencyId,archived:w.archived,version:w.version});
-  for(const b of l.agencyBookings ?? [])add("agency booking",b.id,{...b,title:b.agency},null,b.day,lastDutyDay(ranges(b).at(-1)[1]));
+  for(const b of l.agencyBookings ?? [])add("agency booking",b.id,{...b,title:b.agency},b.workerId,b.day,lastDutyDay(ranges(b).at(-1)[1]));
   for(const s of d.shifts)add("shift",s.id,s,s.person,s.day);
   for(const p of d.people)add("profile",p.id,{...p,...l.profiles?.[p.id],contract:l.contracts[p.id],archived:!!l.archivedStaff?.[p.id]},p.id);
   for(const s of d.sessions)add("session",s.id,s,null,s.day);

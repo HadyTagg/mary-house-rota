@@ -180,26 +180,49 @@ function demoEvent(a,event){
 function demoSearch(input,a){
   const x=auditFilters(input), exportAll=input.export===true;
   const words=x.q && auditSearchTerms(x.q);
-  const all=backing.audit||[],anchor=Number(x.anchor||all.length);
+  const all=backing.audit||[],anchor=Math.min(Number(x.anchor||all.length),all.length);
   const contains=(v,q)=>JSON.stringify(v??"").toLowerCase().includes(q.toLowerCase());
   const {first,last}=auditDateBounds(x);
-  const parts=new Map(), outcomes=auditContext(all);
-  const projected=all.map(e=>{
-    const spans=auditSpans(e,parts.get(e.record),parts,outcomes);
-    if(e.type==="shift" && e.changes?.parts) parts.set(e.record,e.changes.parts.after);
+  let historicSpans;
+  function dates(e) {
+    // Older leave and shift records may rely on a previous shift or a sibling outcome.
+    const rows=[...(e.changes?.rows?.before || []),...(e.changes?.rows?.after || [])];
+    const legacy=(e.type==="shift" && !e.spans) || (e.type==="leave" && rows.some(r=>r.shift && !r.span));
+    if (!legacy) return auditSpans(e);
+    if (!historicSpans) {
+      historicSpans=new Map();
+      const parts=new Map(),outcomes=auditContext(all);
+      for (const old of all) {
+        if (old.type==="shift" || old.type==="leave") historicSpans.set(old.id,auditSpans(old,parts.get(old.record),parts,outcomes));
+        if (old.type==="shift" && old.changes?.parts) parts.set(old.record,old.changes.parts.after);
+      }
+    }
+    return historicSpans.get(e.id);
+  }
+  const rows=[];
+  let more=false;
+  for (let index=Math.min(anchor,Number(x.before||Infinity)-1,all.length)-1;index>=0;index--) {
+    const e=all[index];
+    if ((x.id && e.id!==x.id) || (x.operation && e.operation!==x.operation) ||
+        (x.actor && !contains(e.actor,x.actor)) || (x.person && !e.people?.includes(x.person) && !contains(e.names,x.person)) ||
+        (x.area && auditArea(e.action)!==x.area) || (x.action && e.action!==x.action) || (x.outcome && e.outcome!==x.outcome) ||
+        (x.withChanges && (e.outcome!=="completed" || !Object.keys(e.changes||{}).length)) ||
+        (x.since && Date.parse(e.stamp)<Date.parse(x.since)) || (x.until && Date.parse(e.stamp)>Date.parse(x.until))) continue;
     if (words) {
       const terms=new Set(auditEventTerms(e));
-      if (!words.length || !words.every(word=>terms.has(word))) return null;
+      if (!words.length || !words.every(word=>terms.has(word))) continue;
     }
-    return {...e,spans,...(["contract","payroll unlock"].includes(e.type) && spans.length ? {last:spans.at(-1)[1]} : {})};
-  });
-  const hits=projected.filter(e=>e && +e.id<=anchor&&(!x.before||+e.id<+x.before)&&(!x.id||e.id===String(x.id))&&(!x.operation||e.operation===x.operation)&&
-    (!x.actor||contains(e.actor,x.actor))&&(!x.person||e.people?.includes(x.person)||contains(e.names,x.person))&&
-    (!x.action||e.action===x.action)&&(!x.outcome||e.outcome===x.outcome)&&(!x.since||Date.parse(e.stamp)>=Date.parse(x.since))&&
-    (!x.until||Date.parse(e.stamp)<=Date.parse(x.until))&&((!x.first&&!x.last)||e.spans.some(([lo,hi])=>(!x.first||hi>=first)&&(!x.last||lo<=last)))).reverse();
-  const rows=exportAll?hits:hits.slice(0,25);
-  demoEvent(a,{scope:x,action:exportAll?"Export audit CSV":x.id?"View audit event":"Search audit",count:rows.length});
-  return {rows,anchor,more:!exportAll&&hits.length>25,coverage:backing.audit[0].stamp};
+    const spans=dates(e);
+    if ((x.first || x.last) && !spans.some(([lo,hi])=>(!x.first || hi>=first) && (!x.last || lo<=last))) continue;
+    if (!exportAll && rows.length===25) { more=true;break; }
+    rows.push({...e,spans,...(["contract","payroll unlock"].includes(e.type) && spans.length ? {last:spans.at(-1)[1]} : {})});
+  }
+  const overview=input.overview===true ? ["completed","blocked","failed"].map(outcome=>{
+    const entry=all.findLast(e=>+e.id<=anchor && e.outcome===outcome && (outcome!=="completed" || Object.keys(e.changes||{}).length));
+    return {outcome,id:entry?.id,stamp:entry?.stamp,action:entry?.action};
+  }) : undefined;
+  demoEvent(a,{scope:{...x,anchor:String(anchor)},action:exportAll?"Export audit CSV":x.id?"View audit event":"Search audit",count:rows.length});
+  return {rows,anchor,overview,more,coverage:backing.audit[0].stamp};
 }
 async function previewRequest(raw, init) {
     try {
@@ -281,8 +304,8 @@ async function previewRequest(raw, init) {
             if (recovered) d.ledger.rev++;
             if (upgradeLedger(d.ledger,d.shifts) || aligned || changedLeave || recovered) await save();
             if(r==="audit"){result=demoSearch(x,a);await save();}
-            else if(r==="view"){if (!x.operation || !backing.audit.some(e=>e.operation===x.operation && e.actor?.id===a.auditId && e.action==="View "+x.view && e.outcome==="completed")) demoEvent(a,{...(x.operation?{operation:x.operation}:{}),action:"View "+x.view,first:x.first,last:x.last,people:[x.person].filter(Boolean),record:typeof x.record==="string" ? x.record.slice(0,100) : undefined});await save();}
-            else if (r === "rota") result = { ...d, actor: a.username };
+            else if(r==="view"){if (!x.operation || !backing.audit.some(e=>e.operation===x.operation && e.actor?.id===a.auditId && e.action==="View "+x.view && e.outcome==="completed")) demoEvent(a,{...(x.operation?{operation:x.operation}:{}),action:"View "+x.view,first:x.first,last:x.last,people:[x.person].filter(Boolean),names:d.people.filter(p=>p.id===x.person).map(p=>p.name),record:typeof x.record==="string" ? x.record.slice(0,100) : undefined});await save();}
+            else if (r === "rota") { demoEvent(a,{action:"Load manager workspace"});await save();result={...d, actor:a.username}; }
             else if (r==="decision-status") result={receipt:backing.receipts?.[a.username+"/"+x.operation]?.result ?? null};
             else if (r === "decision") {
               const key=a.username+"/"+x.operation;
@@ -331,6 +354,7 @@ async function previewRequest(raw, init) {
               for(const event of savedShiftEvents(before,auditSnapshot(d),s,prior,x.operation||crypto.randomUUID()))demoEvent(a,event);
               await save();result = s;
             } else if (r === "accounts" && !init.body) {
+              demoEvent(a,{action:"View accounts"});await save();
               result = {
                 accounts: backing.accounts.map((v) => ({
                   username: v.username,
@@ -425,10 +449,11 @@ async function previewRequest(raw, init) {
           const person=x.person;
           const workforceScope=r==="decision" ? rejectedWorkforceScope(backing.rota,x) : {};
           const trainingScope=r==="decision" && ["attendance","session","deleteTraining"].includes(x.type) ? rejectedTrainingScope(backing.rota,x) : {};
+          const agencyScope=r==="decision" && ["agencyBooking","deleteAgencyBooking"].includes(x.type) ? rejectedAgencyScope(backing.rota,x) : {};
           const shiftScope=rejectedShiftScope(backing.rota,r,x);
-          demoEvent(r==="login"?null:identity(),{action:r==="decision"?x.type:r==="shift"?(x.id?"Edit shift":"Add shift"):r,
+          demoEvent(r==="login"?null:identity(),{action:rejectedAuditAction("/api/"+r,x),
             ...(typeof x.operation==="string" && /^[\w-]{1,100}$/.test(x.operation) ? {operation:x.operation} : {}),attemptedUsername:r==="login"?x.username:undefined,
-            outcome:r==="login" || e.status>=500 ? "failed" : "blocked",first:x.day,last:x.day,explanation:e.conflictScope?(e.conflictExplanation ?? "Overlapping duties"):/lock/i.test(e.message)?"Payroll locked":e.code==="STALE" || e.status===409?"Stale revision":undefined,people:[person].filter(Boolean),names:backing.rota.people.filter(p=>p.id===person).map(p=>p.name),...scope,...workforceScope,...trainingScope,...shiftScope,...rejectedConflictScope(e.conflictScope,shiftScope.spans ? shiftScope : scope)});await save();}
+            outcome:r==="login" || e.status>=500 ? "failed" : "blocked",first:x.day,last:x.day,explanation:e.conflictScope?(e.conflictExplanation ?? "Overlapping duties"):/lock/i.test(e.message)?"Payroll locked":e.code==="STALE" || e.status===409?"Stale revision":undefined,people:[person].filter(Boolean),names:backing.rota.people.filter(p=>p.id===person).map(p=>p.name),...scope,...agencyScope,...workforceScope,...trainingScope,...shiftScope,...rejectedConflictScope(e.conflictScope,shiftScope.spans ? shiftScope : scope)});await save();}
       }catch{}
       backing ??= fresh();
       return {

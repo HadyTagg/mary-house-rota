@@ -1,4 +1,5 @@
 """Dated week leave, standalone time off, rejected week searches and staff role filters."""
+from findings import open_audit_filters, open_audit_record
 from tab_controls import tab_control
 import csv
 import json
@@ -229,6 +230,7 @@ def filter_checks(page,v,signer,signview,reader,staff,navigate,request,decision)
                              ("MH004",[[7,13]],"Stale revision")]:
         filters=dict(person=pid,outcome="blocked",action="booking")
         navigate(page,"/audit")
+        open_audit_filters(v)
         for key,value in filters.items():
             field=v.locator('[name="'+key+'"]')
             if key=="outcome":field.select_option(value)
@@ -238,13 +240,13 @@ def filter_checks(page,v,signer,signview,reader,staff,navigate,request,decision)
             for day in range(lo,hi+1):
                 v.locator('[name="first"]').fill(iso(day));v.locator('[name="last"]').fill(iso(day))
                 v.locator("#auditFilters button").click()
-                expect(v.locator("#auditStatus")).to_have_text("Page 1 · 1 events")
+                expect(v.locator("#auditStatus")).to_have_text("Page 1 · 1 event")
                 row=v.locator(".audit-row");expect(row).to_have_count(1)
-                row.locator("summary").click();detail=row.locator("pre");expect(detail).to_contain_text('"id"')
+                open_audit_record(row);detail=row.locator("pre");expect(detail).to_contain_text('"id"')
                 event=json.loads(detail.inner_text());ids.add(event["id"])
                 with page.expect_download() as download:v.locator("#auditExport").click()
                 with open(download.value.path(),encoding="utf-8-sig") as file:rows=list(csv.DictReader(file))
-                expect(v.locator("#auditStatus")).to_have_text("1 events exported.")
+                expect(v.locator("#auditStatus")).to_have_text("1 event exported." if page.url.startswith("file:") or page.locator("iframe").count() else "CSV download requested.")
                 assert len(rows)==1 and rows[0]["id"]==event["id"]
                 assert json.loads(rows[0]["actor"])==event["actor"] and event["actor"]["username"]=="rowan.ellis"
                 assert json.loads(rows[0]["people"])==event["people"]==[pid]

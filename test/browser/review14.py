@@ -1,4 +1,5 @@
 """Weekly leave, handover teams, interrupted Night headcounts and credit-only audit links."""
+from findings import open_audit_filters, open_audit_record
 from tab_controls import tab_control
 import csv
 import json
@@ -175,6 +176,7 @@ def credit_audit(page,view,signer,signview,navigate,request,decision):
     assert "lock" in locked["error"].lower() and request(page,"rota")==before
     def search(filters):
         navigate(page,"/audit")
+        open_audit_filters(view)
         for key,value in dict(action="booking",outcome="blocked",**filters).items():
             field=view.locator('[name="'+key+'"]')
             if key=="outcome":field.select_option(value)
@@ -183,7 +185,7 @@ def credit_audit(page,view,signer,signview,navigate,request,decision):
         expect(view.locator("#auditStatus")).to_have_text("Page 1 · 2 events")
         events={}
         for row in view.locator(".audit-row").all():
-            row.locator("summary").click();pre=row.locator("pre");expect(pre).to_contain_text('"id"')
+            open_audit_record(row);pre=row.locator("pre");expect(pre).to_contain_text('"id"')
             e=json.loads(pre.inner_text());events[e["id"]]=e
             assert e["record"]==s["id"] and e["scope"]["shifts"]==[s["id"]] and e["spans"]==[[day,day]]
             assert e["actor"]["username"]=="rowan.ellis" and e["people"]==[pid]

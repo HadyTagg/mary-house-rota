@@ -1,4 +1,5 @@
 """MHR-066–070 through the manager and staff planners, payroll PDF and audit CSV."""
+from findings import open_audit_filters, open_audit_record
 from tab_controls import tab_control
 from datetime import date,timedelta
 import json
@@ -212,13 +213,14 @@ def preview_lock(page,view):
     assert api("rota")==before
     def verify(action,person,shift):
         page.evaluate("MarySimulator.navigate('/audit')")
+        open_audit_filters(view)
         filters=dict(action=action,outcome="blocked",person=person,q=shift["id"])
         for k,v in dict(filters,first="2027-02-01",last="2027-02-01").items():
             field=view.locator('[name="'+k+'"]')
             if k=="outcome":field.select_option(v)
             else:field.fill(v)
         view.locator("#auditFilters button").click()
-        row=view.locator(".audit-row");expect(row).to_have_count(1);row.locator("summary").click()
+        row=view.locator(".audit-row");expect(row).to_have_count(1);open_audit_record(row)
         detail=row.locator("pre");expect(detail).to_contain_text('"id"')
         event=json.loads(detail.inner_text())
         with page.expect_download() as download:view.locator("#auditExport").click()

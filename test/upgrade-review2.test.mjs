@@ -8,7 +8,7 @@ import path from "node:path";
 import {pathToFileURL,fileURLToPath} from "node:url";
 import {database} from "../db.mjs";
 import {periodReport,handoverRow} from "../public/core.js";
-import {auditQuery} from "../audit.mjs";
+import {auditQuery,beginAuditExport,auditExportBatches} from "../audit.mjs";
 const root=fileURLToPath(new URL("../",import.meta.url));
 
 test("MHR-017 and MHR-019 historical PostgreSQL upgrades, restart, immutable scopes and unlock",async()=>{
@@ -68,13 +68,17 @@ test("MHR-017 and MHR-019 historical PostgreSQL upgrades, restart, immutable sco
     assert.ok(events.filter(e=>["leave","outcome"].includes(e.event.type)).every(e=>!oldIndex.rows.some(x=>x.id===e.id)));
     await db.close();db=await database();
     const search=(date,filters={})=>db.tx(c=>auditQuery(c,{person:"MH001",action:"booking",first:date,last:date,...filters},null));
-    const monday=await search("2026-12-07"),ex=await search("2026-12-07",{export:true});
+    const monday=await search("2026-12-07");
+    const ex=await db.tx(async c=>{
+      const job=await beginAuditExport(c,{person:"MH001",action:"booking",first:"2026-12-07",last:"2026-12-07"},null);
+      return Array.fromAsync(auditExportBatches(c,job));
+    });
     assert.deepEqual(monday.rows.map(e=>e.type).sort(),["leave","outcome"]);
-    assert.deepEqual(monday.rows.map(e=>e.id),ex.rows.map(e=>e.id));
+    assert.deepEqual(monday.rows.map(e=>e.id),ex.flat().map(e=>e.id));
     assert.deepEqual((await search("2026-12-08")).rows,[]);
     assert.deepEqual(await raw(),events);
     await db.close();db=await database();
-    assert.deepEqual((await search("2026-12-07")).rows.map(e=>e.id),ex.rows.map(e=>e.id));
+    assert.deepEqual((await search("2026-12-07")).rows.map(e=>e.id),ex.flat().map(e=>e.id));
   } finally {
     if(db) await db.close();
     keys.forEach((k,i)=>{if(saved[i]===undefined) delete process.env[k];else process.env[k]=saved[i];});

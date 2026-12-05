@@ -41,6 +41,19 @@ def disposable_server(prepare=None):
 def login(v,user,password):
     v.locator("#username").fill(user);v.locator("#password").fill(password);v.locator("#loginForm button").click()
 
+def open_audit_filters(view,advanced=True):
+    view.locator("#auditFilters").wait_for(state="attached")
+    toggle=view.locator("#auditFilterToggle")
+    if toggle.is_visible() and toggle.get_attribute("aria-expanded")=="false":
+        toggle.click()
+    dates=view.locator(".audit-advanced")
+    if advanced and dates.get_attribute("open") is None:
+        dates.locator("summary").click()
+
+def open_audit_record(row):
+    row.locator(":scope > summary").click()
+    row.get_by_text("Technical record",exact=True).click()
+
 def act(v,name):
     button = v.locator('[data-action="'+name+'"]').first
     if name == "printPay" and not button.is_visible():
@@ -344,16 +357,19 @@ def server_checks(browser,staff_browser,base,password,new_findings=False):
     manager(20);act(page,"copyWeek");page.locator("#copyTo").fill(iso(147));commit(page)
     copied=search(action="copyWeek",first=iso(147),last=iso(147))
     assert len(copied)==27
-    page.goto(base+"/audit");page.locator('[name=action]').fill("copyWeek")
+    page.goto(base+"/audit");open_audit_filters(page);page.locator('[name=action]').fill("copyWeek")
     page.locator('[name=first]').fill(iso(147));page.locator('[name=last]').fill(iso(147))
     page.locator("#auditFilters button").click();expect(page.locator(".audit-row")).to_have_count(25)
     page.locator("#auditNext").click();expect(page.locator("#auditStatus")).to_contain_text("Page 2")
     detail=page.locator(".audit-row").first;detail.locator("summary").click()
     detail.get_by_role("button",name="Related operation").click()
-    expect(detail.locator("pre")).to_have_text(re.compile(r"^\["))
-    expect(detail.locator("pre")).to_contain_text('"type": "operation"')
-    related=json.loads(detail.locator("pre").inner_text())
-    assert len(related)==27 and [e["id"] for e in related]==[e["id"] for e in copied]
+    expect(page.locator(".audit-row")).to_have_count(25)
+    expect(page.locator("#auditContext")).to_contain_text("Operation")
+    page.locator("#auditNext").click();expect(page.locator(".audit-row")).to_have_count(2)
+    with page.expect_download() as related_download:page.locator("#auditExport").click()
+    with open(related_download.value.path(),encoding="utf-8-sig") as f:
+        assert [r["id"] for r in csv.DictReader(f)]==[e["id"] for e in copied]
+    page.get_by_role("button",name="Back to results").click()
     expect(page.locator("#auditStatus")).to_contain_text("Page 2")
     with page.expect_download() as dl:page.locator("#auditExport").click()
     with open(dl.value.path(),encoding="utf-8-sig") as f:assert [r["id"] for r in csv.DictReader(f)]==[e["id"] for e in copied]

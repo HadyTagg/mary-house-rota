@@ -157,6 +157,8 @@ test("Server checks roles and session revocation on pages, publications, manager
       "/api/accounts",
       "/api/rota",
       "/download/payroll",
+      "/api/audit.csv?search=1",
+      "/audit",
     ])
       assert.equal((await request(p, s)).status, 403, p);
     const revision = async () =>

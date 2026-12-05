@@ -1,5 +1,5 @@
 """Acceptance cases on a fresh PostgreSQL server with independent manager and staff sessions."""
-from findings import set_attendee
+from findings import open_audit_filters, open_audit_record, set_attendee
 import csv
 import json
 from datetime import date,timedelta
@@ -7,6 +7,7 @@ from playwright.sync_api import expect
 
 def audit_csv(page,base,action,**filters):
     page.goto(base+"/audit")
+    open_audit_filters(page)
     for k,v in {"action":action,**filters}.items():
         field=page.locator('[name="'+k+'"]')
         if k=="outcome":field.select_option(v)
@@ -14,7 +15,7 @@ def audit_csv(page,base,action,**filters):
     with page.expect_response(lambda r:r.url.endswith("/api/audit")):
         page.locator("#auditFilters button").click()
     rows=page.locator(".audit-row");expect(rows.first).to_be_visible()
-    rows.first.locator("summary").click();expect(rows.first.locator("pre")).to_contain_text('"id"');detail=json.loads(rows.first.locator("pre").inner_text())
+    open_audit_record(rows.first);expect(rows.first.locator("pre")).to_contain_text('"id"');detail=json.loads(rows.first.locator("pre").inner_text())
     with page.expect_download() as download:page.locator("#auditExport").click()
     with open(download.value.path(),encoding="utf-8-sig") as file: records=list(csv.DictReader(file))
     assert any(r["id"]==detail["id"] for r in records)

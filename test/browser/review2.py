@@ -1,4 +1,5 @@
 """Additional manager and staff journeys, run by findings.py in its disposable PostgreSQL fixture."""
+from findings import open_audit_filters, open_audit_record
 import csv
 import json
 import re
@@ -126,13 +127,13 @@ def run(page,staff,base,manager,api,state,decision,allocation,payroll,report,pub
     go();page.locator(f'[data-edit="{s["id"]}"]').click();page.locator("[data-sickness]").click()
     page.locator("#sickMode").select_option("left")
     page.locator("#sickTime").fill("04:00");commit(page)
-    page.goto(base+"/audit");page.locator('[name=action]').fill("booking");page.locator('[name=person]').fill(person)
+    page.goto(base+"/audit");open_audit_filters(page);page.locator('[name=action]').fill("booking");page.locator('[name=person]').fill(person)
     def date_search(day):
         page.locator('[name=first]').fill(iso(day));page.locator('[name=last]').fill(iso(day));page.locator("#auditFilters button").click()
     date_search(day+1);expect(page.locator(".audit-row")).to_have_count(2)
     ids=set()
     for r in page.locator(".audit-row").all():
-        r.locator("summary").click();expect(r.locator("pre")).to_contain_text('"id"')
+        open_audit_record(r);expect(r.locator("pre")).to_contain_text('"id"')
         ids.add(json.loads(r.locator("pre").inner_text())["id"])
     with page.expect_download() as dl:page.locator("#auditExport").click()
     with open(dl.value.path(),encoding="utf-8-sig") as f:

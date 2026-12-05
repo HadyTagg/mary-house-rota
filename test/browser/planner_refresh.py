@@ -1,4 +1,5 @@
 """Planner refresh, week selection and audit controls after failed requests."""
+from findings import open_audit_filters
 from playwright.sync_api import expect, sync_playwright
 
 from findings import act, disposable_server, launch_browser
@@ -79,6 +80,7 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     for day in range(26):
         request(page, "view", dict(view="day", first=day, last=day))
     navigate(page, "/audit")
+    open_audit_filters(manager,advanced=False)
     expect(manager.locator("#auditRows details").first).to_be_visible()
     fail_once(manager.locator("body"), "audit")
     manager.get_by_role("button", name="Search", exact=True).click()
@@ -114,7 +116,7 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     summary.click()
     row.evaluate("() => window.releaseDetail()")
     expect(row.locator("pre")).not_to_be_empty()
-    expect(row.locator(".actions")).to_have_count(1)
+    expect(row.locator(".audit-links")).to_have_count(1)
 
 
 if __name__ == "__main__":

@@ -183,7 +183,7 @@ test("MHR-027 and MHR-029 PostgreSQL receipts survive retry and restart; first r
     db=await database();
     const actor="test.manager", revision=async()=>(await db.read()).ledger.rev;
     await db.decision({type:"role",id:rn,name:"Example Nurse",rev:await revision()},actor);
-    const roles=(await db.tx(c=>auditQuery(c,{action:"role",export:true},null))).rows;
+    const roles=(await db.tx(c=>auditQuery(c,{action:"role"},null))).rows;
     assert.equal(roles.length,1);assert.deepEqual(roles[0].changes.name,{before:"Registered Nurse",after:"Example Nurse"});
     const {auditCsv}=await import("../public/audit-csv.js");assert.match(auditCsv(roles),/Example Nurse/);
     const input={type:"publish",week:0,reason:"Fictional acceptance",rev:await revision(),operation:crypto.randomUUID()};
@@ -192,13 +192,13 @@ test("MHR-027 and MHR-029 PostgreSQL receipts survive retry and restart; first r
     await assert.rejects(()=>db.decision({...input,week:1},actor),/different change/);
     await assert.rejects(()=>db.decision(input,"second.manager"),/Another manager/);
     await db.close();db=await database();assert.deepEqual(await db.decision(input,actor),a);
-    const events=await db.tx(c=>auditQuery(c,{action:"publish",operation:input.operation,export:true},null));
+    const events=await db.tx(c=>auditQuery(c,{action:"publish",operation:input.operation},null));
     assert.equal(events.rows.filter(e=>e.type==="publication").length,1);
     const other={...input,week:1,operation:crypto.randomUUID(),rev:await revision()};
     await db.pool.query("CREATE FUNCTION reject_mh_receipt() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'Fixture failure'; END $$; CREATE TRIGGER reject_receipt BEFORE INSERT ON mh_decision_receipt FOR EACH ROW EXECUTE FUNCTION reject_mh_receipt()");
     await assert.rejects(()=>db.decision(other,actor),/Fixture failure/);
     assert.equal((await db.read()).ledger.publications.length,1);
-    assert.equal((await db.tx(c=>auditQuery(c,{action:"publish",operation:other.operation,export:true},null))).rows.length,0);
+    assert.equal((await db.tx(c=>auditQuery(c,{action:"publish",operation:other.operation},null))).rows.length,0);
     await db.pool.query("DROP TRIGGER reject_receipt ON mh_decision_receipt");assert.equal((await db.decision(other,actor)).version,2);
   } finally {
     if(db)await db.close();

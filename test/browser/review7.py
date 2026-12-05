@@ -1,4 +1,5 @@
 """Civil dates, payroll corrections, retained training and rejected operations on disposable records."""
+from findings import open_audit_filters, open_audit_record
 from tab_controls import tab_control
 import csv
 import json
@@ -220,11 +221,12 @@ def preview_audit(page,view):
     def details(action,filters):
         page.reload()
         page.evaluate("MarySimulator.navigate('/audit')")
+        open_audit_filters(view)
         for field,value in dict(action=action,**filters).items():
             view.locator('[name="'+field+'"]').fill(value)
         view.locator("#auditFilters button").click()
         row=view.locator(".audit-row").filter(has_text="blocked").first
-        row.locator("summary").click()
+        open_audit_record(row)
         expect(row.locator("pre")).to_contain_text(filters["q"])
         event=json.loads(row.locator("pre").inner_text())
         with page.expect_download() as download:

@@ -116,13 +116,31 @@ Under **Settings → Edit weekend hours**, set an effective date and the weekend
 
 ## Audit Log
 
-Open **Audit Log** in the manager menu. Enter a name, username or permanent account ID in **Changed by**, or a name or profile ID in **Affected staff member**. The rota date range also accepts a payroll period's start and finish dates. Search by shift reference or operation ID to trace related changes. Expand a result to see the field changes, related event ID and most recent preceding payroll unlock when available. The screen displays UK local times. The action-time filter takes UTC. The CSV uses UTC timestamps and includes all matching events up to the search's initial event ID. The people and names columns contain the recorded staff IDs and display names. Search any date in a one-week contract override, including for overrides recorded in earlier builds.
+Open **Audit Log** in the manager menu. The three summary cards show the latest recorded field change, blocked event and failed event across Mary House. Select a card to inspect that event. The history groups activity by UK calendar date and shows the recorded actor, affected staff and outcome. Expand a row to see the field changes side by side. **Technical record** shows the full event. Related operations, previous changes and payroll unlocks open as paged results. **Back to results** returns to the original search page.
+
+Search for whole words in any order. Choose an activity area or outcome, enter a name or permanent ID, or select **Show recorded field changes only**. **Dates & references** includes the action time in UTC, affected rota or payroll dates, exact action, event number and operation ID. On a phone, tap **Filters** to open the controls. Run **Search** again to include newly committed activity. **Export filtered CSV** downloads all matching pages at the search boundary and uses UTC timestamps. The database records the download request and its outcome. Completing a server download records the rows generated for the browser.
 
 PostgreSQL assigns each account a UUID and each event a sequence ID. Successful changes and their events commit in one transaction. Rejections and errors use a separate transaction. The coverage start shown in the screen is specific to this database. Previous builds' logs are retained separately and cannot establish complete historical attribution. Private agreement notes and absence explanations are represented by change indicators. Unlock reasons are retained. Use factual unlock reasons and keep health information out of them.
 
 The application has no facility to delete or modify audit entries. Its database trigger rejects updates, deletes and truncation. An administrator with database-owner or filesystem access can still replace the database. There is no in-app database restore, reset, data import or external payroll export. For disaster recovery, keep protected off-machine backups and retain PostgreSQL WAL through the desired recovery time. Restore into a separate database and reconcile against the newer audit history before switching instances. Replacing the active database with an older backup alone loses later events. Off-machine archival, WAL retention and disaster recovery are deployment responsibilities and are not provisioned by this local test build.
 
 Standalone preview history is demonstration data in browser storage. Clearing that storage removes the demonstration history. Use the PostgreSQL build for permissions and durable audit evidence. Printing records the manager's print request. A browser or printer does not report whether a physical copy was produced.
+
+### Running a large audit history
+
+The PostgreSQL history has no automatic expiry. List pages seek from the last event ID and fetch 25 rows plus one lookahead. The overview uses indexed lookups. Search receipts preserve which transactions were visible when the manager ran the search, including when a lower-numbered event commits late. CSV and the existing JSON export endpoint read a database cursor in batches of 256 and respect the download connection’s speed.
+
+Upgrades build the new search indexes concurrently. Missing historical search data is rebuilt in transactions of up to 512 events. A restart resumes at the committed checkpoint. PostgreSQL uses its built-in indexes for event IDs, outcomes, actions, words and affected dates. The optional `pg_trgm` extension also accelerates name fragments. The embedded distribution includes it. An external database can have its administrator install it if the application role lacks the CREATE privilege on that database.
+
+Storage grows with the event mix, indexes and WAL. Keep autovacuum and analyse enabled, monitor free space, and size backups against the actual installation. This query reports the combined size of the event and derived search tables, including their indexes. WAL, older logs and backup copies use additional space.
+
+```sql
+SELECT pg_size_pretty(sum(pg_total_relation_size(relation))::bigint) AS audit_storage
+FROM unnest(ARRAY['mh_history'::regclass, 'mh_history_scope_v3'::regclass,
+                  'mh_history_words'::regclass]) AS tables(relation);
+```
+
+To repeat the volume check in a disposable database, run `node --max-old-space-size=96 test/audit-volume.mjs 2000000`. The check creates and removes its own local cluster. It measures recent and deep pages, filtered searches and a complete HTTP CSV download. Allow several minutes and several gigabytes of temporary disk space.
 
 ### Agency bookings trial
 

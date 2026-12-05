@@ -1,4 +1,5 @@
 """Attendance reconciliation, concurrent shift editing and a corrected Long day."""
+from findings import open_audit_filters, open_audit_record
 from tab_controls import tab_control
 import csv
 import json
@@ -29,16 +30,17 @@ def audit_events(page,v,navigate,request,action,pid,outcome,actor,record=None,**
     matches=request(page,"audit",dict(export=True,**filters))["rows"]
     assert matches,(action,pid,outcome,record)
     navigate(page,"/audit")
+    open_audit_filters(v)
     for key,value in filters.items():
         f=v.locator(f'[name="{key}"]')
         if key=="outcome":f.select_option(value)
         else:f.fill(value)
     v.locator("#auditFilters button").click()
-    expect(v.locator("#auditStatus")).to_have_text(f"Page 1 · {len(matches)} events")
+    expect(v.locator("#auditStatus")).to_have_text(f"Page 1 · {len(matches)} event"+("" if len(matches)==1 else "s"))
     rows=v.locator(".audit-row");expect(rows).to_have_count(len(matches))
     ids=set()
     for row in rows.all():
-        row.locator("summary").click();detail=row.locator("pre");expect(detail).to_contain_text('"id"')
+        open_audit_record(row);detail=row.locator("pre");expect(detail).to_contain_text('"id"')
         event=json.loads(detail.inner_text())
         assert event["actor"]["username"]==actor and (not pid or pid in event["people"]),event
         ids.add(event["id"])

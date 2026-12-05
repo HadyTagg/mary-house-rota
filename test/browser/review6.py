@@ -1,4 +1,5 @@
 """Acceptance journeys for MHR-048 through MHR-052 using fictional PostgreSQL records."""
+from findings import open_audit_filters, open_audit_record
 from tab_controls import tab_control
 from datetime import date, timedelta
 import json
@@ -217,12 +218,13 @@ def preview_audit(page, view):
         assert event["actor"]["username"] == "rowan.ellis" and event["explanation"] == "Payroll locked"
 
     page.evaluate("MarySimulator.navigate('/audit')")
+    open_audit_filters(view)
     for field, value in dict(action="actual", q=midnight["id"], person="MH003",
                              first="2027-02-08", last="2027-02-08").items():
         view.locator('[name="'+field+'"]').fill(value)
     view.locator("#auditFilters button").click()
     row = view.locator(".audit-row").filter(has_text="blocked").first
-    row.locator("summary").click()
+    open_audit_record(row)
     expect(row.locator("pre")).to_contain_text(midnight["id"])
     assert str(json.loads(row.locator("pre").inner_text())["id"]) == str(monday["id"])
     with page.expect_download() as download:
