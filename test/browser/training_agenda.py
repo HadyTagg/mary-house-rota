@@ -1,0 +1,58 @@
+"""Check training agenda filters across booked and retained attendance dates."""
+from playwright.sync_api import expect, sync_playwright
+
+from findings import disposable_server, launch_browser
+from review13 import with_accounts
+
+
+def agenda(page, view, signer, other, reader, staff, navigate, request, decision):
+    def book(title, day, people, start):
+        return decision("session", title=title, day=day, people=people,
+                        mode="timed", start=start, end=start + 60)["session"]
+
+    mixed = book("Moving and handling", 0, ["MH001", "MH002"], 540)
+    moved = book("Fire safety", 2, ["MH003"], 780)
+    decision("attendance", session=mixed, person="MH001", attendanceMode="full")
+    decision("attendance", session=moved, person="MH003", attendanceMode="full")
+    decision("session", id=moved, title="Fire safety refresher", day=7, people=["MH003"],
+             mode="timed", start=780, end=840)
+
+    navigate(page, "/training?week=0")
+    cards = view.locator(".training-session")
+    status = view.locator("#trainingStatus")
+    for width in (1440, 320):
+        page.set_viewport_size({"width": width, "height": 844})
+        expect(view.locator(".training-day")).to_have_count(2)
+        record = cards.filter(has_text="Moving and handling").locator("details")
+        record.locator("summary").press("Enter")
+        expect(record.locator("li")).to_be_visible()
+        record.locator("summary").press("Enter")
+        toggle = view.locator(".booking-filter-toggle")
+        if toggle.is_visible() and toggle.get_attribute("aria-expanded") == "false":
+            toggle.click()
+        status.select_option("review")
+        expect(cards).to_have_count(1)
+        expect(cards).to_contain_text("Scheduled Mon 7 Dec")
+        status.select_option("recorded")
+        expect(cards).to_have_count(2)
+        status.select_option("pending")
+        expect(cards).to_have_count(1)
+        expect(cards).to_contain_text("1 awaiting attendance")
+        status.select_option("all")
+        assert view.locator("html").evaluate("e => e.scrollWidth <= e.clientWidth")
+
+    view.locator("#trainingStaff").select_option("MH002")
+    status.select_option("recorded")
+    expect(view.locator(".directory-empty")).to_be_visible()
+    view.get_by_role("button", name="Clear staff and attendance filters").click()
+    expect(view.locator(".training-total")).to_be_focused()
+    expect(cards).to_have_count(2)
+    view.locator("#trainingStaff").select_option("MH002")
+    status.select_option("pending")
+    expect(cards).to_have_count(1)
+    expect(cards.locator(".training-records")).to_have_count(0)
+
+
+if __name__ == "__main__":
+    with sync_playwright() as pw, launch_browser(pw.chromium) as browser, disposable_server() as (url, password):
+        with_accounts(browser, url, password, agenda)

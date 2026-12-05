@@ -3099,3 +3099,67 @@ button.audit-latest:hover { border-color: var(--brand-sky); background: #f8fcff;
   .payScroll [data-personpay] small { display: block; }
   .pay-period-title, .pay-status { margin-inline-end: .8rem; }
 }
+
+/* Training follows the manager tabs' floral header and uses the planner's training colour. */
+.training-day {
+  margin-block: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+  background: white;
+}
+.training-day > h3, .training-detail-meta, .training-attendees-title {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  margin: 0;
+}
+.training-day > h3 {
+  padding: .65rem 1rem;
+  border-inline-start: 4px solid var(--brand-sky);
+  background: var(--navy-surface);
+  color: white;
+  font-size: var(--text-body);
+}
+.training-session {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  align-items: start;
+  gap: .65rem 1rem;
+  padding: .9rem 1rem;
+  overflow-wrap: anywhere;
+}
+.training-session:last-child { border-bottom: 0; }
+.training-session h4 { margin: 0 0 .35rem; font-size: var(--text-subheading); }
+.training-meta, .training-progress { display: flex; flex-wrap: wrap; gap: .35rem 1rem; }
+.training-meta, .training-records { color: var(--muted); font-size: var(--text-compact); }
+.training-meta span, .training-progress span { display: inline-flex; align-items: center; gap: .35rem; }
+.training-meta svg, .training-progress svg, .training-detail-meta svg { flex: none; width: 1em; height: 1em; }
+.training-progress:not(:empty) { margin-top: .5rem; }
+.training-progress span { border-radius: 5px; padding: .2rem .5rem; font-size: var(--text-caption); font-weight: var(--weight-semibold); }
+.training-progress .pending { background: var(--sky-pale); color: var(--ink); }
+.training-progress .review { background: #fff1db; color: var(--text-warning); }
+.training-progress .recorded { background: #e7f3e6; color: var(--text-success); }
+.training-records { grid-column: 1/-1; }
+.training-records summary { width: fit-content; max-width: 100%; color: var(--action); }
+.training-records ul { margin: .3rem 0 0; padding: 0 0 0 1.2rem; }
+.training-records li + li { margin-top: .3rem; }
+.training-detail-meta, #attendanceSummary:not(:empty) {
+  border-inline-start: 3px solid var(--brand-sky);
+  border-radius: 6px;
+  background: var(--sky-pale);
+  padding: .65rem .8rem;
+  margin: 0 0 1rem;
+  font-size: var(--text-compact);
+}
+.training-attendees-title { margin-top: 1rem; color: var(--ink); font-size: var(--text-subheading); }
+.training-attendee { overflow-wrap: anywhere; }
+.training-attendee .segment { margin-inline-start: .4rem; }
+.training-attendee > details { margin-block: .5rem; }
+.training-fieldset { min-width: 0; margin: 0 0 1rem; padding: .6rem .8rem; border: 1px solid var(--line); border-radius: 8px; }
+.training-fieldset legend { padding-inline: .25rem; font-weight: var(--weight-semibold); }
+@media (max-width: 36em) {
+  .training-session { grid-template-columns: minmax(0,1fr); padding: .8rem; }
+  .training-records { grid-row: 2; }
+  .training-session > .btn { justify-self: start; }
+}

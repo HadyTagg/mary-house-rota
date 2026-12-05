@@ -108,6 +108,8 @@ Select **Staff members → Archive** to hide someone from the active directory a
 
 Training and Leave both offer selected week, current payroll period, all dates and a staff filter. Set the open period start and length in Settings. Those choices are saved for other managers and survive refresh. If viewing a signed handover, its dates apply to the period filter. Until the first period is specified the initial view uses five weeks beginning with the selected week.
 
+Training groups sessions by date. The Attendance filter finds sessions with outstanding, recorded or flagged attendance for the selected staff and dates. Expand the attendance records on a session to see individual outcomes. Choose **View session** to record attendance or review a booking that has changed.
+
 New group sessions credit the full duration. For timed training the app reconciles the overlap with each attendee’s shifts. If an attendee is rostered on the date, supply times for the session. Partial attendance uses the elapsed start-to-finish time rounded to the nearest 15 minutes after checking the actual times against the session. Cover follows the exact clock times. Select a session in Training and choose **Delete training session** to remove its bookings and attendance. Unlock each affected payroll period before deleting a session and sign it again after the change. Earlier attendance decisions and issued payroll remain available.
 
 ## Weekend hours and rounding
