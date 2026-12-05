@@ -1110,7 +1110,7 @@ function checks() {
 }
 let trainingScope = "week", trainingPerson = "", trainingStatus = "all";
 const attendanceFilters = [
-  ["all","All sessions","Shows every session for the selected staff and dates."],
+  ["all","All sessions"],
   ["pending","Attendance to record","At least one booked attendee still needs an attendance record."],
   ["review","Attendance to review","A booking changed after attendance was recorded. Check the affected record."],
   ["recorded","Attendance recorded","At least one attendee has a recorded outcome, including absence."]
@@ -1159,6 +1159,7 @@ function managementHeader(title, label, action, prefix, scope, person) {
   const selection = getPerson(person)?.name || showMatches || "All staff";
   const isTraining = prefix==="training";
   const attendance = isTraining && attendanceFilters.find(([id])=>id===trainingStatus);
+  const attendanceHint = attendance?.[2];
   const summary = selection + " · " + bookingScopes.find(([id])=>id===scope)[1] +
     (isTraining && trainingStatus!=="all" ? " · "+attendance[1] : !isTraining && leaveTypeFilter ? " · "+leaveTypeFilter : "");
   const add = scope==="week" && payrollLocked(data.ledger,week*7) ? "" : button(label, action, "plus", "btn primary");
@@ -1167,8 +1168,8 @@ function managementHeader(title, label, action, prefix, scope, person) {
     (expandedBookingFilters === prefix) + '">' + I("filter") + esc(summary) + '</button>' +
     '<div class="head-fields booking-filters" id="bookingFilters">' + staff +
     select("Dates",prefix+"Scope",bookingScopes,scope) +
-    (isTraining ? select("Attendance status","trainingStatus",attendanceFilters.map(([id,name])=>[id,name]),trainingStatus,false,"attendanceFilterHint")+
-      '<p class="sub" id="attendanceFilterHint">'+esc(attendance[2])+'</p>' :
+    (isTraining ? select("Attendance status","trainingStatus",attendanceFilters.map(([id,name])=>[id,name]),trainingStatus,false,attendanceHint ? "attendanceFilterHint" : "")+
+      (attendanceHint ? '<p class="sub" id="attendanceFilterHint">'+esc(attendanceHint)+'</p>' : "") :
       select("Leave type","leaveTypeFilter",[["","All leave types"],...leaveTypes.map(type=>[type,type])],leaveTypeFilter)) + '</div></div>';
 }
 document.addEventListener("click", event => {
