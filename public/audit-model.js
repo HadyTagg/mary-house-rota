@@ -4,7 +4,7 @@ import {dayOfMinute, lastDutyDay, rotaDateInput} from "./rota-time.js";
 import {sessionContext,clockMinutes,affectedDutyRanges,attendanceChangeRanges,payrollLocked,ranges,validDay,validWeek,copySourceShifts,absenceDuties,leaveTypes,payrollPeriods,trainingImpactDays,trainingBookingDays,trainingFinish} from "./core.js";
 import {bookingRowShift,roleList,spanFor,individualLeaveTiming,sicknessTiming,attendanceBeforeSickness} from "./workforce.js";
 // Build audit records from committed domain objects. Unlisted fields never leave this projection.
-const fields = "workerId departure duties absenceDay context actualDay roleDay agencyId id person day week start end from to weeks title name role sex email payRef archived retiredFrom contract pattern once days kinds limit maxShifts maxConsecutive selectedDaysOnly firm kind parts credit status category minutes attended paid attendedInterval unpaidIntervals sickInterval fullAttendance review weekMinutes keepShifts duration mode people version length minimum roles band nurse senior support chef counts times female rows shift creditShift leave worked span cutoff absence intervals extraPaid eligible".split(" ");
+const fields = "workerId departure duties absenceDay context actualDay roleDay agencyId id person day week start end from to weeks title name role sex email payRef archived retiredFrom contract pattern once days kinds limit maxShifts maxConsecutive selectedDaysOnly firm kind parts credit status category minutes attended paid attendedInterval unpaidIntervals sickInterval fullAttendance review weekMinutes sickMinutes keepShifts duration mode people version length minimum roles band nurse senior support chef counts times female rows shift creditShift leave worked span cutoff absence intervals extraPaid eligible".split(" ");
 function pickAudit(obj) {
   if (obj==null || typeof obj!=="object") return obj;
   if (Array.isArray(obj)) return obj.map(pickAudit);
@@ -157,7 +157,10 @@ export function bookingRejection(data,input) {
   const scope=rejectedBookingScope(Array.isArray(input.rows) ? input.rows : [],data.shifts,booking?.rows,data.ledger.actuals,[input.week,booking?.week]);
   // A Monday absence may be refused by the Sunday period that owns the assignment.
   // Include protected duty dates as well as the civil dates of the attempted booking.
-  const protectedDates=[];
+  const affectedDates=[];
+  const proposed=input.sicknessPeriod;
+  if (validDay(proposed?.from) && validDay(proposed.to) && proposed.from<=proposed.to && proposed.to-proposed.from<366)
+    affectedDates.push([proposed.from,proposed.to]);
   for (const row of [...(booking?.rows ?? []),...(Array.isArray(input.rows) ? input.rows : [])]) {
     const shift=row && bookingRowShift(data,booking?.person ?? input.person,row);
     if (!shift) continue;
@@ -166,12 +169,12 @@ export function bookingRejection(data,input) {
     for (const range of attendanceChangeRanges(shift,actual,restored)) {
       for (const [first,last] of civilSpan(range)) {
         for (let day=first;day<=last;day++)
-          if (payrollLocked(data.ledger,day)) protectedDates.push([day,day]);
+          if (payrollLocked(data.ledger,day)) affectedDates.push([day,day]);
       }
     }
   }
-  if (protectedDates.length) {
-    scope.spans=mergeAuditSpans([...(scope.spans ?? []),...protectedDates]);
+  if (affectedDates.length) {
+    scope.spans=mergeAuditSpans([...(scope.spans ?? []),...affectedDates]);
     scope.first=scope.spans[0][0];
     scope.last=scope.spans.at(-1)[1];
   }

@@ -1,4 +1,4 @@
-"""A filtered view of a multi-week booking keeps its full dates on cancellation."""
+"""Leave bookings, planner symbols, and shift and training sickness share the Leave view."""
 from playwright.sync_api import expect, sync_playwright
 from findings import act, commit, disposable_server, launch_browser, login
 from review13 import iso
@@ -7,7 +7,7 @@ from review13 import iso
 def check_booking(page, url, password):
     page.goto(url + "/manager?week=0")
     login(page, "rowan.ellis", password)
-    categories = ("Annual leave", "Compassionate leave", "Maternity leave")
+    categories = ("Annual leave", "Compassionate leave", "Maternity leave", "Sick leave", "Dependants’ leave (unpaid)", "Unpaid leave")
     legend = {name: page.locator(".legend .key").filter(has_text=name).locator("svg").get_attribute("data-card-icon")
               for name in categories}
     page.goto(url + "/leave?week=0")
@@ -44,6 +44,85 @@ def check_booking(page, url, password):
     commit(page)
     expect(page.get_by_text("No leave in this view")).to_be_visible()
     expect(page.locator(".leave-total > strong")).to_have_text("0 h")
+
+
+    # Start in Leave and follow the actual shift or training attendance record.
+    def post(route, payload):
+        response = page.request.post(url + "/api/" + route, data=payload)
+        assert response.ok, response.text()
+        return response.json()
+
+    def select_leave(person, category):
+        act(page, "teamLeave")
+        drawer.locator("#chooseLeaveStaff").select_option(person)
+        drawer.locator("#leaveType").select_option(category)
+
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    state = page.request.get(url + "/api/rota").json()
+    post("decision", dict(type="session", rev=state["ledger"]["rev"], title="Manual Handling",
+                          people=["MH001"], day=0, mode="timed", start=540, end=600))
+    post("shift", dict(person="MH002", day=1, kind="Early", parts=[[450,870]]))
+    page.goto(url + "/leave?week=0")
+    for person, category in [("MH003","Dependants’ leave (unpaid)"), ("MH004","Unpaid leave")]:
+        select_leave(person, category)
+        expect(drawer.locator("#unpaidLeaveHint")).to_be_visible()
+        drawer.locator("#weekHours").fill("3")
+        commit(page)
+    select_leave("MH002", "Sick leave")
+    drawer.locator("#sicknessDay").fill(iso(1))
+    drawer.locator("[data-sourcesickness]").click()
+    expect(drawer.locator("#sickMode")).to_have_value("whole")
+    commit(page)
+    select_leave("MH001", "Sick leave")
+    drawer.get_by_role("button", name="Manual Handling", exact=False).click()
+    expect(drawer.locator("#attMode")).to_have_value("sick")
+    commit(page)
+    page.goto(url + "/leave?week=0")
+    expect(page.locator(".leave-total strong")).to_have_text("14 h")
+    sick = page.locator(".leave-breakdown > div").filter(has_text="Sick leave")
+    expect(sick.locator("dd")).to_have_text("8 h")
+    expect(page.locator(".leave-item")).to_have_count(4)
+    page.get_by_role("button", name="View training attendance").click()
+    drawer.locator("#attMode").select_option("full")
+    commit(page)
+    page.goto(url + "/leave?week=0")
+    expect(sick.locator("dd")).to_have_text("7 h")
+    expect(page.locator(".leave-total strong")).to_have_text("13 h")
+    # Long-term sick leave spans contract changes without inventing partial-week hours.
+    person = "MH005"
+    state = page.request.get(url + "/api/rota").json()
+    post("decision", dict(type="contract", rev=state["ledger"]["rev"], person=person,
+                          week=0, pattern=[1800, 2100]))
+    page.goto(url + "/leave?week=0")
+    select_leave(person, "Sick leave")
+    drawer.locator("#sicknessDay").fill(iso(2))
+    drawer.get_by_role("button", name="Record sickness without a shift").click()
+    drawer.locator("#periodSickTo").fill(iso(21))
+    expect(drawer.locator("#periodSickHours0")).to_be_empty()
+    expect(drawer.locator("#periodSickHours1")).to_have_value("35")
+    expect(drawer.locator("#periodSickHours2")).to_have_value("30")
+    expect(drawer.locator("#periodSickHours3")).to_be_empty()
+    drawer.locator("#periodSickHours0").fill("12")
+    drawer.locator("#periodSickHours3").fill("0")
+    expect(drawer.locator("#periodSickSummary")).to_contain_text("77 h")
+    commit(page)
+    expect(sick.locator("dd")).to_have_text("19 h")
+    entry = page.locator(".leave-item").filter(has_text="Sickness without a shift")
+    expect(entry).to_contain_text("12 h")
+    entry.get_by_role("button", name="Amend booking").click()
+    expect(drawer.locator("#periodSickHours0")).to_have_value("12")
+    drawer.locator("#periodSickHours0").fill("9")
+    commit(page)
+    expect(entry).to_contain_text("9 h")
+    entry.get_by_role("button", name="Cancel booking").click()
+    expect(drawer).to_contain_text("9 h")
+    commit(page)
+    expect(sick.locator("dd")).to_have_text("7 h")
+    page.locator("#leaveScope").select_option("all")
+    expect(entry).to_have_count(3)
+    expect(sick.locator("dd")).to_have_text("72 h")
+    assert not errors, errors
 
 
 if __name__ == "__main__":

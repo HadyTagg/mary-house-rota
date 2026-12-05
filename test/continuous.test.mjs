@@ -168,15 +168,16 @@ test("Rounded on-duty training preserves shift total and exact cover; deleting r
   assert.equal(d.ledger.attendance[session+"-"+person],undefined);
 });
 
-test("Handover includes four leave categories and paid credits exactly once, with overtime and weekend as subtotals", () => {
+test("Handover lists paid and unpaid leave separately, with overtime and weekend as subtotals", () => {
   const row={"Care worked":420,"Training attended":110,"Training paid":120,"Exceptional paid credit":15,
-    Contract:840,Overtime:90,"Annual leave":420,"Maternity leave":120,"Compassionate leave":60,"Sick leave":210,"Weekend worked":420};
+    Contract:840,Overtime:90,"Annual leave":420,"Maternity leave":120,"Compassionate leave":60,"Sick leave":210,"Weekend worked":420,"Dependants’ leave (unpaid)":150,"Unpaid leave":180};
   const shown=handoverRow(row);
-  assert.deepEqual(Object.values(shown),[840,1365,525,90,420,120,420,60,120,210,420,15]);
+  assert.deepEqual(handoverColumns.map(key=>shown[key]),[840,1365,525,90,420,120,420,60,120,210,420,15,150,180]);
   assert.ok(handoverColumns.includes("Exceptional hours"));
   const historical = handoverRow({Contract:420,"Care worked":240,"Training attended":60});
   assert.equal(historical["Exceptional hours"],0);
   assert.equal(historical.Variance,-120);
+  assert.equal(historical["Unpaid leave"],0);
 });
 
 test("Deleting training across a period boundary versions both signed periods and preserves the issued planner", () => {
@@ -714,3 +715,36 @@ test("Monday partial training offsets only the attended part of the preceding Su
   change(d,{...outcome,attendanceMode:"absent"});
   assert.deepEqual(totals(),[690,0]);
 });
+
+for (const category of ["Dependants’ leave (unpaid)","Unpaid leave"]) {
+  test(category+" reduces cover and paid hours for individual shifts and whole weeks",()=>{
+    const d=nurseFixture(),person=d.people[0].id;
+    const early=allocate(d,5,"Early");
+    allocate(d,6,"Late");
+    const report=()=>periodReport(d,0,1)[0].total;
+    const summary=()=>handoverRow(report());
+    const book=fields=>change(d,{type:"booking",person,category,...fields});
+    const cancel=()=>change(d,{type:"booking",id:d.ledger.bookings[0].id,rows:[]});
+    book({rows:[{day:5,shift:early.id,start:450,end:510}]});
+    assert.equal(summary()[category],60);
+    assert.equal(summary()["Total hours"],780);
+    assert.equal(summary()["Weekend hours"],780);
+    assert.equal(summary()["Overtime hours"],360);
+    assert.equal(plannerWeekHours(d,0).get(person).total,780);
+    assert.deepEqual(dayAssignments(d,5)[0].available,[[5*1440+510,5*1440+870]]);
+    cancel();
+    assert.equal(summary()["Total hours"],840);
+    book({week:0,weekMinutes:420});
+    assert.equal(summary()[category],420);
+    assert.equal(summary()["Total hours"],0);
+    assert.equal(summary()["Overtime hours"],0);
+    assert.equal(summary()["Weekend hours"],0);
+    assert.equal(report()["Hours towards contract"],0);
+    assert.equal(plannerWeekHours(d,0).get(person).total,0);
+    assert.equal(dayAssignments(d,5).flatMap(a=>a.available).length,0);
+    assert.throws(()=>validate(d,{...early,id:"replacement",day:2}),/booked leave|time off/i);
+    cancel();
+    assert.equal(summary()[category],0);
+    assert.equal(summary()["Total hours"],840);
+  });
+}

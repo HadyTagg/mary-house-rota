@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {demoRota} from "../seed.mjs";
 import {applyDecision,attendanceFacts,dayAssignments,handoverRow,periodReport,plannerWeekHours,
-  projectTrainingAttendance,shiftCredit,trainingSickImpact,trainingLockedPeriods,workingPublication} from "../public/core.js";
+  projectTrainingAttendance,recordedTrainingSickness,workedEntries,shiftCredit,trainingSickImpact,trainingLockedPeriods,workingPublication} from "../public/core.js";
 import {publishedWeek} from "../published.mjs";
 import {groupTrainingAttendance,hasUnpublishedChanges} from "../public/published-planner.js";
 
@@ -296,4 +296,20 @@ test("overnight card hours distinguish timed training from a full-day cover rese
     assert.ok(shift.coverDetails.training);
     assert.equal(shift.coverDetails.trainingMinutes,timed ? 480 : undefined);
   }
+});
+
+test("Leave attributes rounded training sickness once across sessions on the same duty",()=>{
+  const d=demoRota(),shift=duty(d,0,[[480,960]]);
+  const sessions=[course(d,0,540,548),course(d,0,600,608),course(d,1,600,660)];
+  for (const s of sessions) attend(d,s,"sick");
+  const breakdown=()=>{
+    const result=[];
+    recordedTrainingSickness(d,person,workedEntries(d),(session,day,minutes)=>result.push([session.id,day,minutes]));
+    return result;
+  };
+  assert.deepEqual(breakdown(),[[sessions[0].id,0,15],[sessions[1].id,0,0],[sessions[2].id,1,60]]);
+  assert.equal(week(d)["Sick leave"],75);
+  change(d,"booking",{person,category:"Sick leave",rows:[{shift:shift.id,day:0,start:540,end:608}]});
+  assert.deepEqual(breakdown().map(row=>row[2]),[0,0,60]);
+  assert.equal(week(d)["Sick leave"],135);
 });

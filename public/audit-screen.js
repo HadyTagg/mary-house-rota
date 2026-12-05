@@ -17,7 +17,7 @@ const titleCase=text=>String(text).replace(/([a-z])([A-Z])/g,"$1 $2").replace(/^
 const rotaDay=n=>dateLabel(n,{day:"numeric",month:"short",year:"numeric"});
 const changeLabels={parts:"Duty times",credit:"Credited minutes",once:"One week only",firm:"Firm agreement",
   payRef:"Payroll reference",shiftNote:"Shift note",actualDay:"Attendance date",roleDay:"Role effective date",
-  extraPaid:"Exceptional paid minutes",weekMinutes:"Weekly minutes",payrollWindow:"Payroll period"};
+  extraPaid:"Exceptional paid minutes",weekMinutes:"Weekly minutes",sickMinutes:"Sick minutes for these dates",payrollWindow:"Payroll period"};
 function valueText(key,value) {
   if (value==null) return "—";
   if (typeof value==="boolean") return value ? "Yes" : "No";

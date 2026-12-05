@@ -3,7 +3,7 @@ import {originalDirectory} from "./team-directory.js";
 import {dayOfMinute,lastDutyDay} from "./rota-time.js";
 import {bookingRowShift,roleTitle,orderedPlannerRoles} from "./workforce.js";
 import {
-  clock, validWeek, quarter, shiftName,
+  clock, validWeek, quarter, shiftName, bookedTimeOff,
   roles,
   workingPublication,
   briefDutyTime, cardDates, elapsedLabel, intervalMinutes, cardTime, ranges, absentRanges, coverRanges, dutyPlacement, workInCell, splitDutyDays, dutyTime, actualGridDay, separateAbsence, gridAbsenceRanges, datedWholeAbsence,
@@ -245,7 +245,7 @@ function publicationGroups(p,legacyDirectory,viewerPerson,compact,includeStaffId
   // Standalone time off remains visible beside a course on new issues. Staff see
   // the availability marker only. Earlier issues retain their original rendering.
   if (p.intervalsVersion>=13) for (const booking of p.bookings ?? []) {
-    if (!["Compassionate leave","Maternity leave"].includes(booking.category)) continue;
+    if (!bookedTimeOff(booking.category)) continue;
     for (const row of booking.rows) {
       if (row.shift) continue;
       const cell=people.get(booking.person)?.days[row.day-week*7];
