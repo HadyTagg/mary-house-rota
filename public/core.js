@@ -1757,6 +1757,21 @@ export function hasRoleTarget(state,role,person,days) {
     return female.minimum>0 && matchesStaffingGap(state,{check:"female",roles:female.roles},person,role);
   }));
 }
+function applicableShiftGaps(state,days,person,role,intendedRole) {
+  const relevant=[];
+  for (const week of new Set(days.map(weekOfDay))) {
+    const gaps=activeStaffing(state,week).filter(g=>matchesStaffingGap(state,g,person,role) ||
+      (intendedRole && matchesStaffingGap(state,g,person,intendedRole)));
+    for (const day of days) {
+      if (weekOfDay(day)!==week) continue;
+      for (const gap of gaps) {
+        const part=gapOnDay(gap,day);
+        if (part) relevant.push(part);
+      }
+    }
+  }
+  return relevant;
+}
 // Project the same attendance and cover changes for the editor and the atomic save.
 export function projectedShift(data,original,proposed,intendedRole) {
   const next={...data,ledger:{...data.ledger,shiftRoles:{...data.ledger.shiftRoles},
@@ -1765,19 +1780,8 @@ export function projectedShift(data,original,proposed,intendedRole) {
   saveMetadata(next,proposed,original,{},"preview");
   const deficits=original ? shiftStaffingImpact(data,next,original,proposed).deficits.filter(g=>g.day>=londonDay()) : [];
   const days=assignmentDays(next,proposed);
-  const role=assignedRole(next,proposed), relevant=[];
-  for (const week of new Set([...days].map(weekOfDay))) {
-    const gaps=activeStaffing(next,week);
-    for (const day of days) {
-      if (weekOfDay(day)!==week) continue;
-      for (const g of gaps) {
-        if (!matchesStaffingGap(next,g,proposed.person,role) &&
-            !(intendedRole && matchesStaffingGap(next,g,proposed.person,intendedRole))) continue;
-        const part=gapOnDay(g,day);
-        if (part) relevant.push(part);
-      }
-    }
-  }
+  const role=assignedRole(next,proposed);
+  const relevant=applicableShiftGaps(next,days,proposed.person,role,intendedRole);
   for (const gap of deficits) {
     if (!relevant.some(g=>g.day===gap.day && gapShiftDay(g)===gapShiftDay(gap) &&
         g.role===gap.role && g.band===gap.band && g.check===gap.check &&
@@ -1786,8 +1790,10 @@ export function projectedShift(data,original,proposed,intendedRole) {
   const targetDays=days.filter(day=>hasRoleTarget(next,role,proposed.person,[day]));
   const warnings=relevant.map(g=>JSON.stringify([g.day,gapShiftDay(g),g.band,g.role,g.check,
     g.roles?.slice().sort(),g.start,g.end,g.have,g.need])).sort();
-  const review=JSON.stringify([role,warnings.length ? [] : targetDays,warnings]);
-  return {next,days,relevant,targetDays,deficits,review};
+  const clearedGaps=!relevant.length && targetDays.length
+    ? applicableShiftGaps(data,days,proposed.person,role,intendedRole).length : 0;
+  const review=JSON.stringify([role,warnings.length ? [] : targetDays,warnings,...(clearedGaps ? [clearedGaps] : [])]);
+  return {next,days,relevant,targetDays,clearedGaps,deficits,review};
 }
 export function checkStaffingReview(data,prior,proposed,review,intendedRole) {
   // Quick allocations display no staffing assessment. Full editors send the assessment they displayed.

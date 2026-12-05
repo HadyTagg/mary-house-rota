@@ -1446,7 +1446,7 @@ function impact() {
   const proposed={...a,status:"Confirmed"};
   if (staffingIntent?.person!==a.person || staffingIntent.day!==a.day)
     staffingIntent={person:a.person,day:a.day,role:allocationRole(data,proposed,original)};
-  const {next:d,days,relevant,targetDays,review:staffingReview}=projectedShift(data,original,proposed,staffingIntent.role);
+  const {next:d,days,relevant,targetDays,clearedGaps,review:staffingReview}=projectedShift(data,original,proposed,staffingIntent.role);
   reviewedStaffing=staffingReview;
   const shiftRole=assignedRole(d,proposed);
   const review=d.ledger.actuals.find(r=>r.id===a.id)?.review;
@@ -1459,7 +1459,10 @@ function impact() {
     (relevant.length ? "warn" : "") +
     '"><div class="impact-title">' +
     I(relevant.length ? "alert" : "shield") +
-    (relevant.length ? "Gaps remaining if you save this shift" : "Staffing check") +
+    (relevant.length ? "Gaps remaining if you save this shift" :
+      clearedGaps===1 ? "Saving this shift would fill the gap" :
+      clearedGaps>1 ? "Saving this shift would fill the remaining gaps" :
+      targetDays.length ? "Cover would remain sufficient after saving" : "Staffing check") +
     "</div>" +
     (shiftRole!==staffingIntent.role ? "<p>The assigned role changed from "+esc(roleText(staffingIntent.role))+" to "+
       esc(roleText(shiftRole))+". Saving will allocate this duty as "+esc(roleText(shiftRole))+".</p>" : "") +
@@ -1480,7 +1483,7 @@ function impact() {
           .join("<br>")
       : !targetDays.length
         ? "No staffing target is set for this role."
-        : "The " +
+        : "With this shift, the " +
           esc(roleText(shiftRole)) +
           " minimum is met for " +
           targetDays.map(short).join(" and ") +

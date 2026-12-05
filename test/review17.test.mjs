@@ -100,3 +100,24 @@ test("MHR-097 a signed neighbour protects factual old and new intervals, includi
   assert.deepEqual(d.ledger.periods[0],signed);assert.equal(signed.report[0].rows[3]["Sick leave"],210);
   assert.equal(d.ledger.closed.report[0].rows[0]["Training paid"],60);
 });
+
+test("The shift preview distinguishes filling the last applicable gap from cover that was already sufficient",t=>{
+  t.mock.method(Date,"now",()=>Date.parse("2026-11-30T12:00:00Z"));
+  const d=demoRota();
+  const shift={id:"draft",person,day:0,kind:"Early",parts:[[450,870]],credit:420,status:"Confirmed"};
+  const preview=()=>projectedShift(d,null,shift);
+  decide(d,"target",{day:0,band:"Daily",counts:{Chef:1}});
+  assert.equal(preview().clearedGaps,0);
+  decide(d,"target",{day:0,band:"Early",counts:{[rn]:1}});
+  assert.equal(preview().clearedGaps,1);
+  decide(d,"target",{day:0,band:"Daily",counts:{Chef:1,[rn]:1}});
+  const result=preview();
+  assert.equal(result.clearedGaps,2);
+  assert.deepEqual(result.relevant,[]);
+  const partial=projectedShift(d,null,{...shift,parts:[[450,720]],credit:270});
+  assert.equal(partial.clearedGaps,0);
+  assert.ok(partial.relevant.length);
+  allocate(d,"another","MH002",0,[[450,870]],420);
+  assert.equal(preview().clearedGaps,0);
+  assert.throws(()=>checkStaffingReview(d,null,shift,result.review),{code:"STALE"});
+});
