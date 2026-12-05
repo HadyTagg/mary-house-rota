@@ -736,8 +736,6 @@ function content() {
       (ppl.length+new Set(agency.filter(agencyOnDuty).map(agencyPerson)).size) +
       '</span></button></div></td><td colspan="7"></td></tr>';
     if (collapsed.has(r)) return;
-    if (agency.length) out+='<tr><th class="first" scope="row">Agency cover</th>'+days.map(d=>
-      '<td>'+agency.filter(b=>b.day===d).map(agencyChip).join("")+'</td>').join("")+'</tr>';
     for (const p of ppl) {
       const tally = weeklyHours.get(p.id);
       out +=
@@ -792,6 +790,8 @@ function content() {
       }
       out += "</tr>";
     }
+    if (agency.length) out+='<tr><th class="first" scope="row">Agency cover</th>'+days.map(d=>
+      '<td>'+agency.filter(b=>b.day===d).map(agencyChip).join("")+'</td>').join("")+'</tr>';
   });
   box.innerHTML =
     out +

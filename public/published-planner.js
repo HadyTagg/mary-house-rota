@@ -253,7 +253,7 @@ function publicationGroups(p,legacyDirectory,viewerPerson,compact,includeStaffId
     }
   }
   for (const b of p.agencyDuties ?? []) {
-    if (!people.has(b.person)) people.set(b.person,{id:b.person,name:"Agency · "+b.name,days:Array.from({length:7},()=>[])});
+    if (!people.has(b.person)) people.set(b.person,{id:b.person,agency:true,name:"Agency · "+b.name,days:Array.from({length:7},()=>[])});
     const entry={kind:b.kind,time:b.time};
     people.get(b.person).days[b.day-week*7].push(entry);
     dutyRoles.set(entry,b.role);
@@ -264,7 +264,7 @@ function publicationGroups(p,legacyDirectory,viewerPerson,compact,includeStaffId
   const groups = orderedPlannerRoles(labels, p.plannerRoleOrder).map(role=>{
     const staff=[];
     for (const person of people.values()) {
-      const label={name:person.name,...(includeStaffIds ? {id:person.id} : {}),...(viewerPerson===person.id ? {self:true} : {})};
+      const label={name:person.name,...(person.agency ? {agency:true} : {}),...(includeStaffIds ? {id:person.id} : {}),...(viewerPerson===person.id ? {self:true} : {})};
       if (p.intervalsVersion>=14) {
         const days=person.days.map((cell,i)=>cell.filter(entry=>
           (dutyRoles.get(entry) ?? person.dayRoles?.[i] ?? person.role)===role.id));

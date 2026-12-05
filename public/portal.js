@@ -113,7 +113,7 @@ function grid() {
         (p) =>
           (!filter || g.role === filter) &&
           matches(p.name),
-      ).sort(comparePlannerStaff),
+      ).sort((a,b)=>Number(!!a.agency)-Number(!!b.agency) || comparePlannerStaff(a,b)),
     }))
     .filter((g) => g.staff.length);
   const cols = Array.from({ length: 7 }, (_, i) => week * 7 + i);
