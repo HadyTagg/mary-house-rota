@@ -18,8 +18,14 @@ def run(page, manager, second, other, reader, staff, navigate, request, decision
 
     def section(view, name):
         return view.locator(".cover-scroll tbody").filter(has=view.get_by_role("rowheader", name=name, exact=True))
+    decision("overviewRoles", rolesByBand={band:["Support worker","Registered nurse","Chef"]
+             for band in ["Early","Late","Night","Daily"]})
     navigate(second, "/overview?week=1")
-    expect(section(other, "Daily cover").get_by_role("rowheader", name="Chef", exact=True)).to_be_visible()
+    for band in ["Early","Late","Night","Daily cover"]:
+        expect(section(other,band).locator('th[scope="row"]')).to_have_text(["Chef","Registered Nurse","Support Worker"])
+    section(other,"Daily cover").locator('[data-cover-index="2"]').click()
+    expect(other.locator("#drawer .cover-detail h3")).to_have_text(["Chef","Registered Nurse"])
+    act(other,"close")
     navigate(page, "/settings?week=1")
     act(manager, "overviewRoles")
     selections = {"Early":["Chef"], "Late":["Registered nurse"], "Night":[], "Daily":["Chef"]}

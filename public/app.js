@@ -700,8 +700,10 @@ function agreementWarning(c) {
 }
 let overviewWeek;
 const careRoles = ["Registered nurse", "Senior support", "Support worker"];
-function overviewRole(role) {
-  return role === null ? "Female staff" : roleText(role);
+function sortedOverviewRoles(ids) {
+  return Array.from(ids, id => ({id, name: id === null ? "Female staff" : roleText(id)}))
+    .sort((a, b) => Number(a.id === null) - Number(b.id === null) ||
+      a.name.localeCompare(b.name, "en-GB", {sensitivity:"base"}));
 }
 function coverRange(intervals, key) {
   const values = intervals.map(interval => interval[key]);
@@ -771,7 +773,7 @@ function overviewView() {
       const label = shortfall ? "Short" : checked ? "Met" : "No target";
       return coverStatusCell(band, i, label);
     }).join("");
-    const rows = [...visible].map(role => '<tr><th scope="row">'+esc(overviewRole(role))+'</th>'+
+    const rows = sortedOverviewRoles(visible).map(({id:role, name}) => '<tr><th scope="row">'+esc(name)+'</th>'+
       shifts.map(shift => {
         const spans = shift.get(role);
         if (!spans?.length || (role === null && !spans.some(s => s.need))) return '<td>—</td>';
@@ -791,15 +793,16 @@ function showCoverBreakdown(band, index) {
   const shift = overviewWeek[band][index];
   const visible = new Set(overviewRolesFor(band, overviewWeek[band]));
   const sections = [];
-  for (const [role, spans] of shift) {
+  for (const {id:role, name} of sortedOverviewRoles(shift.keys())) {
+    const spans = shift.get(role);
     if (!spans.some(s => s.need || (role !== null && s.have))) continue;
     const hidden = role !== null && !visible.has(role);
     if (hidden && !spans.some(s => s.have < s.need)) continue;
-    sections.push('<section class="cover-detail"><h3>'+esc(overviewRole(role))+'</h3>'+
+    sections.push('<section class="cover-detail"><h3>'+esc(name)+'</h3>'+
       (hidden ? '<p class="sub">Shortfall in a role outside your selection</p>' : '')+
       spans.map(s => '<p><span>'+(band === "Daily" ? "Available / daily target" : short(dayOfMinute(s.start))+' · '+clock(s.start)+'–'+
         (dayOfMinute(s.end) !== dayOfMinute(s.start) ? short(dayOfMinute(s.end))+' ' : '')+clock(s.end))+
-        (s.need && s.roles?.length ? '<br><small>Counting roles: '+s.roles.map(id=>esc(roleText(id))).join(", ")+'</small>' : "")+'</span>'+
+        (s.need && s.roles?.length ? '<br><small>Counting roles: '+sortedOverviewRoles(s.roles).map(r=>esc(r.name)).join(", ")+'</small>' : "")+'</span>'+
         '<strong class="'+(s.have < s.need ? 'cover-short' : '')+'">'+s.have+
         (s.need ? ' / '+s.need+(s.have < s.need ? ' ↓' : ' ✓') : ' · No target')+'</strong></p>').join("")+'</section>');
   }
