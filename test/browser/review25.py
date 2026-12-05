@@ -102,10 +102,10 @@ def workflows(page,v,second,other,reader,staff,navigate,request,decision):
         v.locator("#targetDay").fill(iso(7))
         expect(nurse).to_have_value("1");expect(female).to_have_value("1");expect(counts).to_be_checked()
         save=v.locator('[data-action="commitDecision"]').element_handle()
-        save.click();save.wait_for_element_state("hidden");expect(v.get_by_text("Staffing targets saved",exact=True)).to_be_visible()
+        save.click();save.wait_for_element_state("hidden");expect(v.get_by_text("Shift Staffing Targets saved",exact=True)).to_be_visible()
         band.select_option("Late");expect(nurse).to_have_value("2");expect(v.locator("#targetDay")).to_have_value(iso(0))
         save=v.locator('[data-action="commitDecision"]').element_handle()
-        save.click();save.wait_for_element_state("hidden");expect(v.get_by_text("Staffing targets saved",exact=True)).to_be_visible()
+        save.click();save.wait_for_element_state("hidden");expect(v.get_by_text("Shift Staffing Targets saved",exact=True)).to_be_visible()
         settings("rules");v.locator("#targetDay").fill(iso(7));expect(nurse).to_have_value("1")
         day_view(7)
         for where in ["#drawer","#content"]:

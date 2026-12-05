@@ -97,7 +97,7 @@ def run(page,staff,base,manager,api,state,decision,allocation,payroll,report,pub
         if covered:expect(preview).to_contain_text("No new or worsened staffing shortfall")
         else:
             expect(preview).to_contain_text("12:00–14:00");expect(preview).to_contain_text("0 of 1")
-        expect(preview).not_to_contain_text("No staffing target")
+        expect(preview).not_to_contain_text("No shift staffing target")
         commit(page);dayview(day)
         if covered:expect(page.locator(".issue-card")).to_have_count(0)
         else:

@@ -9,7 +9,7 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     week = next_future_week()
     day = week * 7
     navigate(page, f"/checks?week={week}")
-    expect(manager.locator(".checks-empty")).to_have_text("No staffing targets apply this week.")
+    expect(manager.locator(".checks-empty")).to_have_text("No shift staffing targets apply this week.")
     for band in ["Early", "Late"]:
         decision("target", day=day, band=band, counts={"Registered nurse": 1})
         decision("target", day=day + 1, band=band, counts={"Registered nurse": 0})
@@ -20,7 +20,7 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     late_button = manager.locator(f'[data-edit="{late["id"]}"]')
     expect(late_button).to_be_visible()
     expect(open_cover).to_have_count(0)
-    for offset, message in [(0,"All staffing targets met."),(1,"No staffing targets apply on this date.")]:
+    for offset, message in [(0,"All shift staffing targets met."),(1,"No shift staffing targets apply on this date.")]:
         manager.locator(f'thead [data-day="{day+offset}"]').click()
         expect(manager.locator("#drawer")).to_contain_text(message)
         act(manager,"close")

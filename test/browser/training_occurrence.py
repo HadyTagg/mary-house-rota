@@ -188,7 +188,7 @@ def journey(database, case, before):
             manager()
             v.locator(f'thead [data-day="{day}"]').click()
             if mode == "absent":
-                expect(v.locator("#drawer")).to_contain_text("All staffing targets met")
+                expect(v.locator("#drawer")).to_contain_text("All shift staffing targets met")
                 expect(v.locator(".dayline")).to_contain_text("07:30–14:40")
             else:
                 gap = "10:00–10:05" if mode == "full" else "10:01–10:04"

@@ -5,7 +5,7 @@ Baseline 1.17.0 used separate shift, account and decision logs. The searchable h
 | Area | Events and evidence |
 | --- | --- |
 | Planner and reports | Manager workspace data requests, tab and week opens, date details, staff profiles, sessions, payroll period/person/version and print requests. Published planner navigation reads the whole week once. The polling endpoint returns only the version. |
-| Schedule and workforce | Shift creation, editing and withdrawal, effective contracts, agreements, roles, profiles, archive/restore, staffing targets, shift times and weekend settings. Before/after records retain IDs. Notes and private reasons use change markers. |
+| Schedule and workforce | Shift creation, editing and withdrawal, effective contracts, agreements, roles, profiles, archive/restore, shift staffing targets, shift times and weekend settings. Before/after records retain IDs. Notes and private reasons use change markers. |
 | Leave and training | Original and adjusted bookings, attendance, paid hours, withdrawals and group changes. A partial attendance test produced a 60-minute attendance event. |
 | Publication and bulk | Publication version and week. Copy week duplicates planned assignments to a selected destination, validates the whole operation and groups individual shift events by operation ID. |
 | Payroll | Period configuration, sign-off, unlock with reason and re-sign. A locked-period leave request, unlock and successful leave booking were separately verified. |

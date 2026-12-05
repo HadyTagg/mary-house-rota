@@ -15,7 +15,7 @@ def run(page, view, second, other, reader, staff, navigate, request, decision):
     sunday = view.locator('[data-cover-band="Night"][data-cover-index="6"]')
     expect(sunday).to_have_text("Short")
     sunday.click()
-    edit = view.get_by_role("button", name="Edit staffing targets · Mon 14 Dec")
+    edit = view.get_by_role("button", name="Edit Shift Staffing Targets · Mon 14 Dec")
     edit.click()
     expect(view.locator("#targetDay")).to_have_value("2026-12-14")
     expect(view.get_by_role("spinbutton", name="Registered Nurse", exact=True)).to_have_value("2")

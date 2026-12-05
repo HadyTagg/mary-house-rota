@@ -150,7 +150,7 @@ test("a same-date amendment wins for staffing rules, shift times, Friday premium
   }
 });
 
-test("effective staffing targets in older ledgers count in checks and publication without seeded minima", async () => {
+test("effective shift staffing targets in older ledgers count in checks and publication without seeded minima", async () => {
   const {staffing,targetFor} = await import("../public/core.js");
   const d=demoRota();
   assert.deepEqual(d.minima,[]);

@@ -604,7 +604,7 @@ function agencyForm(seed={}) {
   const showActual=(saved)=>{
     const status=$("#agencyStatus").value;
     $("#agencyStatusInfo").textContent=statusInfo[status];
-    $("#agencyFemaleLabel").textContent=status==="Requested" ? "Request a worker who meets the female staffing target" : "Agency confirmed eligibility for the female staffing target";
+    $("#agencyFemaleLabel").textContent=status==="Requested" ? "Request a worker who meets the female shift staffing target" : "Agency confirmed eligibility for the female shift staffing target";
     $("#agencyActual").innerHTML=status!=="Attended" ? "" : ranges({day:readDay("agencyDay"),parts:readParts()}).map(([lo,hi],i)=>{
       const span=saved ? saved.find(([s,e])=>lo<=s && e<=hi) : [lo,hi];
       return pair(i,span ? clock(span[0]) : "",span ? clock(span[1]) : "",true);
@@ -1045,8 +1045,8 @@ function showCoverBreakdown(band, index) {
   const day = week*7+index;
   const tightest=limitingCoverInterval([...shift.values()].flat());
   const targetDay=tightest ? dayOfMinute(tightest.start) : day;
-  panel(band === "Daily" ? "Daily cover" : esc(shiftLabel(band,day))+" shift", long(day), sections.join("") || '<p>No staffing targets apply and no roles are selected for this section.</p>',
-    '<button class="btn" data-action="rules" data-target-band="'+band+'" data-target-day="'+targetDay+'">'+I("shield")+'Edit staffing targets'+
+  panel(band === "Daily" ? "Daily cover" : esc(shiftLabel(band,day))+" shift", long(day), sections.join("") || '<p>No shift staffing targets apply and no roles are selected for this section.</p>',
+    '<button class="btn" data-action="rules" data-target-band="'+band+'" data-target-day="'+targetDay+'">'+I("shield")+'Edit Shift Staffing Targets'+
     (targetDay!==day ? ' · '+short(targetDay) : '')+'</button>');
 }
 function checks() {
@@ -1068,7 +1068,7 @@ function checks() {
       message="No current staffing gaps. Checks show current and upcoming cover.";
       icon="cal";
     } else if (!Array.from({length:last-first+1},(_,i)=>first+i).some(day=>hasStaffingTargetOnDay(data,day))) {
-      message=first===week*7 ? "No staffing targets apply this week." : "No staffing targets apply for the rest of this week.";
+      message=first===week*7 ? "No shift staffing targets apply this week." : "No shift staffing targets apply for the rest of this week.";
       icon="cal";
     }
     empty='<p class="checks-empty">'+I(icon)+message+'</p>';
@@ -1583,7 +1583,7 @@ function impact() {
           )
           .join("<br>")
       : !targetDays.length
-        ? "No staffing target is set for this role."
+        ? "No shift staffing target is set for this role."
         : "With this shift, the " +
           esc(roleText(shiftRole)) +
           " minimum is met for " +
@@ -1902,7 +1902,7 @@ function dayPanel(d) {
     long(d),
     "Day view",
     (d < londonDay() ? "" : "<h3>Cover intervals</h3>" +
-      (gapCards ? '<div class="day-gaps">'+gapCards+'</div>' : '<div class="impact">'+(hasStaffingTargetOnDay(data,d) ? "All staffing targets met." : "No staffing targets apply on this date.")+'</div>') +
+      (gapCards ? '<div class="day-gaps">'+gapCards+'</div>' : '<div class="impact">'+(hasStaffingTargetOnDay(data,d) ? "All shift staffing targets met." : "No shift staffing targets apply on this date.")+'</div>') +
       dailyTargetsMet(coverage.details.filter(s=>s.day===d),false)) +
       "<h3>" +
       countLabel(sh.length+agencies.filter(agencyOnDuty).length, "scheduled shift", "scheduled shifts") + "</h3>" +
@@ -2560,7 +2560,7 @@ function confirmShiftTypeDeletion(id) {
   const name=shiftLabel(id,londonDay());
   decisionForm("Delete "+esc(name)+"?", "Shift types",
     "<p>This removes the type from new staff and agency bookings. Existing bookings, including future shifts, keep their names, hours and staffing cover.</p>"+
-    (shiftBands.includes(id) ? "<p>You can still manage this staffing target and its hours in Settings.</p>" : ""),
+    (shiftBands.includes(id) ? "<p>You can still manage this shift staffing target and its hours in Settings.</p>" : ""),
     ()=>({type:"deleteShiftType",id}),decisionActions("Delete shift type","trash","btn danger"));
 }
 function shiftTypeForm(id) {
@@ -2627,7 +2627,7 @@ function targetForm(day = week * 7, band = "Early") {
       '<p class="sub target-next" id="'+id+'Next">From '+dateLabel(next,{weekday:"short",day:"numeric",month:"short",year:"numeric"})+' · '+then+'</p>';
   }
   decisionForm(
-    "Staffing targets",
+    "Shift Staffing Targets",
     "Effective date",
     dateField("From date", "targetDay", day) +
       select(
@@ -2658,7 +2658,7 @@ function targetForm(day = week * 7, band = "Early") {
         .join("") +
       '</fieldset>'+(band === "Daily" ? '<p class="sub">Daily cover counts distinct people with confirmed working time.</p>' : ''),
     () => {
-      if (!edits.size) throw Error("Change a staffing target before saving.");
+      if (!edits.size) throw Error("Change a shift staffing target before saving.");
       return {
         type: "target",
         day:readDay("targetDay"),
@@ -2815,7 +2815,7 @@ function settingsView() {
     group("Rota planning",
       item("Shift types", "Name the shifts used on the rota and create new shift types.", button("Manage shift types", "shiftTypes", "clock")) +
       item("Shift times", "Default start and finish times for each shift.", button("Edit shift times", "shiftSettings", "clock")) +
-      item("Staffing targets", "Required cover by role and minimum female staffing for each shift.", button("Edit staffing targets", "rules", "shield")) +
+      item("Shift Staffing Targets", "Required cover by role and minimum female staffing for each shift.", button("Edit Shift Staffing Targets", "rules", "shield")) +
       item("Shift overview", "Choose the roles shown for each shift and daily cover.", button("Choose overview roles", "overviewRoles", "overview"))) +
     group("Payroll",
       item("Payroll period", periodLabel(start,start+periodWeeks), button("Edit payroll period", "editPeriod", "cal")) +
@@ -3459,7 +3459,7 @@ document.addEventListener("click", async (ev) => {
         formChanged = [...targetDrafts.values()].some(draft=>draft.edits.size);
         render(true);
         targetForm(input.day,input.band);
-        toast("Staffing targets saved");
+        toast("Shift Staffing Targets saved");
         return;
       }
       if (["shiftType","deleteShiftType"].includes(input.type)) {

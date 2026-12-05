@@ -113,7 +113,7 @@ def workflows(page,v,second,other,reader,staff,navigate,request,decision):
         expect(v.locator('[name="femaleRoles"][value="Registered nurse"]')).to_be_checked()
         expect(v.get_by_role("spinbutton",name="Chef",exact=True)).to_have_value("2")
         act(v,"commitDecision")
-        expect(v.get_by_text("Staffing targets saved",exact=True)).to_be_visible()
+        expect(v.get_by_text("Shift Staffing Targets saved",exact=True)).to_be_visible()
         v.locator("#targetDay").fill(iso(0))
         expect(v.locator("#femaleMinimum")).to_have_value("0")
         expect(v.get_by_role("spinbutton",name="Registered Nurse",exact=True)).to_have_value("0")

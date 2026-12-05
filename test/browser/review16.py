@@ -68,7 +68,7 @@ def workflows(page,v,signer,b,reader,staff,navigate,request,decision):
         second=other if day!=14 else alloc("MH030",day+1,"Early",450,870)
         edit(a);v.locator("#end0").fill("12:00")
         edit(second,signer,b);b.locator("#end0").fill("12:00")
-        for view in [v,b]:expect(view.locator("#impact")).to_contain_text("minimum is met" if view==v or day!=14 else "No staffing target")
+        for view in [v,b]:expect(view.locator("#impact")).to_contain_text("minimum is met" if view==v or day!=14 else "No shift staffing target")
         save(b)
         if day!=14:
             baseline=state();act(v,"save")

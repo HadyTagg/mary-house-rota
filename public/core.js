@@ -2532,7 +2532,7 @@ export function applyDecision(data, input, actor, stamp) {
       const f = input.female;
       if (!shiftBands.includes(input.band) || !f || !integer(f.minimum,100) || !Array.isArray(f.roles) ||
           (f.minimum > 0 && !f.roles.length))
-        throw Error("Choose at least one counting role for a positive female staffing target and enter a whole number from 0 to 100.");
+        throw Error("Choose at least one counting role for a positive female shift staffing target and enter a whole number from 0 to 100.");
       const known = roleList(data);
       const previous = femaleTargetFor(data,input.day,input.band);
       if (f.roles.some(id => !known.some(r => r.id === id && (!r.archived || previous.roles.includes(id)))))
