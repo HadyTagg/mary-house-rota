@@ -16,7 +16,6 @@ let backing = fresh(),
   loginState = null,
   address = "/";
 try {
-  backing = JSON.parse(localStorage.getItem(storeKey)) || backing;
   loginState = JSON.parse(sessionStorage.getItem(authKey));
 } catch {}
 async function demoVerifier(password, salt) {
@@ -51,13 +50,66 @@ async function demoMatches(a, p) {
     ? a.pass === p
     : a.pass?.hash === (await demoVerifier(p, a.pass.salt));
 }
-const save = () => {
+// Keep existing local snapshots readable. Larger previews spill into IndexedDB.
+const databaseMarker = "@mary-house-indexeddb";
+let databaseBacked = false;
+async function databaseRecord(value) {
+  const db = await new Promise((resolve, reject) => {
+    const open = indexedDB.open("Mary House rota previews", 1);
+    open.onupgradeneeded = () => open.result.createObjectStore("rotas");
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => resolve(open.result);
+  });
   try {
-    localStorage.setItem(storeKey, JSON.stringify(backing));
-  } catch {
-    throw Object.assign(Error("The browser could not save the rota. This change has not been recorded."),{status:507});
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction("rotas", value === undefined ? "readonly" : "readwrite");
+      const records = tx.objectStore("rotas");
+      const request = value === undefined ? records.get(storeKey) : records.put(value, storeKey);
+      tx.oncomplete = () => resolve(request.result);
+      tx.onabort = () => reject(tx.error);
+    });
+  } finally {
+    db.close();
   }
-};
+}
+async function readSaved() {
+  const local = localStorage.getItem(storeKey);
+  if (local !== null && local !== databaseMarker) {
+    databaseBacked = false;
+    return JSON.parse(local);
+  }
+  // A full origin may have no space for even a marker on its first save.
+  let saved;
+  try {
+    saved = await databaseRecord();
+  } catch (error) {
+    if (local === databaseMarker || databaseBacked ||
+        !["ReferenceError", "SecurityError", "InvalidStateError"].includes(error?.name)) throw error;
+  }
+  databaseBacked = saved !== undefined;
+  if (local === databaseMarker && !databaseBacked) throw Error("Missing saved preview");
+  return saved;
+}
+async function save() {
+  try {
+    if (!databaseBacked) {
+      try {
+        localStorage.setItem(storeKey, JSON.stringify(backing));
+        return;
+      } catch (error) {
+        if (!["QuotaExceededError", "NS_ERROR_DOM_QUOTA_REACHED", "SecurityError"].includes(error.name)) throw error;
+      }
+    }
+    await databaseRecord(backing);
+    if (!databaseBacked && localStorage.getItem(storeKey) !== null) {
+      // Only switch an existing snapshot after the database transaction commits.
+      localStorage.setItem(storeKey, databaseMarker);
+    }
+    databaseBacked = true;
+  } catch {
+    throw Object.assign(Error("The browser could not save the rota. Allow browser storage or free up disk space, then retry the change."), {status:507});
+  }
+}
 const remember = (s) => {
   if (s) s.expires ??= Date.now() + sessionLifetimeSeconds * 1000;
   loginState = s;
@@ -92,6 +144,7 @@ function draw(path,restoring=false) {
     .replace("__MARY_ROUTE__", () => JSON.stringify(address));
   document.querySelector("#screen").replaceChildren(frame);
 }
+let requestQueue = Promise.resolve();
 const simulator = (window.MarySimulator = {
   path: () => address.split("?")[0],
   search: () => address.split("?")[1] || "",
@@ -103,7 +156,10 @@ const simulator = (window.MarySimulator = {
   },
   fetch(raw, init = {}) {
     const run = () => previewRequest(raw,init);
-    return navigator.locks ? navigator.locks.request(storeKey,run) : run();
+    if (navigator.locks) return navigator.locks.request(storeKey,run);
+    const result = requestQueue.then(run);
+    requestQueue = result.catch(() => {});
+    return result;
   },
 });
 function demoEvent(a,event){
@@ -148,22 +204,21 @@ function demoSearch(input,a){
 async function previewRequest(raw, init) {
     try {
       try {
-        const stored = localStorage.getItem(storeKey);
-        backing = stored ? JSON.parse(stored) : fresh();
+        backing = (await readSaved()) ?? fresh();
       } catch {
-        throw Error("The saved preview could not be read. Open it in the browser where the rota was saved.");
+        throw Error("The saved preview could not be read. Open the HTML file in the same browser and allow browser storage.");
       }
       const u = new URL(raw, "https://preview.invalid"),
         r = u.pathname.slice(5),
         x = init.body ? JSON.parse(init.body) : {},
         a = identity();
-      if(!backing.audit){demoEvent(null,{action:"Audit coverage began"});save();}
+      if(!backing.audit){demoEvent(null,{action:"Audit coverage began"});await save();}
       let result = { ok: true };
       const d = backing.rota;
       if (!d.people.length && !d.shifts.length && d.minima.length) {
-        d.minima=[]; save();
+        d.minima=[]; await save();
       }
-      if (d.ledger.reliefTeams) { migrateShiftKinds(d.ledger,d.shifts); save(); }
+      if (d.ledger.reliefTeams) { migrateShiftKinds(d.ledger,d.shifts); await save(); }
       if (r === "login") {
         const acct = backing.accounts.find(
           (v) =>
@@ -174,10 +229,10 @@ async function previewRequest(raw, init) {
         );
         if (!acct || !(await demoMatches(acct, x.password)))
           reject("Username or password incorrect.", 401);
-        demoEvent(acct,{action:"Sign in"});save();
+        demoEvent(acct,{action:"Sign in"});await save();
         remember({ username: acct.username, revision: acct.revision });
       } else if (r === "logout") {
-        demoEvent(a,{action:"Sign out"});save();
+        demoEvent(a,{action:"Sign out"});await save();
         remember(null);
       } else {
         if (!a)
@@ -204,7 +259,7 @@ async function previewRequest(raw, init) {
           a.temporary = false;
           delete a.deadline;
           a.revision++;
-          save();
+          await save();
           remember({ username: a.username, revision: a.revision });
         } else {
           if (a.temporary) reject("Set your own password.", 403);
@@ -214,7 +269,7 @@ async function previewRequest(raw, init) {
               const issue = latestPublication(d.ledger,week);
               result = issue ? {week,published:true,version:issue.version} : {week,published:false};
             } else {
-              demoEvent(a,{action:"View published planner",first:week*7,last:week*7+6});save();
+              demoEvent(a,{action:"View published planner",first:week*7,last:week*7+6});await save();
               result=publishedWeek(d,week,undefined,a.person,u.searchParams.get("layout")==="compact");
             }
           } else {
@@ -224,9 +279,9 @@ async function previewRequest(raw, init) {
             const recovered=d.ledger.actuals.some(r=>r.wholeShiftAbsent && !r.duties && !r.beforeDeparture?.intervals) &&
               recoverPayrollDuties(d.ledger,[...backing.audit].reverse());
             if (recovered) d.ledger.rev++;
-            if (upgradeLedger(d.ledger,d.shifts) || aligned || changedLeave || recovered) save();
-            if(r==="audit"){result=demoSearch(x,a);save();}
-            else if(r==="view"){if (!x.operation || !backing.audit.some(e=>e.operation===x.operation && e.actor?.id===a.auditId && e.action==="View "+x.view && e.outcome==="completed")) demoEvent(a,{...(x.operation?{operation:x.operation}:{}),action:"View "+x.view,first:x.first,last:x.last,people:[x.person].filter(Boolean),record:typeof x.record==="string" ? x.record.slice(0,100) : undefined});save();}
+            if (upgradeLedger(d.ledger,d.shifts) || aligned || changedLeave || recovered) await save();
+            if(r==="audit"){result=demoSearch(x,a);await save();}
+            else if(r==="view"){if (!x.operation || !backing.audit.some(e=>e.operation===x.operation && e.actor?.id===a.auditId && e.action==="View "+x.view && e.outcome==="completed")) demoEvent(a,{...(x.operation?{operation:x.operation}:{}),action:"View "+x.view,first:x.first,last:x.last,people:[x.person].filter(Boolean),record:typeof x.record==="string" ? x.record.slice(0,100) : undefined});await save();}
             else if (r === "rota") result = { ...d, actor: a.username };
             else if (r==="decision-status") result={receipt:backing.receipts?.[a.username+"/"+x.operation]?.result ?? null};
             else if (r === "decision") {
@@ -252,7 +307,7 @@ async function previewRequest(raw, init) {
               result=decisionReceipt(next,x);
               if (x.operation) (backing.receipts??={})[key]={signature,result};
               backing.rota = next;
-              save();
+              await save();
             } else if (r === "shift") {
               Object.assign(x, { status: "Confirmed", reason: x.reason ?? "", credit: shiftCredit(x.parts) });
               const done = existingOperation(d.ledger, x, a.username);
@@ -274,7 +329,7 @@ async function previewRequest(raw, init) {
               d.shifts = d.shifts.filter((v) => v.id !== s.id).concat(s);
               d.ledger.rev++;
               for(const event of savedShiftEvents(before,auditSnapshot(d),s,prior,x.operation||crypto.randomUUID()))demoEvent(a,event);
-              save();result = s;
+              await save();result = s;
             } else if (r === "accounts" && !init.body) {
               result = {
                 accounts: backing.accounts.map((v) => ({
@@ -351,7 +406,7 @@ async function previewRequest(raw, init) {
               } else reject("Unknown account action.");
               demoEvent(a,{action:"Account "+x.action,type:"account",record:target.auditId??(target.auditId=crypto.randomUUID()),target:username,names:[d.people.find(p=>p.id===target.person)?.name ?? target.name],people:[target.person].filter(Boolean)});
               target.revision++;
-              save();
+              await save();
             } else reject("Unknown request.", 404);
           }
         }
@@ -363,8 +418,8 @@ async function previewRequest(raw, init) {
       };
     } catch (e) {
       try{
-        backing=JSON.parse(localStorage.getItem(storeKey));
-        if(backing){const r=new URL(raw,"https://preview.invalid").pathname.slice(5);
+        backing=await readSaved();
+        if(backing && e.status !== 507){const r=new URL(raw,"https://preview.invalid").pathname.slice(5);
           const x=init.body?JSON.parse(init.body):{};
           const scope=r==="decision" && x.type==="booking" ? bookingRejection(backing.rota,x) : {};
           const person=x.person;
@@ -373,8 +428,9 @@ async function previewRequest(raw, init) {
           const shiftScope=rejectedShiftScope(backing.rota,r,x);
           demoEvent(r==="login"?null:identity(),{action:r==="decision"?x.type:r==="shift"?(x.id?"Edit shift":"Add shift"):r,
             ...(typeof x.operation==="string" && /^[\w-]{1,100}$/.test(x.operation) ? {operation:x.operation} : {}),attemptedUsername:r==="login"?x.username:undefined,
-            outcome:r==="login" || e.status>=500 ? "failed" : "blocked",first:x.day,last:x.day,explanation:e.conflictScope?(e.conflictExplanation ?? "Overlapping duties"):/lock/i.test(e.message)?"Payroll locked":e.code==="STALE" || e.status===409?"Stale revision":undefined,people:[person].filter(Boolean),names:backing.rota.people.filter(p=>p.id===person).map(p=>p.name),...scope,...workforceScope,...trainingScope,...shiftScope,...rejectedConflictScope(e.conflictScope,shiftScope.spans ? shiftScope : scope)});save();}
+            outcome:r==="login" || e.status>=500 ? "failed" : "blocked",first:x.day,last:x.day,explanation:e.conflictScope?(e.conflictExplanation ?? "Overlapping duties"):/lock/i.test(e.message)?"Payroll locked":e.code==="STALE" || e.status===409?"Stale revision":undefined,people:[person].filter(Boolean),names:backing.rota.people.filter(p=>p.id===person).map(p=>p.name),...scope,...workforceScope,...trainingScope,...shiftScope,...rejectedConflictScope(e.conflictScope,shiftScope.spans ? shiftScope : scope)});await save();}
       }catch{}
+      backing ??= fresh();
       return {
         ok: false,
         status: e.status || (e.code === "STALE" ? 409 : 422),
@@ -411,4 +467,8 @@ window.addEventListener("message", async (e) => {
 window.addEventListener("pageshow", (e) => {
   if (e.persisted) draw("/");
 });
-draw(history.state?.rotaRoute ?? (history.state?.signedReport ? "/manager" : "/"),true);
+async function openPreview() {
+  try { backing = (await readSaved()) ?? backing; } catch { /* Requests report storage errors in the workspace. */ }
+  draw(history.state?.rotaRoute ?? (history.state?.signedReport ? "/manager" : "/"),true);
+}
+openPreview();

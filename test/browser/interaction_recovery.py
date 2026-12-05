@@ -160,7 +160,7 @@ def preview_password_retry(page, view, signer, other, reader, staff, navigate, r
       Storage.prototype.setItem = function(key,value) {
         if (this === localStorage) {
           Storage.prototype.setItem = write;
-          throw new DOMException("Storage temporarily full", "QuotaExceededError");
+          throw new DOMException("Storage temporarily unavailable", "UnknownError");
         }
         return write.call(this,key,value);
       };
