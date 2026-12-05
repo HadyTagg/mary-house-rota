@@ -474,6 +474,11 @@ export function femaleTargetFor(data, day, band) {
   const latest = latestEffective(data.ledger.targets, day, "day", entry => entry.female && entry.band === band);
   return latest?.female ?? { minimum: 0, roles: [] };
 }
+export function hasStaffingTargetOnDay(data, day) {
+  const roles = roleList(data);
+  return overviewBands.some(band => femaleTargetFor(data,day,band).minimum > 0 ||
+    roles.some(role => targetFor(data,day,band,role.id) > 0));
+}
 export function matchesStaffingGap(data, gap, person, role) {
   if (gap.check !== "female") return role === gap.role;
   return data.ledger.profiles?.[person]?.sex === "Female" && gap.roles.includes(role);

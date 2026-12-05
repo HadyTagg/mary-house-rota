@@ -18,6 +18,10 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     late_button = manager.locator(f'[data-edit="{late["id"]}"]')
     expect(late_button).to_be_visible()
     expect(open_cover).to_have_count(0)
+    for offset, message in [(0,"All staffing targets met."),(1,"No staffing targets apply on this date.")]:
+        manager.locator(f'thead [data-day="{day+offset}"]').click()
+        expect(manager.locator("#drawer")).to_contain_text(message)
+        act(manager,"close")
     late_button.click()
     manager.locator("[data-withdraw]").click()
     manager.locator("#withdrawReason").fill("Fictional change to the Late rota")

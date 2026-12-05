@@ -41,10 +41,10 @@ import {
   clock,
   minutes,
   dateAt,
-  dateLabel,
+  dateLabel, validDay,
   hours,
   overviewBands, shiftStaffingOverview, activeStaffing, londonDay, quarter, fridayLongMinutes, gapOnDay, femaleTargetFor, matchesStaffingGap,
-  targetFor, nextStaffingTargetDay, limitingCoverInterval,
+  targetFor, nextStaffingTargetDay, limitingCoverInterval, hasStaffingTargetOnDay,
   affected,
   validate,
 } from "./core.js";
@@ -302,8 +302,8 @@ function render(keep = false) {
     '<div class="intro rota-intro"><div><div class="headingline"><h1>Weekly rota</h1></div>' +
     '<div class="sub rota-meta"><span>Mary House, Hastings</span>' + weekStatusBadge(period) + '</div></div>' +
     window.MaryAccess.weekNavigation(week, weekTitle()) +
-    (tab === "rota" && !period ? '<div class="actions">' + button("Copy week", "copyWeek", "copy") + button("Publish week", "publish", "publish", "btn emphasis") +
-      button("Add shift", "add", "plus", "btn primary") + '</div>' : "") +
+    (tab === "rota" && (!period || sh.some(s=>s.status==="Confirmed")) ? '<div class="actions">' + button("Copy week", "copyWeek", "copy") +
+      (period ? "" : button("Publish week", "publish", "publish", "btn emphasis") + button("Add shift", "add", "plus", "btn primary")) + '</div>' : "") +
     '<div class="metrics" role="group" aria-label="Week summary">' +
     metric("cal", sh.length, sh.length === 1 ? "scheduled shift" : "scheduled shifts", sh.length === 1 ? "Shift" : "Shifts",
       countLabel(new Set(sh.map(s => s.person)).size, "person", "people")) +
@@ -1210,7 +1210,7 @@ function editorForm(focus = true) {
     .join("");
   panel(
     a.id ? "Edit shift" : "Add shift",
-    short(a.day),
+    validDay(a.day) ? short(a.day) : "Choose a shift date",
     '<div id="impact"></div>' +
       '<div id="agreementException" hidden><label class="attendee"><input type="checkbox" id="overrideFirm">Override the listed firm restrictions for this shift</label>' +
       '<label class="field" id="exceptionReasonField" hidden>Manager reason<input id="exceptionReason" maxlength="500"></label></div>' +
@@ -1675,7 +1675,7 @@ function dayPanel(d) {
     long(d),
     "Day view",
     (d < londonDay() ? "" : "<h3>Cover intervals</h3>" +
-      (gapCards || '<div class="impact">All staffing targets met.</div>') +
+      (gapCards || '<div class="impact">'+(hasStaffingTargetOnDay(data,d) ? "All staffing targets met." : "No staffing targets apply on this date.")+'</div>') +
       coverage.details.filter(s=>s.day===d && s.band==="Daily" && s.have>=s.need).map(s=>
         '<p class="impact">Daily cover · '+esc(roleText(s.role))+" · "+s.have+" of "+s.need+"</p>").join("")) +
       "<h3>" +
@@ -2158,8 +2158,8 @@ function openPublish() {
       "Publish week",
       weekTitle(),
       '<p class="badge-line">' +
-        gaps().length +
-        " staffing gaps. Publishing freezes the current week.</p>" +
+        countLabel(gaps().length,"staffing gap","staffing gaps") +
+        ". Publishing freezes the current week.</p>" +
         issueConflicts(data, week)
           .map(agreementWarning)
           .join("") +
@@ -2182,9 +2182,8 @@ function publicationList() {
         " · " +
         esc(p.stamp.slice(0, 16).replace("T", " ")) +
         " UTC</summary><p>" +
-        p.gaps.length +
-        " gaps at publication · " +
-        esc(p.reason || "All targets met") +
+        countLabel(p.gaps.length,"gap","gaps") + " at publication" +
+        (p.reason ? " · "+esc(p.reason) : "") +
         "</p>" +
         p.gaps.concat(p.dailyMet ?? [])
           .map(
@@ -2416,7 +2415,7 @@ function paySourceButtons(entry) {
 function payEntryActions(entry) {
   if (!entry.id) return "";
   return '<div class="actions">'+(entry.creditOnly ? "" : paySourceButtons(entry))+
-    '<button class="btn" data-paycredit="'+esc(entry.id)+'" data-day="'+entry.day+'">' + I("clock") + 'Exceptional paid hours</button></div>';
+    '<button class="btn" data-paycredit="'+esc(entry.id)+'" data-pay-day="'+entry.day+'">' + I("clock") + 'Exceptional paid hours</button></div>';
 }
 function openExceptionalPay(id,day) {
   const person=selectedPerson;
@@ -2689,7 +2688,13 @@ document.addEventListener("click", async (ev) => {
   }
   if (cmd === "weekendSettings") { weekendSettings(); return; }
   if(cmd==="copyWeek"){
-    decisionForm("Copy allocated shifts",weekTitle(),dateField("Destination week","copyTo",(week+1)*7)+
+    if (!closePanel()) return;
+    let firstDestination=week+1;
+    let locked;
+    while ((locked=lockedPeriod(data.ledger,firstDestination*7))) {
+      firstDestination=locked.weeks;
+    }
+    decisionForm("Copy allocated shifts",weekTitle(),dateField("Destination week","copyTo",firstDestination*7)+
       "<p>Copy the planned shifts for the entire team. Leave, sickness and training are entered separately.</p>",
       ()=>({type:"copyWeek",week,to:weekOfDay(readDay("copyTo"))}), decisionActions("Copy week", "copy"));
     return;
@@ -2863,7 +2868,7 @@ document.addEventListener("click", async (ev) => {
     return;
   }
   if (cmd==="returnPayroll") { returnToPayroll(); return; }
-  if (b.dataset.paycredit) { openExceptionalPay(b.dataset.paycredit,Number(b.dataset.day)); return; }
+  if (b.dataset.paycredit) { openExceptionalPay(b.dataset.paycredit,Number(b.dataset.payDay)); return; }
   if (b.dataset.paytraining && closePanel()) {
     const [session,person,day]=JSON.parse(b.dataset.paytraining);
     openRecordWorkspace("training",day,person);
@@ -2872,14 +2877,16 @@ document.addEventListener("click", async (ev) => {
   }
   if (b.dataset.actual || b.dataset.payleave || b.dataset.shiftattendance || b.dataset.editleave) {
     const id=b.dataset.actual ?? b.dataset.payleave ?? b.dataset.shiftattendance ?? b.dataset.editleave;
-    const record=workedEntries(data).get(id);
+    const records=workedEntries(data);
+    const record=records.get(id);
     if (!record || !closePanel()) return;
     const linked=bookingFor(data,id,b.dataset.payleave ? (record.pairedLeave ? "Annual leave" : record.absence?.category ?? record.category) :
       record.pairedLeave ? "Sick leave" : undefined);
     if (b.dataset.editleave) editRecordedHours(id,true);
     else if (b.dataset.payleave) {
-      const entry=recordedLeaveEntry(record);
-      openRecordWorkspace("leave",entry?.rows[0].day ?? record.day,record.person);
+      const row=linked && datedLeaveRows(linked,records).find(r=>r.key===id || r.shift===id);
+      const leaveDay=linked?.week!=null ? linked.week*7 : row?.day ?? recordedLeaveEntry(record)?.rows[0].day ?? record.day;
+      openRecordWorkspace("leave",leaveDay,record.person);
       if (linked) openBooking(linked); else openRecordedLeave(id);
     } else {
       const shift=data.shifts.find(s=>s.id===id);
@@ -3213,7 +3220,7 @@ function sessionTime(s) {
     ? bookedTrainingDuration(s) + " · direct entry"
     : clock(s.start) + "–" + clock(s.end);
 }
-function dateField(label,id,day) { return field(label,id,isoDay(day),"date","required"); }
+function dateField(label,id,day) { return field(label,id,validDay(day) ? isoDay(day) : "","date","required"); }
 function readDay(id) { return dayFromDateInput($("#"+id).valueAsNumber); }
 const command = (text, attr, id, icon) =>
   '<button class="btn" data-' +
@@ -4173,7 +4180,10 @@ function leaveForm(id, booking, shift) {
 }
 function openBooking(b) {
   const target=b.category==="Sick leave" ? "rota" : "leave";
-  if (tab!==target) openRecordWorkspace(target,b.rows[0].day,b.person);
+  if (tab!==target) {
+    const day=target==="leave" ? datedLeaveRows(b,workedEntries(data))[0].day : b.rows[0].day;
+    openRecordWorkspace(target,day,b.person);
+  }
   const period = bookingLockedPeriod(data,b.person,b.rows);
   if (period) {
     const rows=datedLeaveRows(b,workedEntries(data));

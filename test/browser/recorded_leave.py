@@ -1,7 +1,7 @@
 """Check the Leave and Payroll routes for the same full-day and part-day absence."""
 from playwright.sync_api import expect, sync_playwright
 from findings import act, commit, disposable_server, launch_browser
-from review13 import with_accounts
+from review13 import iso, with_accounts
 
 
 def run(page, manager, signer, other, reader, staff, navigate, request, decision):
@@ -63,6 +63,10 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
         expect(manager.locator("#payPerson")).to_have_value(person)
         expect(manager.locator(".period-dates")).to_have_text(original_period)
 
+    def day_reads():
+        return [r["id"] for r in request(page,"audit",dict(action="View day",export=True))["rows"]]
+
+    previous_reads=day_reads()
     manager.locator(f'[data-paycredit="{shift["id"]}"]').click()
     current_tab("payroll")
     expect(drawer.locator("select,input[type=time],textarea")).to_have_count(0)
@@ -70,6 +74,7 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     drawer.locator("#extraReason").fill("Approved additional hour")
     commit(manager)
     state=request(page,"rota")
+    assert day_reads()==previous_reads
     assert record==next(a for a in state["ledger"]["actuals"] if a["id"]==shift["id"])
     line=manager.locator(".dayline").filter(has=manager.locator(f'[data-payleave="{shift["id"]}"]'))
     expect(line).to_contain_text("Exceptional paid credit 1 h")
@@ -107,7 +112,25 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     state=request(page,"rota")
     assert len(state["ledger"]["bookings"])==1
     assert len([a for a in state["ledger"]["actuals"] if a["id"]==shift["id"]])==1
-    print("PASS payroll-only credit, in-place leave correction, planner attendance, attendee-specific training and return to the same handover",flush=True)
+    # Work and pay belong to Sunday. The leave booking must open on Monday.
+    night=request(page,"shift",dict(person="MH003",day=13,kind="Night",parts=[[1230,480]]))
+    decision("booking",person=night["person"],category="Annual leave",
+             rows=[dict(shift=night["id"],day=13,start=120,end=180,useDutyTimes=True)])
+    navigate(page,"/payroll?week=1")
+    manager.locator("#payPerson").select_option(night["person"])
+    pay_leave=manager.locator(f'[data-payleave="{night["id"]}"]')
+    expect(manager.locator(".dayline").filter(has=pay_leave)).to_contain_text("Annual leave 1 h")
+    pay_leave.click()
+    current_tab("leave")
+    expect(manager.locator("#jumpWeek")).to_have_value(iso(14))
+    expect(drawer.get_by_role("heading",name="Amend annual leave")).to_be_visible()
+    act(manager,"close")
+    expect(manager.get_by_text("Mon 14 Dec · 1 h",exact=True)).to_be_visible()
+    act(manager,"returnPayroll")
+    expect(manager.locator("#payPerson")).to_have_value(night["person"])
+    expect(manager.locator("#jumpWeek")).to_have_value(iso(7))
+    expect(pay_leave).to_have_count(1)
+    print("PASS exceptional pay audit, cross-week leave routing, attendance corrections and return to the same handover",flush=True)
 
 
 if __name__=="__main__":

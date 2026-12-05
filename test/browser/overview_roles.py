@@ -163,6 +163,13 @@ def run(page, manager, second, other, reader, staff, navigate, request, decision
     manager.locator('.tab[data-action="overview"]').click()
     expect(manager.get_by_text("Showing the last loaded staffing figures.",exact=False)).to_have_count(0)
     expect(statuses.last).to_have_text("Met")
+    for day in [28,29,31,33]:
+        request(second,"shift",dict(person="MH002",day=day,kind="Early",parts=[[450,870]]))
+    manager.locator('.tab[data-action="checks"]').click()
+    expect(gaps).to_have_count(0)
+    manager.locator('.tab[data-action="overview"]').click()
+    expect(statuses).to_have_text(["Met"]*7)
+    expect(early.locator("td.cover-met")).to_have_text(["1 / 1"]*7)
 
 
 if __name__ == "__main__":

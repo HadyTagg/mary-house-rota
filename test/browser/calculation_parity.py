@@ -86,9 +86,8 @@ def check(page, view, signer, signer_view, reader, staff, navigate, request, dec
         day.select_option("6")
         expect(time).to_have_value("03:00")
 
-    detail.locator("button").click()
-    view.locator("[data-departure]").click()
-    check_departure_dates("#departureDay","#leftTime")
+    detail.get_by_role("button",name="Open on planner").click()
+    expect(view.locator("#drawer")).to_contain_text("Record shift attendance")
     navigate(page,"/manager?week=0")
     view.locator('[data-edit="'+shift["id"]+'"]').first.click()
     view.locator("[data-sickness]").click()

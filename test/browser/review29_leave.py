@@ -3,7 +3,7 @@ from tab_controls import tab_control
 from pathlib import Path
 import sys
 from playwright.sync_api import expect, sync_playwright
-from findings import set_exceptional_hours, expect_duty_row, act, commit, disposable_server, launch_browser, tab
+from findings import expect_duty_row, act, commit, disposable_server, launch_browser, tab
 from review13 import iso, with_accounts
 from review15 import audit_events
 from handover_pdf import prepare_print, printed, assert_pdf_week
@@ -42,18 +42,17 @@ def run(page,v,signer,sv,reader,staff,navigate,request,decision):
     v.locator('[data-actual="'+s["id"]+'"]').click()
     v.locator("#actualDay").select_option("27")
     v.locator("#actualSecondDay").select_option("1")
-    set_exceptional_hours(v, "1")
-    v.locator("#extraReason").fill("Fictional travel allowance")
     v.locator("#adjustReason").fill("Corrected staff times")
     commit(v)
     payroll()
-    v.locator('[data-actual="'+s["id"]+'"]').click()
-    v.locator("[data-departure]").click()
-    v.locator("#departureDay").select_option("28")
-    v.locator("#leftTime").fill("04:00")
-    expect(v.locator("#departureImpact")).to_contain_text("6 h worked")
-    v.locator("#departureReason").fill("Fictional departure")
+    v.locator('[data-paycredit="'+s["id"]+'"]').click()
+    v.locator("#extraPaid").fill("1")
+    v.locator("#extraReason").fill("Fictional travel allowance")
     commit(v)
+    # Retain the original scenario: older releases stored a payroll departure
+    # that the current planner must be able to reopen and amend.
+    decision("departure",id=s["id"],absenceDay=28,finish=240,category="Sick leave",
+             worked=360,leave=240,reason="Fictional departure")
     later=request(page,"shift",dict(person=person,kind="Late",day=28,parts=[[840,1260]]))
     before=issue(4)
     manager(4)
@@ -76,10 +75,12 @@ def run(page,v,signer,sv,reader,staff,navigate,request,decision):
     commit(v)
     ledger=request(page,"rota")["ledger"]
     record=next(a for a in ledger["actuals"] if a["id"]==s["id"])
-    print("Planner resave: care, sick, exceptional, sick duties:",record["minutes"],record["absence"]["minutes"],record.get("extraPaid"),record["absence"]["duties"],flush=True)
+    credits=[c["extraPaid"] for c in ledger["payCredits"] if c["id"]==s["id"]]
+    print("Planner resave: care, sick, exceptional, sick duties:",record["minutes"],record["absence"]["minutes"],credits,record["absence"]["duties"],flush=True)
     assert old=="28" and "6 h worked" in preview and "Monday 28 December" in preview
     assert record["absence"]["duties"]==[[28*1440+240,28*1440+480]]
-    assert record["minutes"]==360 and record["absence"]["minutes"]==240 and record.get("extraPaid")==60
+    assert record["minutes"]==360 and record["absence"]["minutes"]==240
+    assert credits==[60]
     for w in (3,4):
         issue(w)
         navigate(reader,"/planner?week="+str(w))

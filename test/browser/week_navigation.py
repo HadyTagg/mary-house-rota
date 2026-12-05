@@ -1,7 +1,7 @@
 """Week controls keep their hit targets across changes of dates and planner content."""
 from playwright.sync_api import expect, sync_playwright
 
-from findings import disposable_server, launch_browser, tab
+from findings import act, commit, disposable_server, launch_browser, tab
 from review13 import iso, next_future_week, with_accounts
 
 
@@ -13,7 +13,25 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     decision("session", day=monday+2, mode="direct", credit=30, title="Week navigation workshop", people=["MH002"])
     decision("publish", week=start, reason="Check published week navigation")
     request(page, "shift", dict(person="MH001", day=monday+7, kind="Early", parts=[[450, 870]]))
-    decision("close", start=start+4, weeks=start+8)
+    source=start+4
+    shift=request(page,"shift",dict(person="MH003",day=source*7+2,kind="Late",parts=[[840,1260]]))
+    decision("close", start=source, weeks=start+8)
+    before=request(page,"rota")["ledger"]["closed"]
+    navigate(page,f"/manager?week={source}")
+    for action in ("add","publish"):
+        expect(manager.locator(f'.rota-intro [data-action="{action}"]')).to_have_count(0)
+    act(manager,"copyWeek")
+    destination=manager.locator("#copyTo")
+    expect(destination).to_have_value(iso((start+8)*7))
+    destination.fill(iso((source+1)*7))
+    act(manager,"commitDecision")
+    expect(manager.locator("#decisionError")).to_contain_text("Payroll is locked")
+    destination.fill(iso((start+8)*7))
+    commit(manager)
+    state=request(page,"rota")
+    assert state["ledger"]["closed"]==before
+    copies=[s for s in state["shifts"] if s["person"]==shift["person"] and s["id"]!=shift["id"]]
+    assert [(s["day"],s["kind"],s["parts"]) for s in copies]==[((start+8)*7+2,"Late",shift["parts"])]
     for host, view, path in [(page, manager, "/manager"), (reader, staff, "/planner")]:
         navigate(host, f"{path}?week={start}")
         date = view.locator("#jumpWeek")
@@ -26,7 +44,11 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
             expect(date).to_have_value(iso(monday + 7 * number))
             if path == "/manager":
                 label = "Payroll locked" if 4 <= number < 8 else "Working rota"
-                expect(view.locator(".rota-status")).to_have_text("Unpublished changes" if number == 1 else label)
+                if number == 4:
+                    label = "Payroll locked. Unpublished changes"
+                elif number == 1:
+                    label = "Unpublished changes"
+                expect(view.locator(".rota-status")).to_have_text(label)
             else:
                 expect(view.locator("#publishedGrid")).to_be_visible()
 
