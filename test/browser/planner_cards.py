@@ -1,6 +1,6 @@
 """Fixed-height rota cards, independent controls and public absence indicators."""
 from playwright.sync_api import expect, sync_playwright
-from findings import disposable_server, launch_browser
+from findings import disposable_server, launch_browser, tab
 from review13 import next_future_week, with_accounts
 
 
@@ -100,7 +100,7 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     expect(shift_card.locator('.card-indicators [data-card-icon="clock"]')).to_have_count(0)
     shift_card.locator("..").evaluate("c=>c.style.removeProperty('width')")
     expect(manager.locator(".planner-card.leave-chip")).to_have_count(1)
-    expect(manager.locator(".gaprow .planner-card").first).to_be_visible()
+    expect(manager.locator(".scroller [data-gap]")).to_have_count(0)
 
     for host, view in [(page, manager), (reader, staff)]:
         cards = view.locator(".scroller .chip")
@@ -159,9 +159,11 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
                     view.locator('[data-planner-screen="exit"]').click()
 
     drawer=manager.locator("#drawer")
-    manager.locator(".gaprow [data-gap]").first.click()
+    tab(manager,"checks")
+    manager.locator(".issue-card [data-gap]").first.click()
     expect(drawer.locator("#who")).to_be_visible()
     drawer.get_by_role("button",name="Close panel").click()
+    tab(manager,"rota")
     manager.locator(".planner-card [data-booking]").click()
     expect(drawer.get_by_role("heading",name="Amend compassionate leave")).to_be_visible()
     drawer.get_by_role("button",name="Close panel").click()

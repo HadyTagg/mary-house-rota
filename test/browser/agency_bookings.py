@@ -1,7 +1,7 @@
-"""Book named and unnamed agency cover through the planner on either backend."""
+"""Book named and unnamed agency cover through Staffing checks and the planner on either backend."""
 from playwright.sync_api import expect, sync_playwright
 
-from findings import act, commit, disposable_server, launch_browser
+from findings import act, commit, disposable_server, launch_browser, tab
 from review13 import iso, next_future_week, with_accounts
 
 
@@ -11,8 +11,11 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     role = "Registered nurse"
     decision("target", day=day, band="Late", counts={role: 1})
     navigate(page, f"/manager?week={week}")
-    cell = manager.locator(".gaprow").first.locator("td").first
-    gap = cell.locator("[data-gap]")
+    expect(manager.locator(".scroller [data-gap]")).to_have_count(0)
+    manager.locator('.metric[data-action="checks"]').click()
+    monday = manager.locator("#content .issue-card").filter(has_text="Mon ")
+    late = monday.filter(has_text="Late")
+    gap = late.locator("[data-gap]")
     gap.click()
     manager.get_by_role("button", name="Book agency cover").click()
     expect(manager.locator("#agencyRole")).to_have_value(role)
@@ -20,7 +23,7 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     expect(manager.locator("#agencyKind")).to_have_value("Late")
     manager.locator("#agencyName").fill("Demo Nursing Agency")
     commit(manager)
-    expect(gap).to_contain_text("Agency requested")
+    expect(gap).to_have_text("Review agency request")
     gap.click()
     expect(manager.locator("#agencyName")).to_have_value("Demo Nursing Agency")
     manager.get_by_role("button", name="Book another agency worker").click()
@@ -31,7 +34,8 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     manager.locator("#agencyStatus").select_option("Confirmed")
     manager.locator("#agencyStart0").fill("16:00")
     commit(manager)
-    expect(gap).to_contain_text("14:00–16:00")
+    expect(late).to_contain_text("14:00–16:00")
+    tab(manager,"rota")
     agency = manager.locator("#content [data-agencyedit]")
     expect(agency).to_contain_text("Name pending")
     agency.click()
@@ -50,15 +54,18 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     manager.locator("#agencyFrom0").fill("16:30")
     manager.locator("#agencyTo0").fill("20:00")
     commit(manager)
-    expect(cell).to_contain_text("14:00–16:30")
-    expect(cell).to_contain_text("20:00–21:00")
+    tab(manager,"checks")
+    expect(late.filter(has_text="14:00–16:30")).to_have_count(1)
+    expect(late.filter(has_text="20:00–21:00")).to_have_count(1)
     navigate(page, f"/payroll?week={week}")
     expect(manager.get_by_text("Agency hours · 3.5 h attended")).to_be_visible()
     navigate(page, f"/manager?week={week}")
     agency.click()
     manager.locator("#agencyStatus").select_option("No-show")
     commit(manager)
-    expect(gap).to_contain_text("14:00–21:00")
+    tab(manager,"checks")
+    expect(late).to_contain_text("14:00–21:00")
+    tab(manager,"rota")
     act(manager, "add")
     act(manager, "quickAgency")
     manager.locator("#agencyRole").select_option("Chef")
@@ -70,21 +77,22 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     assert len(request(page, "rota")["people"]) == 50
 
     decision("target", day=day, band="Early", counts={}, female={"minimum": 1, "roles": [role]})
-    navigate(page, f"/manager?week={week}")
-    female_gap = manager.locator('.gaprow [data-gap]').filter(has_text="Female staff").first
+    navigate(page, f"/checks?week={week}")
+    female_issue = monday.filter(has_text="Female staff needed")
+    female_gap = female_issue.locator("[data-gap]")
     female_gap.click()
     manager.get_by_role("button", name="Book agency cover").click()
     manager.locator("#agencyName").fill("Demo Nursing Agency")
     expect(manager.locator("#agencyFemale")).to_be_checked()
     commit(manager)
-    expect(female_gap).to_contain_text("Agency requested")
+    expect(female_gap).to_have_text("Review agency request")
     female_gap.click()
     manager.locator("#agencyStatus").select_option("Confirmed")
     expect(manager.locator("#agencyFemale")).not_to_be_checked()
     manager.locator("#agencyFemale").check()
     commit(manager)
-    first_day = manager.locator(".gaprow").filter(has_text="Female staff").first.locator("td").first
-    expect(first_day.locator("[data-gap]")).to_have_count(0)
+    expect(female_issue).to_have_count(0)
+    tab(manager,"rota")
 
     confirmed = manager.locator("#content [data-agencyedit]").filter(has_text="Early")
     confirmed.click()
@@ -96,9 +104,11 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     manager.get_by_role("button", name="Delete booking", exact=True).click()
     commit(manager)
     expect(confirmed).to_have_count(0)
-    expect(first_day).to_contain_text("Female staff")
+    tab(manager,"checks")
+    expect(female_issue).to_be_visible()
     navigate(page, f"/manager?week={week}")
     expect(confirmed).to_have_count(0)
+    expect(manager.get_by_role("rowheader",name="Open cover")).to_have_count(0)
     assert len(request(page, "rota")["ledger"]["agencyBookings"]) == 2
 
 

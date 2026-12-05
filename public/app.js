@@ -608,23 +608,6 @@ function confirmAgencyDeletion(booking) {
     ()=>({type:"deleteAgencyBooking",id:booking.id,rev}),
     command("Keep booking","agencyedit",booking.id,"left")+button("Delete booking","commitDecision","trash","btn danger"));
 }
-function plannerGapCard(gap) {
-  const title=(gap.need-gap.have)+" short · "+gapName(gap);
-  const segments=gapSegments(gap);
-  const peopleDuring=key=>segments.filter(s=>s[key].length).map(s=>{
-    const names=s[key].map(id=>getPerson(id).name).join(", ");
-    return cardLine(gap.band==="Daily" ? names : short(s.day)+" · "+clock(s.start)+"–"+clock(s.end)+" · "+names);
-  }).join("");
-  const time=plannerGapTime(gap);
-  const requested=agencyRequestsForGap(data,gap);
-  const actionLabel=(gapPayrollLock(gap) ? "View locked gap" : requested.length ? "Review agency request" : "Add cover")+" · "+title+" · "+short(gap.day)+" · "+gapTime(gap);
-  return plannerCard({style:"problem",title,time,caption:requested.length ? "Agency requested" : "",icon:"alert",action:["gap",JSON.stringify(gap)],actionLabel,
-    details:cardLine(short(gap.day))+detailSection("When",cardLine(time))+
-      detailSection("Staffing",cardLine(gap.have+" available · "+gap.need+" required"))+
-      detailSection("Training affects cover",peopleDuring("training"))+
-      detailSection("Absent from training",peopleDuring("unavailable"))+
-      (gap.check==="female" ? detailSection("Roles counted",cardLine(gap.roles.map(roleText).join(", "))) : "")});
-}
 function content() {
   const box = $("#content");
   if (tab==="payroll") {
@@ -659,11 +642,7 @@ function content() {
     box.innerHTML = training();
     return;
   }
-  // On Monday morning the previous week's last actionable gap can still belong to Sunday Night.
-  const first = Math.min(week*7+6, Math.max(week*7,londonDay()));
-  const gridDay=gap=>gapShiftDay(gap)<first ? gap.day : gapShiftDay(gap);
-  const g = gaps().filter(x => gridDay(x)>=first && gridDay(x)<week*7+7),
-    days = Array.from({ length: 7 }, (_, i) => week * 7 + i),
+  const days = Array.from({ length: 7 }, (_, i) => week * 7 + i),
     sh = data.shifts.filter(s=>weekOfDay(s.day)===week);
   const weekAttendance = new Map(data.ledger.actuals.map(r=>[r.id,r]));
   const activities=weekActivities.filter(s=>weekOfDay(s.day)===week);
@@ -689,11 +668,6 @@ function content() {
       )
       .join("") +
     "</tr></thead><tbody>";
-  const femaleGaps = g.filter(x => x.check === "female" && (!role || x.roles.includes(role)));
-  if (femaleGaps.length && !query) {
-    out += '<tr class="gaprow"><th scope="row" class="first">Open cover</th>' + days.map(day =>
-      "<td>" + femaleGaps.filter(gap => gridDay(gap) === day).map(plannerGapCard).join("") + "</td>").join("") + "</tr>";
-  }
   let matched = 0;
   const weeklyHours = plannerWeekHours(data,week);
   const directory=weeklyDirectory(data,week,sess).sort(comparePlannerStaff);
@@ -707,7 +681,7 @@ function content() {
       (p.role===r || p.dayRoles?.includes(r) || sh.some(s=>s.person===p.id && shiftRoles.get(s.id)===r)));
     const agency=agencyBookings().filter(b=>weekOfDay(b.day)===week && b.role===r &&
       (!query || [b.agency,b.name,"Agency"].join(" ").toLowerCase().includes(query.toLowerCase())));
-    if (!ppl.length && !agency.length && (query || !g.some(x=>x.role === r))) return;
+    if (!ppl.length && !agency.length) return;
     matched += ppl.length+agency.length;
     out +=
       '<tr class="role-row" data-role-key="' + esc(r) + '"><td class="first"><div class="role-heading">' +
@@ -723,22 +697,6 @@ function content() {
       (ppl.length+new Set(agency.filter(agencyOnDuty).map(agencyPerson)).size) +
       '</span></button></div></td><td colspan="7"></td></tr>';
     if (collapsed.has(r)) return;
-    const roleGaps = g.filter(gap=>gap.role===r);
-    if (roleGaps.length && !query)
-      out +=
-        '<tr class="gaprow"><th class="first">Open cover</th>' +
-        days
-          .map(
-            (d) =>
-              "<td>" +
-              roleGaps
-                .filter((x) => gridDay(x) === d)
-                .map(plannerGapCard)
-                .join("") +
-              "</td>",
-          )
-          .join("") +
-        "</tr>";
     if (agency.length) out+='<tr><th class="first" scope="row">Agency cover</th>'+days.map(d=>
       '<td>'+agency.filter(b=>b.day===d).map(agencyChip).join("")+'</td>').join("")+'</tr>';
     for (const p of ppl) {
@@ -810,15 +768,12 @@ function content() {
     "</div>";
 }
 function gapName(g) { return g.check === "female" ? "Female staff" : roleText(g.role); }
-function plannerGapTime(g) {
-  return (gapShiftDay(g) < g.day ? "From "+short(gapShiftDay(g))+" " : "") + gapTime(g);
-}
 function gapTime(g) {
   return g.band === "Daily"
     ? "Daily cover"
     : (g.band ? g.band + " · " : "") + clock(g.start) + "–" + clock(g.end) + (g.end > 1440 ? " next day" : "");
 }
-function gapSegments(g, details=weekCoverage().details) {
+function gapSegments(g, details) {
   return details.filter(s => s.role === g.role && s.band === g.band && gapShiftDay(s)===gapShiftDay(g) &&
     s.day*1440+s.start >= g.day*1440+g.start && s.day*1440+s.end <= g.day*1440+g.end);
 }
@@ -847,6 +802,8 @@ function gapCard(source, coverage, day) {
   const gapAction='data-gap="' + esc(JSON.stringify(source)) + '" data-gapweek="' + coverage.week + '"' +
     (day===undefined ? "" : ' data-gapday="' + day + '"');
   const locked = gapPayrollLock(g);
+  const requests = agencyRequestsForGap(data,g);
+  const label = requests.length > 1 ? "Review agency requests" : "Review agency request";
   return (
     '<div class="issue-card"><div><strong>' +
     esc(gapName(g)) +
@@ -860,7 +817,8 @@ function gapCard(source, coverage, day) {
     g.need +
     " in cover" +
     "</p>" + (g.check === "female" ? '<p>Counting roles: ' + g.roles.map(id => esc(roleText(id))).join(", ") + '</p>' : "") + countedCover(g, coverage.details) + '</div>' +
-    (locked ? "" : '<button class="btn" ' + gapAction + '>' + I("plus") + 'Add cover</button>') +
+    (locked ? "" : '<button class="btn" ' + gapAction + '>' +
+      (requests.length ? I("people") + label : I("plus") + "Add cover") + '</button>') +
     "</div>"
   );
 }
@@ -1222,7 +1180,7 @@ function editor(a,civilDay,candidates) {
       noteDisplay(bookingFor(data,a.id)?.absenceReason ?? data.ledger.actuals.find(r=>r.id===a.id)?.absenceReason,"Absence reason · managers only") + agreementOverrideHistory(a.id,true));
     return;
   }
-  if (tab !== "rota") {
+  if (tab !== "rota" && !(tab === "checks" && candidates)) {
     tab = "rota";
     render();
   }
@@ -1873,8 +1831,10 @@ async function reloadSavedShift(shift) {
     return true;
   } catch {
     closePanel(true);
-    tab = "rota";
-    week = weekOfDay(shift.day);
+    if (tab !== "checks") {
+      tab = "rota";
+      week = weekOfDay(shift.day);
+    }
     weekMemo = null;
     panel(
       "Shift saved",
@@ -1934,10 +1894,12 @@ async function save(a) {
     }
     if (!(await reloadSavedShift(a))) return;
     closePanel(true);
-    tab = "rota";
     const member = getPerson(a.person);
-    revealShiftRow({ ...a, id: receipt.id });
-    week = weekOfDay(a.day);
+    if (tab !== "checks") {
+      tab = "rota";
+      revealShiftRow({ ...a, id: receipt.id });
+      week = weekOfDay(a.day);
+    }
     render(true);
     toast(member.name+" · "+a.kind+" · "+short(a.day)+" saved"+(receipt.rev ? " · Revision "+receipt.rev : ""));
   } catch (e) {
@@ -2054,7 +2016,7 @@ document.addEventListener("click", async (ev) => {
     const context=esc(gapName(gap)+" · "+short(gap.day)+" · "+gapTime(gap));
     const lock=gapPayrollLock(gap);
     if (lock) {
-      panel("Open cover",context,lockBanner(lock)+countedCover(gap,coverage.details));
+      panel("Staffing gap",context,lockBanner(lock)+countedCover(gap,coverage.details));
       return;
     }
     const agencySeed={day:gap.day,role:gap.role ?? gap.roles[0],female:gap.check==="female",kind:gap.band==="Daily" ? "Custom" : gap.band,

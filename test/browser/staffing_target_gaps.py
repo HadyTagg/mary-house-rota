@@ -21,8 +21,11 @@ def run(page, view, second, other, reader, staff, navigate, request, decision):
     expect(view.get_by_role("spinbutton", name="Registered Nurse", exact=True)).to_have_value("2")
     act(view, "close")
     tab(view, "rota")
-    expect(view.locator('.gaprow td').nth(6)).to_contain_text("1 short · Registered Nurse")
-    view.locator('.gaprow td').nth(6).locator("[data-gap]").click()
+    expect(view.locator(".scroller [data-gap]")).to_have_count(0)
+    view.locator('.metric[data-action="checks"]').click()
+    gap = view.locator(".issue-card").filter(has_text="00:00–08:00")
+    expect(gap).to_contain_text("1 of 2 in cover")
+    gap.get_by_role("button",name="Add cover").click()
     expect(view.locator("#when")).to_have_value("2026-12-14")
     expect(view.locator("#start0")).to_have_value("00:00")
     expect(view.locator("#end0")).to_have_value("08:00")
@@ -37,7 +40,7 @@ def run(page, view, second, other, reader, staff, navigate, request, decision):
     tab(view, "checks")
     expect(view.locator("#content .issue-card")).to_have_count(1)
     # Another manager fills the missing hours. Returning to the planner must
-    # update Open cover and the weekly gap total from the same saved rota.
+    # update Staffing checks and the weekly gap total from the same saved rota.
     request(second, "shift", dict(day=14, person="MH003", kind="Night", parts=[[0, 480]]))
     tab(view, "rota")
     expect(view.locator('.metric[data-action="checks"] .metric-value')).to_have_text("0")
@@ -55,7 +58,7 @@ def run(page, view, second, other, reader, staff, navigate, request, decision):
     change_monday_target(3)
     tab(view, "rota")
     expect(view.locator('.metric[data-action="checks"] .metric-value')).to_have_text("2")
-    expect(view.locator(".gaprow .planner-card")).to_have_count(2)
+    expect(view.locator(".scroller [data-gap]")).to_have_count(0)
     tab(view, "overview")
     expect(view.locator('[data-cover-band="Night"]').first).to_have_text("Short")
     expect(carry).to_be_visible()

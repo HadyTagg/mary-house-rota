@@ -68,7 +68,7 @@ Agreement checks for publication apply when a confirmed working interval reaches
 
 For individual time off linked to a Night, show the absence against the date when the employee actually goes off duty. Its payroll credit stays with the originating assignment. A newly issued rota shows the dated period of unavailability with the same timing for rostered work and explicitly confirmed attendance.
 
-A training change reaches a signed neighbouring duty through confirmed working time or reserved absence. A corrected earlier finish releases the later time. The weekly planner lists role shortages in Open cover. Individual shift cards show attendance, training and leave. Open cover and day view show shortfalls when cover is needed. During payroll review, the previous weekend credit is the amount saved with the attendance decision, before training deductions.
+A training change reaches a signed neighbouring duty through confirmed working time or reserved absence. A corrected earlier finish releases the later time. The weekly planner links its gap count to Staffing checks. Individual shift cards show attendance, training and leave. Staffing checks and day view show shortfalls when cover is needed. During payroll review, the previous weekend credit is the amount saved with the attendance decision, before training deductions.
 
 Rejected changes to a one-week contract can be found under each date of the proposed week. For a rejected change to a dated working agreement, searches include both the stored and proposed date ranges.
 

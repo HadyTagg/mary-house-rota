@@ -1,6 +1,7 @@
 """Additional manager and staff journeys, run by findings.py in its disposable PostgreSQL fixture."""
 import csv
 import json
+import re
 from datetime import date,timedelta
 from playwright.sync_api import expect
 
@@ -153,11 +154,14 @@ def run(page,staff,base,manager,api,state,decision,allocation,payroll,report,pub
         decision("target",day=today-1,band="Night",counts={role:1})
         decision("target",day=today+1,band="Night",counts={role:0})
         go(today)
-        cell=page.locator("tr.gaprow").filter(has_text="short · Registered Nurse").locator("td").nth(today%7)
-        morning=cell.locator("button").filter(has_text="00:00–08:00")
+        tab(page,"checks")
+        gaps=page.locator("#content .issue-card")
+        date_text=date.fromisoformat(iso(today)).strftime("%a %-d %b")
+        dated_gaps=gaps.filter(has=page.locator("p").filter(has_text=re.compile("^"+date_text+" ·"))).filter(has_text="Registered Nurse needed")
+        morning=dated_gaps.filter(has_text="00:00–08:00")
         expect(morning).to_have_count(1);expect(morning).to_contain_text("From")
-        expect(cell.locator("button").filter(has_text="20:30–00:00")).to_have_count(1)
-        assert not page.locator("tr.gaprow [data-gap]").evaluate_all("(buttons,day)=>buttons.some(b=>JSON.parse(b.dataset.gap).day<day)",today)
-        morning.click()
+        expect(dated_gaps.filter(has_text="20:30–00:00")).to_have_count(1)
+        assert not gaps.locator("[data-gap]").evaluate_all("(buttons,day)=>buttons.some(b=>JSON.parse(b.dataset.gap).day<day)",today)
+        morning.get_by_role("button",name="Add cover").click()
         expect(page.locator("#start0")).to_have_value("00:00");expect(page.locator("#end0")).to_have_value("08:00")
     print("PASS MHR-020 Wednesday and Monday carry-in, separate evening, exact add-cover form, no elapsed gaps",flush=True)

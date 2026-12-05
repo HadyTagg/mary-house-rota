@@ -534,13 +534,11 @@ thead .weekend {
   border-radius: 1em;
   padding: 0 4px;
 }
-.personrow td,
-.gaprow td {
+.personrow td {
   border-bottom: 1px solid #e4ebf1;
   height: 57px;
 }
-.personrow td:not(:first-child),
-.gaprow td:not(:first-child) {
+.personrow td:not(:first-child) {
   border-right: 1px solid #e5ecf2;
   padding: 4px;
 }
@@ -641,11 +639,6 @@ thead .weekend {
   --bg: #eef1ef;
   --fg: var(--muted);
   --edge: #d8dfdc;
-}
-.problem {
-  background: #fff1e7;
-  border: 1px solid #d9a17a;
-  color: var(--text-warning);
 }
 .flag {
   display: flex;
@@ -2388,8 +2381,8 @@ button.metric-alert:hover { border-color: #bb935d; background: #fbefd9; }
   .planner-fullscreen .scroller table { zoom: var(--planner-zoom, 1); min-width: 52rem; --name: clamp(10rem, 15vw, 13rem); }
   .planner-fullscreen .scroller thead th { height: 2.1rem; }
   .planner-fullscreen .role-row td { height: 1.6rem; }
-  .planner-fullscreen :is(.personrow, .gaprow) td { height: 2.4rem; }
-  .planner-fullscreen :is(.personrow, .gaprow) td:not(:first-child) { padding: 2px; }
+  .planner-fullscreen .personrow td { height: 2.4rem; }
+  .planner-fullscreen .personrow td:not(:first-child) { padding: 2px; }
   .planner-fullscreen .person { gap: 6px; padding: 0 6px; }
   .planner-fullscreen .initials { width: 22px; height: 22px; }
   .planner-fullscreen .weekly-hours { padding: 0 6px; line-height: var(--leading-compact); }

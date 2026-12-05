@@ -265,14 +265,18 @@ def server_checks(browser,staff_browser,base,password,new_findings=False):
     decision("role",name="Visiting Practitioner");role=state()["ledger"]["roleList"][-1]["id"]
     decision("target",day=84,band="Early",counts={role:1})
     decision("target",day=84,band="Night",counts={"Registered nurse":1})
-    manager(12);expect(page.locator(".chip.problem").filter(has_text="short · Visiting Practitioner")).to_have_count(7)
+    manager(12)
+    expect(page.locator('[data-group="'+role+'"]')).to_have_count(0)
+    tab(page,"checks")
+    expect(page.locator(".issue-card").filter(has_text="Visiting Practitioner needed")).to_have_count(7)
+    tab(page,"rota")
     for day,window in [(84,"20:30–00:00"),(85,"00:00–08:00")]:
         page.locator('thead [data-day="'+str(day)+'"]').click()
         card=page.locator(".issue-card").filter(has_text="Night").filter(has_text=window).first
         expect(card).to_be_visible();card.get_by_role("button",name="Add cover").click()
         start,end=window.split("–");expect(page.locator("#start0")).to_have_value(start);expect(page.locator("#end0")).to_have_value(end)
         act(page,"close")
-    print("PASS MHR-006 all seven unstaffed-role chips and both civil-day gap actions",flush=True)
+    print("PASS MHR-006 all seven unstaffed-role checks and both civil-day gap actions",flush=True)
 
     decision("close",start=-4,weeks=0);decision("unlock",weeks=0,version=1,reason="November review")
     old=allocation("MH010",-7)
