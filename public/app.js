@@ -1,9 +1,9 @@
-import {recentSettingDays, shiftNameTimeline, shiftTargetTimeline} from "./settings-timeline.js";
+import {recentSettingDays, shiftNameTimeline, shiftTargetTimeline, shiftTimeTimelines} from "./settings-timeline.js";
 import {weekShiftNames} from "./shift-names.js";
 import {readAgencyDirectory, agencyNameKey, bookingAgencyId} from "./agency-directory.js";
 import {uiIcon, setButtonLabel} from "./ui-icons.js";
 import {installCardStatuses, plannerCard, trainingCard, cardLine, detailSection, detailTimeline, cardKey, leaveStyles, styleOf} from "./planner-card.js";
-import {weekFromQuery, dayFromDateInput, isoDay, dayOfMinute, weekOfDay, minuteOfDay, wholeMinutesFromHours} from "./rota-time.js";
+import {weekFromQuery, dayFromDateInput, isoDay, dayOfMinute, weekOfDay, minuteOfDay, wholeMinutesFromHours, shiftTimeRange} from "./rota-time.js";
 import {groupTrainingAttendance, hasUnpublishedChanges} from "./published-planner.js";
 import {installRoleReordering} from "./role-reorder.js";
 import {comparePlannerStaff, installStaffPickers, staffSearchMatcher} from "./staff-picker.js";
@@ -2569,13 +2569,13 @@ function retainDatedEdits(dateId, edits, render) {
   }
   date.onchange=()=>{ if (date.value) render(readDay(dateId),edits); };
 }
-function settingsTimeline(title, events, today, {compact=false, includeEarlier=false}={}) {
+function settingsTimeline(title, events, today, {compact=false, onlyChanges=false, earlierLabel=""}={}) {
   const earlier = events.filter(e=>e.day<today-recentSettingDays);
   const recent = events.filter(e=>e.day>=today-recentSettingDays && e.day<today);
   const current = events.find(e=>e.day===today);
   const future = events.filter(e=>e.day>today);
   const hasChanges = recent.length || future.length || current.lines.some(line=>line.before !== undefined);
-  if (compact && !events.some(e=>e.day>=today-recentSettingDays && e.lines.some(line=>line.before!==undefined))) return "";
+  if (onlyChanges && !events.some(e=>e.day>=today-recentSettingDays && e.lines.some(line=>line.before!==undefined))) return "";
   const date = day => dateLabel(day,{day:"numeric",month:"short",year:"numeric"});
   function eventList(entries) {
     return '<ol class="settings-events">'+entries.map(({day,lines})=>{
@@ -2598,7 +2598,7 @@ function settingsTimeline(title, events, today, {compact=false, includeEarlier=f
   return '<details class="settings-timeline"'+(!compact && hasChanges ? ' open' : '')+'>'+
     '<summary>'+I("history")+'<span><strong>'+title+'</strong><small>'+
     preview+'</small></span>'+I("down")+'</summary>'+
-    '<div class="settings-timeline-body">'+(includeEarlier ? more("Earlier name changes",earlier) : "")+
+    '<div class="settings-timeline-body">'+(earlierLabel ? more(earlierLabel,earlier) : "")+
     more("Past "+recentSettingDays+" days ("+recent.length+")",recent)+eventList([current,...future.slice(0,1)])+
     more("Later changes ("+(future.length-1)+")",future.slice(1))+'</div></details>';
 }
@@ -2606,9 +2606,8 @@ function manageShiftTypes() {
   const today = londonDay();
   const values = shiftTemplates(data,today);
   function shiftRow(id) {
-    const [start,end] = values[id];
     const caption = id === "Split" ? "Two work intervals" : id === "Custom" ? "Individual shift times" :
-      clock(start)+"–"+clock(end)+(end < start ? " · Next day" : "");
+      shiftTimeRange(values[id]);
     const retirement = data.ledger.shiftTypes?.[id]?.retiredFrom;
     const retires = retirement == null ? "" : "<small>Retires "+long(retirement)+"</small>";
     const name = esc(shiftLabel(id,today));
@@ -2618,7 +2617,7 @@ function manageShiftTypes() {
       I("archive")+'Retire</button></div>';
     return '<li><span class="shift-type-icon">'+I(styleOf(id)[1])+'</span><div><strong>'+name+
       '</strong><small>'+caption+'</small>'+retires+'</div>'+actions+
-      (isFixedShiftKind(id) ? "" : settingsTimeline("Name timeline",shiftNameTimeline(data.ledger,id,today),today,{compact:true}))+'</li>';
+      (isFixedShiftKind(id) ? "" : settingsTimeline("Name timeline",shiftNameTimeline(data.ledger,id,today),today,{compact:true,onlyChanges:true}))+'</li>';
   }
   const kinds = activeShiftKinds(data.ledger,today);
   const sections = [false,true].map(fixed => {
@@ -2646,7 +2645,7 @@ function shiftTypeForm(id) {
       field("Start","typeStart","","time","required")+field("Finish","typeEnd","","time","required")+
       '</div></fieldset><p class="sub">For example, a shift entered as 22:00–07:00 finishes at 07:00 the next morning.</p>' :
       '<p class="sub">The shift’s start date determines its name, including overnight shifts. Republish a week to update the staff planner.</p>'+
-      settingsTimeline("Name timeline",shiftNameTimeline(data.ledger,id,today),today,{includeEarlier:true})),
+      settingsTimeline("Name timeline",shiftNameTimeline(data.ledger,id,today),today,{earlierLabel:"Earlier name changes"})),
     () => ({type:"shiftType",id,name:$("#typeName").value,
       ...(creating ? {times:[minutes($("#typeStart").value),minutes($("#typeEnd").value)]} : {day:readDay("nameFrom")})}),
     decisionActions(creating ? "Create shift type" : "Save name",creating ? "plus" : "check"));
@@ -2664,13 +2663,16 @@ function settingsDate() {
   return week === weekOfDay(today) ? today : week*7;
 }
 function shiftSettings(day = settingsDate(), edits = new Map()) {
+  const today = londonDay();
   const values = shiftTemplates(data,day);
   const kinds = activeShiftKinds(data.ledger,day).filter(id=>!isFixedShiftKind(id));
+  const timelines = shiftTimeTimelines(data,kinds,today);
   decisionForm("Shift settings", "Default shift times",
     dateField("Effective from","settingsDay",day) +
     kinds.map((k,i) => '<fieldset><legend>'+esc(shiftLabel(k,day))+'</legend><div class="pair">' +
       field("Start","setStart"+i,clock(values[k][0]),"time",'data-setting="start:'+esc(k)+'"') +
-      field("Finish","setEnd"+i,clock(values[k][1]),"time",'data-setting="end:'+esc(k)+'"') + '</div></fieldset>').join("") +
+      field("Finish","setEnd"+i,clock(values[k][1]),"time",'data-setting="end:'+esc(k)+'"') + '</div>'+
+      settingsTimeline("Shift times timeline",timelines.get(k),today,{compact:true,earlierLabel:"Earlier time changes"})+'</fieldset>').join("") +
     '<p class="sub">New shifts use these times from the selected date. Existing shifts keep their booked times.</p>',
     () => ({type:"shiftTimes", day:readDay("settingsDay"),times:Object.fromEntries(kinds.map((k,i) =>
       [k,[minutes($("#setStart"+i).value), minutes($("#setEnd"+i).value)]]))}));

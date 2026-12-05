@@ -1,6 +1,6 @@
-import {femaleTargetFor, targetFor, shiftName} from "./core.js";
+import {femaleTargetFor, targetFor, shiftName, shiftTemplates} from "./core.js";
 import {roleList} from "./workforce.js";
-import {validDay} from "./rota-time.js";
+import {validDay, shiftTimeRange} from "./rota-time.js";
 
 export const recentSettingDays = 30;
 
@@ -21,13 +21,28 @@ function effectiveTimeline(records, retirement, today, oldest, describe) {
   return events;
 }
 
+function settingValueTimeline(records, retirement, today, valueOn) {
+  return effectiveTimeline(records,retirement,today,-Infinity,(day,current)=>{
+    const before=valueOn(day-1), value=valueOn(day);
+    if (before !== value) return [{before,value}];
+    return current ? [{value}] : [];
+  });
+}
+
 export function shiftNameTimeline(ledger, kind, today) {
-  return effectiveTimeline(ledger.shiftNameChanges?.[kind] ?? [], ledger.shiftTypes?.[kind]?.retiredFrom,
-    today, -Infinity, (day,current) => {
-      const before = shiftName(ledger,kind,day-1), after = shiftName(ledger,kind,day);
-      if (before !== after) return [{before,value:after}];
-      return current ? [{value:after}] : [];
-    });
+  return settingValueTimeline(ledger.shiftNameChanges?.[kind] ?? [], ledger.shiftTypes?.[kind]?.retiredFrom,
+    today, day=>shiftName(ledger,kind,day));
+}
+
+export function shiftTimeTimelines(data, kinds, today) {
+  const {ledger} = data;
+  const byDay = new Map();
+  function timeOn(kind,day) {
+    if (!byDay.has(day)) byDay.set(day,shiftTemplates(data,day));
+    return shiftTimeRange(byDay.get(day)[kind]);
+  }
+  return new Map(kinds.map(kind=>[kind,settingValueTimeline(ledger.shiftTimes ?? [],
+    ledger.shiftTypes?.[kind]?.retiredFrom,today,day=>timeOn(kind,day))]));
 }
 
 export function shiftTargetTimeline(data, band, today) {

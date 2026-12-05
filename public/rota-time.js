@@ -61,6 +61,9 @@ export function clock(minute) {
   const time = minuteOfDay(minute);
   return String(Math.floor(time / 60)).padStart(2,"0") + ":" + String(time % 60).padStart(2,"0");
 }
+export function shiftTimeRange([start,end]) {
+  return clock(start)+"–"+clock(end)+(end < start ? " · Next day" : "");
+}
 export const wholeMinutesFromHours = hours => Math.round(hours * 60);
 
 // Entries are appended in save order. At the same effective date, the latest applicable save wins.

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {demoRota} from "../seed.mjs";
-import {shiftNameTimeline,shiftTargetTimeline} from "../public/settings-timeline.js";
+import {shiftNameTimeline,shiftTargetTimeline,shiftTimeTimelines} from "../public/settings-timeline.js";
 
 test("the target timeline groups effective changes, including partial and legacy saves on the same date", () => {
   const data=demoRota(), nurse="Registered nurse", band="Early";
@@ -48,5 +48,31 @@ test("name timeline uses the original label, effective dates and latest correcti
     {day:12,lines:[{value:"AM"}]},
     {day:31,lines:[{before:"AM",value:"Daybreak"}]},
     {day:33,lines:[{value:"Shift retires"}]},
+  ]);
+});
+
+test("time timelines follow booking defaults, including overnight finishes and same-day corrections", () => {
+  const data=demoRota(), relief="shift-relief";
+  data.ledger.shiftTypes={[relief]:{name:"Relief",parts:[[600,840]],retiredFrom:40}};
+  data.ledger.shiftTimes=[
+    {day:30,times:{Night:[1320,0]}},
+    {day:-36,times:{[relief]:[720,900]}},
+    {day:4,times:{Night:[1260,450],[relief]:[780,0]}},
+    {day:4,times:{Night:[1290,420],[relief]:[780,0]}},
+    {day:13,times:{Night:[1290,420]}},
+    {day:44,times:{Night:[1320,0],[relief]:[720,870]}},
+  ];
+  const timelines=shiftTimeTimelines(data,["Early","Night",relief],10);
+  assert.deepEqual(timelines.get("Early"),[{day:10,lines:[{value:"07:30–14:30"}]}]);
+  assert.deepEqual(timelines.get("Night"),[
+    {day:4,lines:[{before:"20:30–08:00 · Next day",value:"21:30–07:00 · Next day"}]},
+    {day:10,lines:[{value:"21:30–07:00 · Next day"}]},
+    {day:30,lines:[{before:"21:30–07:00 · Next day",value:"22:00–00:00 · Next day"}]},
+  ]);
+  assert.deepEqual(timelines.get(relief),[
+    {day:-36,lines:[{before:"10:00–14:00",value:"12:00–15:00"}]},
+    {day:4,lines:[{before:"12:00–15:00",value:"13:00–00:00 · Next day"}]},
+    {day:10,lines:[{value:"13:00–00:00 · Next day"}]},
+    {day:40,lines:[{value:"Shift retires"}]},
   ]);
 });
