@@ -33,7 +33,7 @@ test("Sunday night measures an untargeted role and applies Monday’s new role a
     {start:6*1440+1230,end:7*1440,have:1,need:0},
     {start:7*1440,end:7*1440+480,have:1,need:2},
   ]);
-  assert.deepEqual(night.get(null).at(-1),night.get(role).at(-1));
+  assert.deepEqual(night.get(null).at(-1),{...night.get(role).at(-1), roles:[role]});
   assert.equal(shiftStaffingOverview(data,1).Night[0].get(role)[0].have,0);
 });
 
@@ -130,4 +130,55 @@ test("legacy shared role choices survive section edits, empty selections and old
   save({roles:["Support worker"]});
   assert.deepEqual(data.ledger.overviewRoles,["Support worker"]);
   assert.deepEqual(data.ledger.overviewRolesByBand,{Early:["Support worker"],Late:["Support worker"],Night:["Support worker"],Daily:[]});
+});
+
+test("overview keeps the effective female target roles when headcount stays constant at midnight", () => {
+  const data = demoRota(), sunday = 6, monday = 7;
+  const nightStart = sunday*1440+1230, midnight = monday*1440, finish = midnight+480;
+  for (const [day, role] of [[sunday,"Registered nurse"], [monday,"Senior support"]]) {
+    const member = data.people.find(p => p.role === role);
+    data.ledger.profiles[member.id] = {sex:"Female"};
+    data.shifts.push({id:member.id, person:member.id, kind:"Night", day:sunday,
+      status:"Confirmed", parts:[[1230,480]], credit:690});
+    applyDecision(data,{type:"target", rev:data.ledger.rev, day, band:"Night",
+      counts:{[role]:1}, female:{minimum:2, roles:[role]}},"manager","2026-12-05T12:00:00Z");
+  }
+  const expected = [
+    {start:nightStart, end:midnight, have:1, need:2, roles:["Registered nurse"]},
+    {start:midnight, end:finish, have:1, need:2, roles:["Senior support"]},
+  ];
+  assert.deepEqual(shiftStaffingOverview(data,0).Night[sunday].get(null),expected);
+  const checks = staffing(data,0).filter(g => g.check==="female" && gapShiftDay(g)===sunday)
+    .map(g => ({start:g.day*1440+g.start, end:g.day*1440+g.end, have:g.have, need:g.need, roles:g.roles}));
+  assert.deepEqual(checks,expected);
+});
+
+test("every overview interval uses the configured minimum for its band and calendar date", () => {
+  const data = demoRota(), role = "Registered nurse";
+  const targets = {Early:2, Late:3, Night:1, Daily:4};
+  for (const [band, need] of Object.entries(targets))
+    applyDecision(data,{type:"target",rev:data.ledger.rev,day:0,band,counts:{[role]:need}},"manager","2026-12-05T12:00:00Z");
+  data.ledger.targets.push({day:3,band:"Early",counts:{[role]:5}}, {day:3,band:"Late",counts:{[role]:0}},
+    {day:7,band:"Night",counts:{[role]:3}}, {day:4,band:"Early",counts:{Chef:1}});
+  const windows = {Early:[450,870],Late:[840,1260],Night:[1230,1920],Daily:[0,1440]};
+  for (const week of [0,1]) {
+    const overview=shiftStaffingOverview(data,week);
+    for (const [band,days] of Object.entries(overview)) {
+      for (const [index,roles] of days.entries()) {
+        const day=week*7+index;
+        let cursor=day*1440+windows[band][0];
+        for (const span of roles.get(role)) {
+          assert.equal(span.start,cursor);
+          for (let t=span.start;t<span.end;t++) {
+            const date=Math.floor(t/1440);
+            const need=band==="Early" && date>=3 ? 5 : band==="Late" && date>=3 ? 0 :
+              band==="Night" && date>=7 ? 3 : targets[band];
+            assert.equal(span.need,need);
+          }
+          cursor=span.end;
+        }
+        assert.equal(cursor,day*1440+windows[band][1]);
+      }
+    }
+  }
 });

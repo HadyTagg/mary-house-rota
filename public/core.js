@@ -694,6 +694,11 @@ export function migrateShiftKinds(ledger, shifts) {
   }
   return changed;
 }
+function sameStaffingFigures(a, b) {
+  return a && a.have === b.have && a.need === b.need &&
+    (a.roles === b.roles || JSON.stringify(a.roles) === JSON.stringify(b.roles));
+}
+
 export function staffing(data, week, describeGap, describeCover) {
   const first = week * 7, last = first + 6;
   const windows = staffingWindows(data, first-2, last+2);
@@ -787,16 +792,17 @@ export function staffing(data, week, describeGap, describeCover) {
         if (!need && !describeCover) continue;
         const present=assigned.filter(r => (!female || female.roles.includes(r.role)) && r.pair[0]<=start && r.pair[1]>=end);
         const counted=new Set(present.filter(r => r.free.some(([lo,hi])=>lo<=start && end<=hi)).map(r=>r.id));
+        const figures = {have:counted.size, need, ...(female ? {roles:female.roles} : {})};
         if (describeCover && w.day >= first)
-          describeCover(w.day, w.name, role, {start, end, have:counted.size, need});
+          describeCover(w.day, w.name, role, {start, end, ...figures});
         if (counted.size >= need) continue;
-        const gap={day, role, ...(day !== w.day ? {shiftDay:w.day} : {}), ...(female ? {check:"female", roles:female.roles} : {}), band:w.name, start:start-day*1440, end:end-day*1440, need, have:counted.size};
+        const gap={day, role, ...(day !== w.day ? {shiftDay:w.day} : {}), ...(female ? {check:"female"} : {}), band:w.name, start:start-day*1440, end:end-day*1440, ...figures};
         if (describeGap) describeGap({...gap,counted:[...counted],
           shifts:[...new Set(reviewIntervals.filter(r=>r.name===w.name && matchesStaffingGap(data,gap,r.person,r.role) &&
             (r.pair[0]===r.pair[1] ? r.pair[0]===start : overlaps(r.pair,[start,end]))).map(r=>r.shift))],
           ...(female ? {personRoles:Object.fromEntries(present.map(r=>[r.id,r.role]))} : {}),
           training:[...new Set(present.map(r=>r.id).filter(id=>!counted.has(id)))]});
-        if (previous && previous.need === need && previous.have === gap.have && (!female || JSON.stringify(previous.roles) === JSON.stringify(female.roles)) && previous.day*1440+previous.end === start)
+        if (sameStaffingFigures(previous, gap) && previous.day*1440+previous.end === start)
           previous.end=end-previous.day*1440;
         else { all.push(gap); previous=gap; }
       }
@@ -831,7 +837,7 @@ export function shiftStaffingOverview(data, week) {
     if (!shift.has(role)) shift.set(role, []);
     const intervals = shift.get(role);
     const previous = intervals.at(-1);
-    if (previous && previous.end === interval.start && previous.have === interval.have && previous.need === interval.need)
+    if (sameStaffingFigures(previous, interval) && previous.end === interval.start)
       previous.end = interval.end;
     else intervals.push(interval);
   });
@@ -2294,7 +2300,7 @@ export function applyDecision(data, input, actor, stamp) {
   } else if (input.type === "target") {
     if (
       !validDay(input.day) ||
-      !["Early", "Late", "Night", "Daily"].includes(input.band)
+      !overviewBands.includes(input.band)
     )
       throw Error("Choose a valid target date and band.");
     const values = input.counts

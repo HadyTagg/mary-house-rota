@@ -5,6 +5,9 @@ from review13 import with_accounts
 
 
 def run(page, manager, second, other, reader, staff, navigate, request, decision):
+    # Staffing checks only list current and upcoming gaps. Keep the fixture week in view.
+    for client in (page, second):
+        client.clock.set_fixed_time("2026-12-05T12:00:00Z")
     decision("target", day=7, band="Early", counts={"Registered nurse":1})
     decision("target", day=9, band="Daily", counts={"Chef":1, "Registered nurse":1})
     decision("target", day=12, band="Daily", counts={"Chef":0, "Registered nurse":0})
@@ -58,6 +61,28 @@ def run(page, manager, second, other, reader, staff, navigate, request, decision
     for band, chosen in selections.items():
         other.get_by_label("Overview section").select_option(band)
         assert sorted(other.locator(f'[name="overviewRole{band}"]:checked').evaluate_all("(xs)=>xs.map(x=>x.value)")) == sorted(chosen)
+    navigate(page, "/settings?week=1")
+    act(manager, "rules")
+    manager.locator("#targetBand").select_option("Night")
+    for date, eligible in [("2026-12-09","Registered nurse"), ("2026-12-10","Senior support")]:
+        manager.locator("#targetDay").fill(date)
+        manager.locator("#femaleMinimum").fill("2")
+        for box in manager.locator('[name="femaleRoles"]').all():
+            box.set_checked(box.get_attribute("value") == eligible)
+        act(manager,"commitDecision")
+        expect(manager.locator('[data-action="commitDecision"]')).to_be_enabled()
+        expect(manager.locator("#toast")).to_have_text("Staffing targets saved")
+        assert request(page,"rota")["ledger"]["targets"][-1]["female"] == {"minimum":2,"roles":[eligible]}
+    navigate(second, "/overview?week=1")
+    section(other,"Night").locator('[data-cover-index="2"]').click()
+    rows = other.locator("#drawer .cover-detail").filter(has=other.get_by_role("heading",name="Female staff")).locator("p")
+    expect(rows).to_have_count(2)
+    for row, label, times in [(rows.nth(0),"Registered Nurse","20:30–Thu 10 Dec 00:00"),
+                              (rows.nth(1),"Senior Support","00:00–08:00")]:
+        expect(row).to_contain_text(times)
+        expect(row).to_contain_text("Counting roles: "+label)
+        expect(row).to_contain_text("0 / 2")
+    print("PASS Night overview reflects the saved targets on each side of midnight",flush=True)
     print("PASS independent role selections, daily rows and targets, hidden shortages, shared settings and empty selections",flush=True)
 
 

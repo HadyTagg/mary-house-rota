@@ -834,7 +834,8 @@ function showCoverBreakdown(band, index) {
     sections.push('<section class="cover-detail"><h3>'+esc(overviewRole(role))+'</h3>'+
       (hidden ? '<p class="sub">Shortfall in a role outside your selection</p>' : '')+
       spans.map(s => '<p><span>'+(band === "Daily" ? "Available / daily target" : short(dayOfMinute(s.start))+' · '+clock(s.start)+'–'+
-        (dayOfMinute(s.end) !== dayOfMinute(s.start) ? short(dayOfMinute(s.end))+' ' : '')+clock(s.end))+'</span>'+
+        (dayOfMinute(s.end) !== dayOfMinute(s.start) ? short(dayOfMinute(s.end))+' ' : '')+clock(s.end))+
+        (s.need && s.roles?.length ? '<br><small>Counting roles: '+s.roles.map(id=>esc(roleText(id))).join(", ")+'</small>' : "")+'</span>'+
         '<strong class="'+(s.have < s.need ? 'cover-short' : '')+'">'+s.have+
         (s.need ? ' / '+s.need+(s.have < s.need ? ' ↓' : ' ✓') : ' · No target')+'</strong></p>').join("")+'</section>');
   }
@@ -2263,7 +2264,7 @@ function targetForm(day = week * 7, band = "Early") {
       select(
         "Shift or daily cover",
         "targetBand",
-        ["Early", "Late", "Night", "Daily"].map((t) => [
+        overviewBands.map((t) => [
           t,
           t === "Daily" ? "Daily cover" : t,
         ]),
