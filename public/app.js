@@ -866,9 +866,9 @@ function gapCard(source, coverage, day) {
     "</div>"
   );
 }
-function sectionHeader(title, actions = "") {
-  return '<header class="section-head"><h3>' + title + '</h3>' +
-    (actions ? '<div class="actions">' + actions + '</div>' : "") + '</header>';
+function tabTitleBar(title, action = "", headingId = "") {
+  const id = headingId ? ' id="'+esc(headingId)+'"' : "";
+  return '<header class="tab-titlebar"><h2'+id+'>'+esc(title)+'</h2>'+action+'</header>';
 }
 function agreementWarning(c) {
   const shift = c.firm && data.shifts.find(s => s.id === c.shift);
@@ -964,10 +964,10 @@ function overviewView() {
   }).join("");
   const carryIn=gaps().find(g=>gapShiftDay(g)<days[0]);
   const carryLink=carryIn ? '<p><button class="btn" data-day="'+days[0]+'">'+I("cal")+'View '+short(days[0])+' gaps carried over from '+short(gapShiftDay(carryIn))+'</button></p>' : "";
-  return '<section class="shift-overview"><h2>Shift overview</h2><p>Available staff / target when cover is tightest, by shift start date. Staffing checks show gaps from today onwards.</p>'+carryLink+
+  return '<section class="shift-overview">'+tabTitleBar("Shift overview")+'<div class="overview-content"><p>Available staff / target when cover is tightest, by shift start date. Staffing checks show gaps from today onwards.</p>'+carryLink+
     '<div class="cover-scroll" role="region" aria-label="Weekly staffing by shift" tabindex="0"><table aria-label="Shift staffing overview">'+
     '<thead><tr><th scope="col">Shift and role</th>'+days.map(d=>'<th scope="col">'+short(d)+'</th>').join("")+
-    '</tr></thead>'+sections+'</table></div></section>';
+    '</tr></thead>'+sections+'</table></div></div></section>';
 }
 function showCoverBreakdown(band, index) {
   const shift = overviewWeek[band][index];
@@ -995,7 +995,7 @@ function showCoverBreakdown(band, index) {
 }
 function checks() {
   return (
-    '<div class="pane">' + sectionHeader("Staffing checks") +
+    '<div class="pane">' + tabTitleBar("Staffing checks") +
     (gaps().length
       ? gaps().map(g=>gapCard(g,weekCoverage())).join("")
       : '<div class="impact">No current staffing gaps for this week.</div>') +
@@ -1051,13 +1051,12 @@ function managementHeader(title, label, action, prefix, scope, person) {
   const staff = staffSelect(prefix+"Staff", data.people, person || (search ? "@matches" : ""), {choices, picker:{matchQuery:search}});
   const selection = getPerson(person)?.name || showMatches || "All staff";
   const summary = selection + " · " + bookingScopes.find(([id])=>id===scope)[1];
-  return '<div class="pane"><header class="compact-head booking-head"><h3>' + title + '</h3>' +
+  const add = scope==="week" && payrollLocked(data.ledger,week*7) ? "" : button(label, action, "plus", "btn primary");
+  return '<div class="pane">'+tabTitleBar(title, add)+'<div class="tab-filters">' +
     '<button class="btn booking-filter-toggle" aria-controls="bookingFilters" aria-label="Filters, ' + esc(summary) + '" aria-expanded="' +
     (expandedBookingFilters === prefix) + '">' + I("filter") + esc(summary) + '</button>' +
     '<div class="head-fields booking-filters" id="bookingFilters">' + staff +
-    select("Show",prefix+"Scope",bookingScopes,scope) + '</div>' +
-    (scope==="week" && payrollLocked(data.ledger,week*7) ? "" : button(label, action, "plus", "btn primary head-action")) +
-    '</header>';
+    select("Show",prefix+"Scope",bookingScopes,scope) + '</div></div>';
 }
 document.addEventListener("click", event => {
   const toggle = event.target.closest(".booking-filter-toggle");
@@ -2774,9 +2773,9 @@ function payrollView({periods,start,end,locked,openVersion,record}) {
       options.unshift(["unlocked/"+u.weeks,periodLabel(u.start,u.weeks)+" · unlocked"]);
   options.unshift(["open", "Configured payroll period"]);
   const conflict = payrollOverlap(data.ledger,start,end,true);
-  if (!locked && conflict) return '<div class="pane pay">'+sectionHeader("Payroll")+
+  if (!locked && conflict) return '<div class="pane pay">'+tabTitleBar("Payroll",button("Choose payroll dates", "editPeriod", "cal"))+
     '<p class="impact">The configured period overlaps a signed handover for '+periodLabel(conflict.start ?? 0,conflict.weeks)+
-    '.</p>'+button("Choose payroll dates", "editPeriod", "cal")+select("Handover version","handoverChoice",options,handoverChoice)+'</div>';
+    '.</p>'+select("Handover version","handoverChoice",options,handoverChoice)+'</div>';
   const report = locked?.report || periodReport(data, start, end, selectedPerson);
   if (selectedPerson && !report.some(p=>p.id===selectedPerson)) selectedPerson="";
   const rows = report.filter((p) => !selectedPerson || p.id === selectedPerson);
@@ -2808,8 +2807,8 @@ function payrollView({periods,start,end,locked,openVersion,record}) {
       I("check") + (openVersion && openVersion.start===start ? "Re-sign unlocked period" : "Sign off period")+'</button>' : "") +
     (latest && !openVersion ? button("Unlock period", "unlockPay", "unlock") : "");
   return (
-    '<div class="pane pay'+(selectedPerson ? ' individual-pay' : '')+'"><header class="section-head compact-head payroll-head"><h3>Payroll</h3><div class="head-fields">' +
-    staffControl + handoverOptions + '</div>' + payrollActions + '</header><p class="period-dates">' +
+    '<div class="pane pay'+(selectedPerson ? ' individual-pay' : '')+'">'+tabTitleBar("Payroll",payrollActions)+
+    '<div class="tab-filters payroll-filters"><div class="head-fields">'+staffControl+handoverOptions+'</div></div><p class="period-dates">' +
     periodLabel(start,end) +
     " · " +
     (locked
@@ -3059,10 +3058,10 @@ document.addEventListener("click", async (ev) => {
     if (printingHandover) return;
     const panel=b.closest(".pay");
     const snapshot=panel.cloneNode(false);
-    const sections=b.dataset.person ? ".section-head,.period-dates,.pay-rules,.payScroll,.threshold" : "*";
+    const sections=b.dataset.person ? ".tab-titlebar,.period-dates,.pay-rules,.payScroll,.threshold" : "*";
     for (const child of panel.children)
       if (child.matches(sections)) snapshot.append(child.cloneNode(true));
-    snapshot.querySelectorAll(".compact-head > :not(h3)").forEach(node=>node.remove());
+    snapshot.querySelectorAll(".tab-filters, .tab-titlebar > button").forEach(node=>node.remove());
     if (b.dataset.person) snapshot.querySelector(".period-note")?.remove();
     snapshot.querySelectorAll("[id]").forEach(node=>node.removeAttribute("id"));
     snapshot.classList.add("pay-print");
@@ -3599,7 +3598,7 @@ function staffList() {
   const add = agency ? button("Add agency","addAgencyProfile","plus","btn primary")
     : button("Add staff member","addStaff","plus","btn primary");
   return '<section class="staff-directory" aria-labelledby="directoryTitle">'+
-    '<header class="directory-head"><h2 id="directoryTitle">Staff directory</h2>'+add+'</header>'+
+    tabTitleBar("Staff directory", add, "directoryTitle")+
     '<div class="directory-tools"><div class="directory-switch" role="tablist" aria-label="Staff directory">'+
     directoryTab("members","Staff members","people")+directoryTab("agencies","Agencies","building")+'</div>'+
     '<div class="directory-filters">'+search+'<label class="directory-archive"><input type="checkbox" id="'+

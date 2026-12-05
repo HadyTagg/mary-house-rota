@@ -88,7 +88,7 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     navigate(page, "/manager?week=0")
     expect(manager.locator(".tab[data-action=payroll]")).to_have_text("Payroll")
     tab(manager, "payroll")
-    expect(manager.locator(".payroll-head h3")).to_have_text("Payroll")
+    expect(manager.locator(".pay .tab-titlebar h2")).to_have_text("Payroll")
     check_actions(manager)
     cells = manager.locator(".payScroll th, .payScroll td")
     assert cells.count() > 1

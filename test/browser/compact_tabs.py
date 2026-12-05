@@ -22,7 +22,7 @@ def run(page, view, signer, other, reader, staff, navigate, request, decision):
         for name, action in [("leave", "teamLeave"), ("training", "bookTraining"),
                              ("staff", "addStaff"), ("payroll", "closePay")]:
             tab(view, name)
-            heading = view.locator(".directory-head h2" if name == "staff" else ".compact-head h3")
+            heading = view.locator(".tab-titlebar h2")
             primary = view.locator(f'[data-action="{action}"]')
             expect(primary).to_be_visible()
             expect(view.locator(".toolbar")).to_have_count(0)
@@ -53,7 +53,7 @@ def run(page, view, signer, other, reader, staff, navigate, request, decision):
                 else:
                     expect(toggle).to_be_hidden()
                     staff_box = view.locator("#" + name + "Staff").bounding_box()
-                    assert boxes[0]["y"] < staff_box["y"] + staff_box["height"] <= boxes[1]["y"] + boxes[1]["height"] + 2
+                    assert staff_box["y"] >= boxes[1]["y"] + boxes[1]["height"]
         print("PASS management heading layout at", width, flush=True)
 
     page.set_viewport_size({"width": 390, "height": 844})
