@@ -479,7 +479,8 @@ function plannerGapCard(gap) {
     return cardLine(gap.band==="Daily" ? names : short(s.day)+" · "+clock(s.start)+"–"+clock(s.end)+" · "+names);
   }).join("");
   const time=plannerGapTime(gap);
-  return plannerCard({style:"problem",title,time,icon:"alert",action:["day",gap.day],
+  const actionLabel=(gapPayrollLock(gap) ? "View locked gap" : "Add cover")+" · "+title+" · "+short(gap.day)+" · "+gapTime(gap);
+  return plannerCard({style:"problem",title,time,icon:"alert",action:["gap",JSON.stringify(gap)],actionLabel,
     details:cardLine(short(gap.day))+detailSection("When",cardLine(time))+
       detailSection("Staffing",cardLine(gap.have+" available · "+gap.need+" required"))+
       detailSection("Training affects cover",peopleDuring("training"))+
@@ -694,12 +695,15 @@ function countedCover(g, details) {
       (s.training.length ? "<br>In training: " + names(s.training,s) : "") +
       (s.unavailable.length ? "<br>Absent from training: " + names(s.unavailable,s) : "") + '</p>').join("") + '</details>';
 }
+function gapPayrollLock(gap) {
+  return lockedPeriod(data.ledger,gap.day,gap.day+Math.floor((gap.end-1)/1440));
+}
 function gapCard(source, coverage, day) {
   const g = day===undefined ? source : gapOnDay(source,day);
   if (!g) return "";
   const gapAction='data-gap="' + esc(JSON.stringify(source)) + '" data-gapweek="' + coverage.week + '"' +
     (day===undefined ? "" : ' data-gapday="' + day + '"');
-  const locked = lockedPeriod(data.ledger,g.day,g.day+Math.floor((g.end-1)/1440));
+  const locked = gapPayrollLock(g);
   return (
     '<div class="issue-card"><div><strong>' +
     esc(gapName(g)) +
@@ -1879,17 +1883,23 @@ document.addEventListener("click", async (ev) => {
     return;
   }
   if (b.dataset.gap !== undefined) {
-    const coverage=weekCoverage(Number(b.dataset.gapweek));
+    const coverage=weekCoverage(b.dataset.gapweek===undefined ? week : Number(b.dataset.gapweek));
     let gap=coverage.gaps.find(g=>JSON.stringify(g)===b.dataset.gap);
     if (!gap) { toast("This staffing gap has changed. Reopen Staffing checks for current cover."); return; }
     if (b.dataset.gapday !== undefined && gap) gap = gapOnDay(gap,Number(b.dataset.gapday));
     if (!gap || !closePanel()) return;
+    const context=esc(gapName(gap)+" · "+short(gap.day)+" · "+gapTime(gap));
+    const lock=gapPayrollLock(gap);
+    if (lock) {
+      panel("Open cover",context,lockBanner(lock)+countedCover(gap,coverage.details));
+      return;
+    }
     if (gap.band==="Daily") {
       const counted=coverage.details.find(s=>s.band==="Daily" && s.day===gap.day && s.role===gap.role)?.counted ?? [];
       const candidates=activeStaff().filter(p=>p.eligible && !counted.includes(p.id) &&
         matchesStaffingGap(data,gap,p.id,roleOn(data,p,gap.day)));
       if (candidates.length) newShift(candidates[0].id,gap.day,{kind:"Custom",parts:[[480,960]],credit:480},candidates);
-      else panel("Add shift",short(gap.day),"<p>No additional eligible staff member has this role.</p>");
+      else panel("Add shift",context,"<p>No additional eligible staff member has this role.</p>");
       return;
     }
     const parts = [[gap.start,gap.end % 1440]];
@@ -1904,7 +1914,7 @@ document.addEventListener("click", async (ev) => {
       try { validate(data,shift); return true; } catch { return false; }
     });
     if (available.length) newShift(available[0].id,gap.day,patch,available);
-    else panel("Add shift",short(gap.day),"<p>No available staff member meets this target for the full interval.</p>");
+    else panel("Add shift",context,"<p>No available staff member meets this target for the full interval.</p>");
     return;
   }
   if (b.dataset.group !== undefined) {

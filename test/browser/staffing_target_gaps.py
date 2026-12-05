@@ -22,8 +22,10 @@ def run(page, view, second, other, reader, staff, navigate, request, decision):
     act(view, "close")
     tab(view, "rota")
     expect(view.locator('.gaprow td').nth(6)).to_contain_text("1 short · Registered Nurse")
-    view.locator('.gaprow [data-day="14"]').click()
-    expect(view.locator("#drawer .issue-card")).to_contain_text("1 of 2 in cover")
+    view.locator('.gaprow td').nth(6).locator("[data-gap]").click()
+    expect(view.locator("#when")).to_have_value("2026-12-14")
+    expect(view.locator("#start0")).to_have_value("00:00")
+    expect(view.locator("#end0")).to_have_value("08:00")
     act(view, "close")
 
     navigate(page, "/overview?week=2")

@@ -159,8 +159,8 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
                     view.locator('[data-planner-screen="exit"]').click()
 
     drawer=manager.locator("#drawer")
-    manager.locator(".gaprow [data-day]").first.click()
-    expect(drawer).to_contain_text("Day view")
+    manager.locator(".gaprow [data-gap]").first.click()
+    expect(drawer.locator("#who")).to_be_visible()
     drawer.get_by_role("button",name="Close panel").click()
     manager.locator(".planner-card [data-booking]").click()
     expect(drawer.get_by_role("heading",name="Amend compassionate leave")).to_be_visible()

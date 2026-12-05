@@ -2,7 +2,7 @@
 from playwright.sync_api import expect, sync_playwright
 
 from findings import act, commit, disposable_server, launch_browser
-from review13 import next_future_week, with_accounts
+from review13 import iso, next_future_week, with_accounts
 
 
 def run(page, manager, signer, other, reader, staff, navigate, request, decision):
@@ -33,9 +33,10 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     early_card = manager.locator(f'[data-edit="{early["id"]}"]').locator("..")
     expect(early_card).not_to_contain_text("Cover gap")
     expect(early_card.locator('[data-card-icon="alert"]')).to_have_count(0)
-    late_gap.locator("[data-day]").click()
-    expect(manager.locator("#drawer .issue-card")).to_contain_text("0 of 1 in cover")
-    expect(manager.locator("#drawer .dayline")).not_to_contain_text("Late · 14:30–21:00")
+    late_gap.locator("[data-gap]").press("Enter")
+    expect(manager.locator("#kind")).to_have_value("Late")
+    expect(manager.locator("#start0")).to_have_value("14:30")
+    expect(manager.locator("#end0")).to_have_value("21:00")
     act(manager, "close")
 
     # Training stays on the duty. The resulting shortage belongs in Open cover.
@@ -53,9 +54,11 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     expect(early_card.get_by_role("img",name="Training affects cover",exact=False)).to_be_visible()
     expect(early_card.locator("[data-warning]")).to_have_count(0)
     expect(early_card).not_to_contain_text("Cover gap")
-    early_gap.locator("[data-day]").click()
-    expect(manager.locator("#drawer .issue-card").first).to_contain_text("0 of 1 in cover")
-    expect(manager.locator("#drawer .dayline .shift-card [data-warning]")).to_have_count(0)
+    early_gap.locator("[data-gap]").click()
+    expect(manager.locator("#kind")).to_have_value("Early")
+    expect(manager.locator("#start0")).to_have_value("09:00")
+    expect(manager.locator("#end0")).to_have_value("10:00")
+    expect(manager.locator('#who option[value="MH001"]')).to_have_count(0)
     act(manager,"close")
     expect(early_card).not_to_contain_text("Late · 14:30–21:00")
 
@@ -74,16 +77,13 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     expect(absent).to_contain_text("09:00–09:15")
     expect(absent).to_contain_text("09:45–10:00")
 
-    # Monday's carry-in is filed on Sunday. Opening it should show the whole of Monday.
+    # The Sunday card fills only the Monday morning portion of the Night.
     monday = day + 7
     for band, role in [("Night","Registered nurse"), ("Daily","Chef")]:
         decision("target", day=monday, band=band, counts={role:1})
     navigate(page, f"/manager?week={week}")
-    manager.locator(f'.gaprow [data-day="{monday}"]').click()
-    chef_gap = manager.locator("#drawer .issue-card").filter(has_text="Chef needed")
-    expect(chef_gap).to_contain_text("Daily cover")
-    night = manager.locator("#drawer .issue-card").filter(has_text="00:00–08:00")
-    night.get_by_role("button", name="Add cover").click()
+    manager.locator('.gaprow [data-gap]').filter(has_text="00:00–08:00").click()
+    expect(manager.locator("#when")).to_have_value(iso(monday))
     expect(manager.locator("#start0")).to_have_value("00:00")
     expect(manager.locator("#end0")).to_have_value("08:00")
     candidates = manager.locator("#who option").evaluate_all("xs => xs.map(x => x.value)")
@@ -94,11 +94,22 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     navigate(page, f"/checks?week={week+1}")
     expect(manager.locator(".issue-card").filter(has_text="Chef needed").first).to_be_visible()
     expect(manager.locator(".issue-card").filter(has_text="From").filter(has_text="00:00–08:00")).to_have_count(0)
+    navigate(page, f"/manager?week={week+1}")
+    manager.locator(".gaprow [data-gap]").filter(has_text="Daily cover").first.click()
+    expect(manager.locator("#when")).to_have_value(iso(monday))
+    expect(manager.locator("#kind")).to_have_value("Custom")
+    chefs={p["id"] for p in request(page,"rota")["people"] if p["role"]=="Chef"}
+    assert set(manager.locator("#who option").evaluate_all("xs => xs.map(x => x.value)"))==chefs
+    act(manager,"close")
 
     # The overnight duty starts in signed payroll, but new Monday cover belongs to the open period.
     cutoff = week+5
     decision("payrollWindow",start=week+1,length=4)
     decision("close",start=week+1,weeks=cutoff)
+    navigate(page, f"/manager?week={cutoff-1}")
+    manager.locator(".gaprow [data-gap]").filter(has_text="Daily cover").first.click()
+    expect(manager.locator("#drawer")).to_contain_text("Payroll locked")
+    expect(manager.locator("#drawer #who")).to_have_count(0)
     navigate(page, f"/checks?week={cutoff-1}")
     expect(manager.locator(".issue-card").first).to_be_visible()
     expect(manager.locator(".issue-card button[data-gap]")).to_have_count(0)
