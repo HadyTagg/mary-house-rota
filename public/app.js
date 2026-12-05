@@ -2974,9 +2974,14 @@ function openExceptionalPay(id,day) {
   if (!credit || !closePanel()) return;
   decisionForm("Exceptional paid hours",esc(getPerson(person).name)+" · "+short(day),
     '<div class="directory-form"><section class="directory-section"><h3>'+I("clock")+'Additional pay</h3>'+
+    '<p class="sub">Use this for an approved payment when the recorded shift times are correct. Exceptional hours increase total hours and are excluded from the overtime calculation. For extra time worked, update attendance on the Week planner.</p>'+
     field("Additional paid hours","extraPaid",hours(credit.extraPaid ?? 0),"number",'required min="0" max="24" step="0.25"')+
     '<p class="sub">Enter the total exceptional hours for this entry. Enter zero to remove the credit.</p>'+
-    field("Approval or correction reason (required)","extraReason",credit.extraReason ?? "")+'</section></div>',
+    field("Approval or correction reason (required)","extraReason",credit.extraReason ?? "")+
+    '<details class="pay-disclosure"><summary>Short-notice cover example</summary>'+
+    '<p><strong>Approved extra payment.</strong> A worker covers 14:00–21:00 and receives an extra hour for taking the shift at short notice. Enter 1 here and give the reason “Approved short-notice cover payment”. This records 7 care hours and 1 exceptional paid hour.</p>'+
+    '<p><strong>Extra time worked.</strong> If the worker stays until 22:00 for handover, open the shift on the Week planner, choose <strong>Record attendance</strong> and set the actual finish to 22:00. All 8 care hours then count towards the weekly overtime threshold.</p>'+
+    '</details></section></div>',
     ()=>{
       const amount=$("#extraPaid");
       if (!amount.validity.valid) throw Error("Enter between 0 and 24 hours in quarter hours.");
