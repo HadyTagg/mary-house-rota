@@ -1759,6 +1759,16 @@ body:has(> #connectionVeil) > :not(#connectionVeil) {
 }
 .staff-picker header { margin-bottom: 12px; }
 .staff-picker-results { max-height: 45dvh; overflow: auto; }
+.staff-picker-results h3 {
+  padding: 6px 8px;
+  margin: 6px 0 0;
+  background: var(--sky-pale);
+  color: var(--brand-navy);
+  border-inline-start: 3px solid var(--brand-sky);
+  font-size: var(--text-compact);
+  overflow-wrap: anywhere;
+}
+.staff-picker-results section button { overflow-wrap: anywhere; }
 .staff-picker-results button {
   width: 100%;
   min-height: 44px;

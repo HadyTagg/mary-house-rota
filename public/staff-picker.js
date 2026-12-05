@@ -20,12 +20,15 @@ export function installStaffPickers() {
   const selector = "select[data-staff-picker]:enabled";
   function open(select, initial = "") {
     const allowMatches = select.hasAttribute("data-match-query");
+    const agency = select.dataset.staffPicker === "agency";
+    const title = agency ? "Choose an agency worker" : "Choose a staff member";
+    const searchLabel = agency ? "Search by worker or agency" : "Find staff by name or ID";
     const dialog = document.createElement("dialog");
     dialog.className = "staff-picker";
     dialog.setAttribute("aria-labelledby", "staffPickerTitle");
-    dialog.innerHTML = '<header class="window-head"><h2 id="staffPickerTitle">Choose a staff member</h2>' +
+    dialog.innerHTML = '<header class="window-head"><h2 id="staffPickerTitle">'+title+'</h2>' +
       '<button type="button" class="btn">' + uiIcon("x") + 'Cancel</button></header>' +
-      '<label class="field">Find staff by name or ID<input type="search" autocomplete="off"></label>' +
+      '<label class="field">'+searchLabel+'<input type="search" autocomplete="off"></label>' +
       (allowMatches ? '<button type="button" class="btn apply-matches" hidden></button>' : '') +
       '<div class="staff-picker-results"></div><p role="status"></p>';
     const input = dialog.querySelector("input");
@@ -35,22 +38,41 @@ export function installStaffPickers() {
     const applyMatches = dialog.querySelector(".apply-matches");
     const options = Array.from(select.options).filter(option => !option.disabled && !option.hidden &&
       !(allowMatches && option.value === "@matches"));
+    const fold = text => text.toLocaleLowerCase("en-GB").normalize("NFD").replace(/\p{M}/gu,"");
+    const searchEntries = options.map(option => {
+      const group = option.closest("optgroup")?.label;
+      return {option,group,text:fold(option.label+" "+(agency ? group ?? "" : option.value))};
+    });
+    let buttons = [];
     function filter() {
-      const query = input.value.trim().toLowerCase();
-      const buttons = [];
-      for (const option of options) {
-        if (!(option.label + " " + option.value).toLowerCase().includes(query)) continue;
+      const query = fold(input.value.trim());
+      const terms = agency ? query.split(/\s+/) : [query];
+      const fragment = document.createDocumentFragment();
+      let section = fragment, previousGroup;
+      buttons = [];
+      for (const {option,group,text} of searchEntries) {
+        if (!terms.every(term=>text.includes(term))) continue;
+        if (group && group !== previousGroup) {
+          section = document.createElement("section");
+          section.setAttribute("aria-label",group);
+          const heading = document.createElement("h3");
+          heading.textContent = group;
+          section.append(heading);
+          fragment.append(section);
+        }
+        previousGroup = group;
         const button = document.createElement("button");
         button.type = "button";
         button.value = option.value;
         button.textContent = option.label;
-        if (option.value) {
+        if (!agency && option.value) {
           const id = document.createElement("small");
           id.textContent = option.value;
           button.append(id);
         }
         button.insertAdjacentHTML("beforeend", uiIcon(option.selected ? "check" : "right"));
         if (option.selected) button.setAttribute("aria-current", "true");
+        section.append(button);
         buttons.push(button);
       }
       if (applyMatches) {
@@ -58,9 +80,9 @@ export function installStaffPickers() {
         applyMatches.hidden = !query;
         setButtonLabel(applyMatches, "people", "Show matching staff (" + count + ")");
       }
-      list.replaceChildren(...buttons);
+      list.replaceChildren(fragment);
       list.scrollTop = 0;
-      status.textContent = buttons.length ? "" : "No matching staff.";
+      status.textContent = buttons.length ? "" : agency ? "No matching agency workers." : "No matching staff.";
     }
     function close() {
       dialog.close();
@@ -92,14 +114,14 @@ export function installStaffPickers() {
       }
       if (event.target === input && event.key === "Enter") {
         event.preventDefault();
-        if (list.children.length === 1) list.firstElementChild.click();
+        if (buttons.length === 1) buttons[0].click();
         else if (applyMatches && !applyMatches.hidden) applyMatches.click();
-        else list.firstElementChild?.focus();
+        else buttons[0]?.focus();
       }
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
-        const next = !list.contains(event.target) ? list.firstElementChild :
-          event.key === "ArrowDown" ? event.target.nextElementSibling : event.target.previousElementSibling;
+        const index = buttons.indexOf(event.target);
+        const next = index < 0 ? buttons[0] : buttons[index + (event.key === "ArrowDown" ? 1 : -1)];
         (next || input).focus();
       }
     };

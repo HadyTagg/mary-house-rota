@@ -70,7 +70,12 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     act(manager, "quickAgency")
     manager.locator("#agencyRole").select_option("Chef")
     manager.locator("#agencyKind").select_option("Split")
-    manager.locator("#agencyReturning").select_option(label="Casey Field · Demo Nursing Agency")
+    manager.locator("#agencyReturning").click()
+    picker = manager.get_by_role("dialog",name="Choose an agency worker")
+    search = picker.get_by_role("searchbox")
+    search.fill("nursing field")
+    search.press("Enter")
+    expect(manager.locator("#agencyName")).to_have_value("Demo Nursing Agency")
     manager.locator("#agencyStatus").select_option("Confirmed")
     commit(manager)
     expect(manager.locator("#content [data-agencyedit]")).to_have_count(2)
@@ -110,6 +115,48 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     expect(confirmed).to_have_count(0)
     expect(manager.get_by_role("rowheader",name="Open cover")).to_have_count(0)
     assert len(request(page, "rota")["ledger"]["agencyBookings"]) == 2
+
+    # One worker can return through another agency. Repeated bookings should
+    # appear once per agency, while genuinely separate namesakes stay selectable.
+    history = request(page, "rota")["ledger"]["agencyBookings"]
+    casey = history[0]["workerId"]
+    for agency_name, name, identity in [
+        ("Valley Care","Amy Wright",{}),
+        ("Valley Care","Zoe Adams",{}),
+        ("Éden Care","Casey Field",{"workerId":casey}),
+        ("éden CARE","Casey Field",{"workerId":casey}),
+        ("Éden Care","Casey Field",{"newWorker":True}),
+    ]:
+        revision = request(page,"rota")["ledger"]["rev"]
+        request(page,"decision",dict(type="agencyBooking",rev=revision,agency=agency_name,name=name,
+                day=day+1,kind="Late",parts=[[840,1260]],role=role,status="Requested",**identity))
+    navigate(page,f"/manager?week={week}")
+    act(manager,"add"); act(manager,"quickAgency")
+    worker = manager.locator("#agencyReturning")
+    worker.click()
+    expect(picker.get_by_role("heading",level=3)).to_have_text(["Demo Nursing Agency","Éden Care","Valley Care"])
+    valley = picker.get_by_role("region",name="Valley Care")
+    expect(valley.get_by_role("button")).to_have_text(["Zoe Adams","Amy Wright"])
+    search.fill("eden FIELD")
+    namesakes = picker.get_by_role("region",name="Éden Care").get_by_role("button")
+    expect(namesakes).to_have_count(2)
+    assert len(set(namesakes.all_text_contents())) == 2
+    search.fill("unmatched")
+    expect(picker.get_by_role("status")).to_have_text("No matching agency workers.")
+    search.press("Escape")
+    expect(worker).to_have_value("")
+    worker.click()
+    search.fill("wright")
+    search.press("Enter")
+    expect(manager.locator("#agencyName")).to_have_value("Valley Care")
+    manager.locator("#agencyRole").select_option(role)
+    commit(manager)
+    saved = request(page,"rota")["ledger"]["agencyBookings"]
+    assert saved[-1]["workerId"] == next(b["workerId"] for b in saved if b["name"]=="Amy Wright")
+    # Reopening a booking selects its original worker and agency.
+    manager.locator("#content [data-agencyedit]").filter(has_text="Amy Wright").first.click()
+    worker.click()
+    expect(valley.locator('[aria-current="true"]')).to_have_text("Amy Wright")
 
 
 if __name__ == "__main__":

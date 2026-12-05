@@ -500,6 +500,35 @@ function agencySummary(b) {
     '</p></div></header><dl>'+row("Status",b.status)+row("Role",roleText(b.role))+row("Shift",b.kind+" · "+cardTime(ranges(b),b.day))+
     (b.intervals ? row("Attended",cardTime(b.intervals,b.day)) : "")+'</dl></section>';
 }
+const agencyNameKey = text => text.trim().toLocaleLowerCase("en-GB").replace(/\s+/g," ");
+function agencyDirectory(history) {
+  const agencies = new Map();
+  for (const worker of history) {
+    const agencyKey = agencyNameKey(worker.agency);
+    if (!agencies.has(agencyKey)) agencies.set(agencyKey,{name:worker.agency,workers:new Map()});
+    if (worker.workerId) agencies.get(agencyKey).workers.set(worker.workerId,worker);
+  }
+  return [...agencies.values()].sort((a,b)=>a.name.localeCompare(b.name,"en-GB",{sensitivity:"base",numeric:true}));
+}
+function agencyWorkerSelect(directory, booking) {
+  const groups = directory.filter(group=>group.workers.size);
+  if (!groups.length) return "";
+  return '<label class="field"><span>Worker</span><select id="agencyReturning" data-staff-picker="agency" aria-haspopup="dialog">' +
+    '<option value="">Name pending</option><option value="new">Enter a new worker</option>' +
+    groups.map(group=>{
+      const workers = [...group.workers.values()].sort(comparePlannerStaff);
+      const counts = new Map();
+      for (const worker of workers) {
+        const name = agencyNameKey(worker.name);
+        counts.set(name,(counts.get(name) ?? 0)+1);
+      }
+      return '<optgroup label="'+esc(group.name)+'">'+workers.map(worker=>{
+        const selected = booking.workerId===worker.workerId && agencyNameKey(booking.agency)===agencyNameKey(group.name);
+        const suffix = counts.get(agencyNameKey(worker.name))>1 ? " · "+worker.workerId.slice(-6) : "";
+        return '<option value="'+esc(worker.id)+'"'+(selected ? " selected" : "")+'>'+esc(worker.name+suffix)+'</option>';
+      }).join("")+'</optgroup>';
+    }).join("")+'</select></label>';
+}
 function agencyForm(seed={}) {
   const b=seed, existing=!!b.id;
   const day=b.day ?? week*7, kind=b.kind ?? "Early";
@@ -510,8 +539,8 @@ function agencyForm(seed={}) {
   }
   const rolesAvailable=roleList(data).filter(r=>!r.archived || r.id===b.role);
   const history=agencyBookings();
-  const workersById=new Map(history.filter(x=>x.workerId).map(x=>[x.workerId,x]));
-  const suggestions=(id,values)=>'<datalist id="'+id+'">'+[...new Set(values.filter(Boolean))].sort().map(v=>'<option value="'+esc(v)+'"></option>').join("")+'</datalist>';
+  const directory=agencyDirectory(history);
+  const workerSelect=agencyWorkerSelect(directory,b);
   const status=b.status ?? "Requested";
   const statusInfo={Requested:"Cover stays open until the agency confirms.",Confirmed:"Saving counts this worker towards cover for the booked hours.",
     Attended:"Record the hours worked for staffing cover and Agency hours.", "No-show":"A no-show contributes no cover or attended hours.",
@@ -519,14 +548,10 @@ function agencyForm(seed={}) {
   decisionForm(existing ? "Agency booking" : "Book agency cover",short(day),
     '<div class="agency-form"><section class="agency-section"><h3>'+I("people")+'Agency and worker</h3><div class="agency-team">'+
     field("Agency","agencyName",b.agency,"text",'maxlength="100" list="agencyNames" required')+
-    suggestions("agencyNames",history.map(x=>x.agency))+
-    (workersById.size ? select("Worker","agencyReturning",[["","Name pending"],["new","Enter a new worker"],
-      ...[...workersById.values()].sort((a,b)=>a.name.localeCompare(b.name)).map(x=>{
-        const same=[...workersById.values()].filter(w=>w.name===x.name && w.agency===x.agency);
-        return [x.workerId,x.name+" · "+x.agency+(same.length>1 ? " · "+x.workerId.slice(-6) : "")];
-      })],b.workerId ?? "") : "")+
-    '<div id="agencyWorkerField"'+(workersById.size ? ' class="agency-new-name" hidden' : '')+'>'+
-      field(workersById.size ? "New worker’s name" : "Worker name (if known)","agencyWorker","","text",'maxlength="100"')+'</div>'+
+    '<datalist id="agencyNames">'+directory.map(group=>'<option value="'+esc(group.name)+'"></option>').join("")+'</datalist>'+
+    workerSelect+
+    '<div id="agencyWorkerField"'+(workerSelect ? ' class="agency-new-name" hidden' : '')+'>'+
+      field(workerSelect ? "New worker’s name" : "Worker name (if known)","agencyWorker","","text",'maxlength="100"')+'</div>'+
     '</div></section><section class="agency-section"><h3>'+I("cal")+'Shift details</h3>'+
     select("Booked role","agencyRole",[["","Choose a role"],...rolesAvailable.map(r=>[r.id,r.name])],b.role || role)+
     '<div class="pair">'+dateField("Shift date","agencyDay",day)+select("Shift type","agencyKind",Object.keys(templates).map(k=>[k,k]),kind)+'</div>'+
@@ -537,7 +562,7 @@ function agencyForm(seed={}) {
     (existing ? command("Delete booking","deleteagency",b.id,"trash") : ""),
     ()=>{
       const parts=readParts(), day=readDay("agencyDay"), status=$("#agencyStatus").value;
-      const choice=$("#agencyReturning")?.value, returning=workersById.get(choice);
+      const choice=$("#agencyReturning")?.value, returning=history.find(worker=>worker.id===choice);
       const name=returning?.name ?? $("#agencyWorker").value.trim();
       if (choice==="new" && !name) throw Error("Enter the new worker’s name or choose Name pending.");
       const input={type:"agencyBooking",id:b.id,day,parts,kind:$("#agencyKind").value,status,
@@ -583,11 +608,11 @@ function agencyForm(seed={}) {
   $("#agencyName").oninput=resetEligibility;
   $("#agencyWorker").oninput=resetEligibility;
   $("#agencyRole").onchange=resetEligibility;
-  if ($("#agencyReturning")) $("#agencyReturning").onchange=()=>{
-    const choice=$("#agencyReturning").value, selected=workersById.get(choice);
+  if ($("#agencyReturning")) $("#agencyReturning").onchange=event=>{
+    const option=event.target.selectedOptions[0], choice=option.value;
     $("#agencyWorkerField").hidden=choice!=="new";
     $("#agencyWorker").value="";
-    if (!$("#agencyName").value && selected) $("#agencyName").value=selected.agency;
+    if (option.closest("optgroup")) $("#agencyName").value=option.parentElement.label;
     resetEligibility();
   };
   $("#agencyKind").onchange=()=>{showPlan();showActual();};
