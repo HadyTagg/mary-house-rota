@@ -105,7 +105,7 @@ function publishedCard(entry,day) {
 }
 function grid() {
   if (!listing?.published)
-    return '<p class="empty-published">This week’s planner hasn’t been published yet.</p>';
+    return '<p class="empty-published">'+uiIcon("cal")+'<span>This week’s planner hasn’t been published yet.</span></p>';
   const matches = staffSearchMatcher(search);
   const groups = listing.groups
     .map(g => ({
@@ -144,7 +144,7 @@ function grid() {
           !collapsed.has(g.role) +
           '">' +
           uiIcon(collapsed.has(g.role) ? "right" : "down") +
-          safe(g.role) +
+          uiIcon(g.icon ?? "people") + safe(g.role) +
           ' <span class="rolecount">' +
           g.staff.length +
           '</span></button></td><td colspan="7"></td></tr>' +
@@ -280,7 +280,10 @@ async function planner() {
 }
 function fail(e) {
   A.leavePlannerFullscreen();
-  if (main.isConnected) main.textContent = e.message;
+  if (!main.isConnected) return;
+  main.innerHTML = '<section class="login-card"><header class="window-head"><h1>Unable to load this page</h1></header>'+
+    '<p role="alert">'+safe(e.message)+'</p><button class="btn" id="retryPage">'+uiIcon("refresh")+'Try again</button></section>';
+  dollar("#retryPage").onclick = () => A.go(A.path()+"?week="+week);
 }
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-collapse]");
@@ -294,35 +297,23 @@ document.addEventListener("click", (e) => {
     board.querySelector('[data-collapse="' + CSS.escape(k) + '"]').focus({preventScroll:true});
   }
 });
-async function accounts(message = "") {
+async function accounts(message = "", returnTo) {
   directory = await A.call("accounts");
   header();
+  const rows = directory.accounts.map((account,index)=>{
+    const status = !account.active ? "Deactivated" : account.pending ? "Awaiting password" :
+      account.temporary ? "Temporary password" : "Active";
+    return '<li class="listitem"><button type="button" class="account-row" data-account="'+index+
+      '" aria-label="Manage '+safe(account.name)+'" aria-describedby="account-details-'+index+'"><span class="arrangement-icon">'+uiIcon(account.access==="Manager" ? "shield" : "people")+
+      '</span><span class="arrangement-label"><strong>'+safe(account.name)+'</strong><small id="account-details-'+index+'">'+safe(account.username)+
+      ' · '+safe(account.access)+' · '+status+'</small></span><span class="account-action">'+uiIcon("sliders")+'Manage</span></button></li>';
+  });
   main.innerHTML =
-    '<div class="intro"><div><h1>Accounts</h1><p class="sub">Manage individual sign-ins and access levels.</p></div><button class="btn primary" id="create">' + uiIcon("plus") + 'Create account</button></div><section class="board pane">' +
-    (message
-      ? '<p class="impact" role="status">' + safe(message) + "</p>"
-      : "") +
-    directory.accounts
-      .map(
-        (a, i) =>
-          '<div class="listitem flex"><div><strong>' +
-          safe(a.name) +
-          '</strong><div class="sub">' +
-          a.access +
-          " · " +
-          (!a.active
-            ? "Deactivated"
-            : a.pending
-              ? "Awaiting password"
-              : a.temporary
-                ? "Temporary password"
-                : "Active") +
-          '</div></div><button class="btn" data-account="' +
-          i +
-          '">' + uiIcon("sliders") + 'Manage</button></div>',
-      )
-      .join("") +
-    "</section>";
+    '<header class="martha-page-header"><h1>Accounts</h1><p>Manage individual sign-ins and access levels.</p></header>'+
+    (message ? '<p class="impact" role="status">'+safe(message)+'</p>' : '')+
+    '<section class="account-directory board"><div class="account-heading"><h2>Staff accounts <span class="rolecount">'+rows.length+
+    '</span></h2><button class="btn primary" id="create">'+uiIcon("plus")+'Create account</button></div>'+
+    '<ul>'+rows.join("")+'</ul></section>';
   dollar("#create").onclick = () => accountForm(null);
   main
     .querySelectorAll("[data-account]")
@@ -331,14 +322,18 @@ async function accounts(message = "") {
         (b.onclick = () =>
           accountForm(directory.accounts[Number(b.dataset.account)])),
     );
+  if (returnTo !== undefined) {
+    const index = directory.accounts.findIndex(account=>account.username===returnTo);
+    (dollar('[data-account="'+index+'"]') || dollar("#create")).focus();
+  }
 }
 function accountForm(a) {
   main.innerHTML =
-    '<section class="login-card"><header class="window-head"><div class="eyebrow">Account management</div><h1>' +
+    '<section class="login-card"><header class="window-head"><div class="eyebrow">Account management</div><h1 tabindex="-1">' +
     (a ? safe(a.name) : "Create an account") +
     '</h1></header><form id="settings">' +
     (a
-      ? "<p>Username · " + safe(a.username) + "</p>"
+      ? '<p class="account-username">Username <strong>' + safe(a.username) + "</strong></p>"
       : '<label class="field">Staff profile<select id="person" data-staff-picker aria-haspopup="dialog" required>' +
         [...directory.people].sort(comparePlannerStaff)
           .map(
@@ -363,15 +358,12 @@ function accountForm(a) {
           ? "A temporary password will be shown once."
           : "Every existing profile has an account. Add the person under Staff first.") +
         "</p>") +
-    '<div class="actions"><button class="btn primary" ' +
-    (!a && !directory.people.length ? "disabled" : "") +
-    ">" +
-    uiIcon(a ? "check" : "plus") + (a ? "Save changes" : "Create account") +
-    "</button>" +
-    (a
-      ? '<button type="button" class="btn" id="reset">' + uiIcon("unlock") + 'Issue temporary password</button>'
-      : "") +
-    '<button type="button" class="btn" id="cancel">' + uiIcon("x") + 'Cancel</button></div><p class="err" id="formError" role="alert"></p></form></section>';
+    '<p class="err" id="formError" role="alert"></p>'+
+    (a ? '<button type="button" class="btn" id="reset">'+uiIcon("unlock")+'Issue temporary password</button>' : "")+
+    '<div class="window-actions"><button type="button" class="btn" id="cancel">'+uiIcon("x")+'Cancel</button>'+
+    '<button type="submit" class="btn primary"'+(!a && !directory.people.length ? " disabled" : "")+'>'+
+    uiIcon(a ? "check" : "plus")+(a ? "Save changes" : "Create account")+'</button></div></form></section>';
+  main.querySelector("h1").focus();
   const submit = async (action) => {
     const buttons = main.querySelectorAll("button");
     buttons.forEach((b) => (b.disabled = true));
@@ -385,16 +377,17 @@ function accountForm(a) {
       });
       if (r.temporaryPassword) {
         main.innerHTML =
-          '<section class="login-card"><header class="window-head"><h1>Temporary password</h1></header><p>Give this to <strong>' +
+          '<section class="login-card"><header class="window-head"><h1 tabindex="-1">Temporary password</h1></header><p>Give this to <strong>' +
           safe(r.username) +
           '</strong>. It expires in 24 hours. They will choose their own password at sign-in.</p><p class="credential">' +
           safe(r.temporaryPassword) +
           '</p><button class="btn" id="done">' + uiIcon("check") + 'Done</button></section>';
+        main.querySelector("h1").focus();
         dollar("#done").onclick = () => A.go("/accounts?week="+week);
       } else if (a?.username === me.username) A.go("/");
       else {
         A.sync();
-        await accounts("Account updated.");
+        await accounts("Account updated.",a?.username);
       }
     } catch (e) {
       if (dollar("#formError")) dollar("#formError").textContent = e.message;
@@ -406,7 +399,7 @@ function accountForm(a) {
     submit(a ? "access" : "create");
   };
   if (a) dollar("#reset").onclick = () => submit("reset");
-  dollar("#cancel").onclick = () => accounts().catch(fail);
+  dollar("#cancel").onclick = () => accounts("",a?.username ?? null).catch(fail);
 }
 function route() {
   if (me.temporary) {

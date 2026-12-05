@@ -6,6 +6,8 @@ export const leaveStyles = {
   "Annual leave": ["annual","cal"],
   "Compassionate leave": ["compassionate","people"],
   "Maternity leave": ["maternity","sprout"],
+  "Dependants’ leave (unpaid)": ["dependants","dependants"],
+  "Unpaid leave": ["unpaid-leave","unpaid"],
 };
 const cardStyles = {
   Early: ["early", "early"],
@@ -14,6 +16,7 @@ const cardStyles = {
   Night: ["night", "moon"],
   Training: ["training", "book"],
   ...leaveStyles,
+  "Sick leave": ["sick","heart"],
   Unavailable: ["custom", "unavailable"],
   "Times unconfirmed": ["custom", "alert"],
   Split: ["split", "clock"],

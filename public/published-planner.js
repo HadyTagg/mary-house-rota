@@ -1,9 +1,10 @@
+import {resolvedRoleIcon} from "./role-icons.js";
 import {comparePlannerStaff} from "./staff-picker.js";
 import {originalDirectory} from "./team-directory.js";
 import {dayOfMinute,lastDutyDay} from "./rota-time.js";
 import {bookingRowShift,roleTitle,orderedPlannerRoles} from "./workforce.js";
 import {
-  clock, validWeek, quarter, shiftName,
+  clock, validWeek, quarter, shiftName, bookedTimeOff,
   roles,
   workingPublication,
   briefDutyTime, cardDates, elapsedLabel, intervalMinutes, cardTime, ranges, absentRanges, coverRanges, dutyPlacement, workInCell, splitDutyDays, dutyTime, actualGridDay, separateAbsence, gridAbsenceRanges, datedWholeAbsence,
@@ -245,7 +246,7 @@ function publicationGroups(p,legacyDirectory,viewerPerson,compact,includeStaffId
   // Standalone time off remains visible beside a course on new issues. Staff see
   // the availability marker only. Earlier issues retain their original rendering.
   if (p.intervalsVersion>=13) for (const booking of p.bookings ?? []) {
-    if (!["Compassionate leave","Maternity leave"].includes(booking.category)) continue;
+    if (!bookedTimeOff(booking.category)) continue;
     for (const row of booking.rows) {
       if (row.shift) continue;
       const cell=people.get(booking.person)?.days[row.day-week*7];
@@ -272,7 +273,7 @@ function publicationGroups(p,legacyDirectory,viewerPerson,compact,includeStaffId
           staff.push({...label,days});
       } else if (person.role===role.id) staff.push({...label,days:person.days});
     }
-    return {role:role.name,staff};
+    return {role:role.name,icon:resolvedRoleIcon(role.id,role.icon),staff};
   }).filter(group=>group.staff.length);
   return groups;
 }
@@ -284,8 +285,8 @@ export function hasUnpublishedChanges(data,week) {
   const staffView=issue=>publicationGroups(issue,originalDirectory,undefined,true,true);
   const draft=staffView(working);
   if (!issued) return draft.some(group=>group.staff.some(person=>person.days.some(day=>day.length)));
-  const signature=groups=>JSON.stringify(groups.map(({role,staff})=>({
-    role, staff:staff.sort(comparePlannerStaff),
+  const signature=groups=>JSON.stringify(groups.map(({role,icon,staff})=>({
+    role, icon, staff:staff.sort(comparePlannerStaff),
   })));
   const kinds = new Set([working,issued].flatMap(p=>[...Object.keys(p.shiftLabels ?? {}),...Object.keys(p.shiftNameChanges ?? {})]));
   return [...kinds].some(kind => Array.from({length:7},(_,i)=>week*7+i).some(day=>

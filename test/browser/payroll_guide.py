@@ -20,12 +20,34 @@ def run(page, view, signer, other, reader, staff, navigate, request, decision):
     decision("attendance", session=session["session"], person=person, attendanceMode="full")
     decision("booking", person=person, category="Annual leave", rows=[dict(day=4, leave=300)])
 
+    summary = view.get_by_role("region", name="Payroll summary")
+
+    def check_summary():
+        cells = view.locator("#payReport tfoot td").all_text_contents()
+        contract, total, variance, overtime = map(float, cells[:4])
+        def amount(value):
+            return f"{value:,.2f}".rstrip("0").rstrip(".") + " h"
+        difference = "Below contract" if variance < 0 else "Above contract" if variance > 0 else "Contract difference"
+        expect(summary.locator("strong")).to_have_text(amount(total))
+        expect(summary.locator("dl")).to_be_visible()
+        expect(summary.locator("dt")).to_have_text(["Contracted hours", difference, "Overtime hours"])
+        expect(summary.locator("dd")).to_have_text([amount(contract), amount(abs(variance)), amount(overtime)])
+
     def open_report():
         navigate(page, "/payroll?week=0")
+        expect(summary).to_be_visible()
+        expect(summary.locator("dl")).to_be_hidden()
+        expect(summary.locator("summary")).to_contain_text("Hours details")
+        summary.locator("summary").press("Enter")
+        check_summary()
+        expect(summary.locator("small")).to_have_text("1 person with payroll hours")
         view.locator("#payPerson").select_option(person)
+        check_summary()
+        name = view.locator("#payReport caption").inner_text().split(" · ")[0]
+        expect(summary.locator("small")).to_have_text(name)
 
     guide = view.locator(".pay-rules")
-    expected = {0:35, 1:38, 2:3, 3:2, 4:30, 5:2, 6:5, 10:6, 11:1}
+    expected = {0:35, 1:38, 2:3, 3:2, 4:30, 5:2, 6:5, 10:6, 11:1, 12:0, 13:0}
     for signed in [False, True]:
         if signed:
             decision("close", start=0, weeks=4)
@@ -57,6 +79,8 @@ def run(page, view, signer, other, reader, staff, navigate, request, decision):
         page.route("**/api/rota", earlier_handover)
         open_report()
         tab_control(view, "handoverChoice").select_option("4/1")
+        check_summary()
+        expect(summary.locator("dd").last).to_have_text("0 h")
         guide.locator("summary").click()
         expect(guide).to_contain_text("Historical handover")
         expect(guide.locator(".pay-example")).to_have_count(0)

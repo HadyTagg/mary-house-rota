@@ -116,7 +116,7 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
     group(first).get_by_role("button", name="Edit agency").click()
     expect(manager.locator("#profileNotes")).to_have_value("Private agency contact note")
     action("Delete agency")
-    expect(manager.get_by_role("complementary",name="Delete agency?")).to_contain_text("permanently deletes")
+    expect(manager.get_by_role("dialog",name="Delete agency?")).to_contain_text("permanently deletes")
     commit(manager)
     navigate(page, f"/manager?week={week}")
     manager.locator(f'[data-agencyedit="{booked["id"]}"]').click()

@@ -46,7 +46,8 @@ def run(page, view, signer, other, reader, staff, navigate, request, decision):
                 assert report.evaluate("e => e.scrollWidth <= e.clientWidth + 1"), width
                 categories = view.get_by_role("checkbox", name="Show hour categories")
                 categories.check()
-                expect(columns).to_have_count(13)
+                expect(columns).to_have_count(report.locator("thead th").count())
+                expect(columns).to_contain_text(["Dependants’ leave (unpaid)", "Unpaid leave"])
                 categories.uncheck()
                 expect(primary).to_be_disabled()
                 expect(view.locator("#payRefIssues summary")).to_contain_text("1 staff member")
@@ -76,13 +77,13 @@ def run(page, view, signer, other, reader, staff, navigate, request, decision):
     page.set_viewport_size({"width": 390, "height": 844})
     for name, action, total, group, single in [
         ("leave", "teamLeave", "7 h", "3 h", "1 h"),
-        ("training", "bookTraining", "3 sessions", "2 sessions", "1 session"),
+        ("training", "bookTraining", "3", "2", "1"),
     ]:
         tab(view, name)
         act(view, action)
         expect(view.locator("#drawer")).to_be_visible()
         act(view, "close")
-        result = view.locator(".leave-total > strong")
+        result = view.locator(".leave-total > strong" if name == "leave" else ".training-count > strong")
         expect(result).to_have_text(total)
         match_staff(view, name + "Staff", "MH00")
         expect(result).to_have_text(group)
@@ -101,7 +102,7 @@ def run(page, view, signer, other, reader, staff, navigate, request, decision):
         search = picker.get_by_role("searchbox")
         search.fill("no such staff")
         search.press("Enter")
-        expect(result).to_have_text("0 h" if name == "leave" else "0 sessions")
+        expect(result).to_have_text("0 h" if name == "leave" else "0")
         view.locator("#" + name + "Staff").select_option("")
         expect(result).to_have_text(total)
 

@@ -84,14 +84,15 @@ def run(page, manager, signer, other, reader, staff, navigate, request, decision
 
     # Payroll-recorded annual leave still belongs in Leave after a sickness booking is added.
     late=request(page,"shift",dict(person=person,day=1,kind="Custom",parts=[[480,960]]))
-    decision("departure",id=late["id"],finish=840,worked=360,leave=120,category="Annual leave",reason="Left for annual leave")
+    decision("departure",id=late["id"],finish=840,worked=360,leave=120,category="Annual leave",reason="Left for annual leave",absenceReason="Family arrangements")
     decision("booking",person=person,category="Sick leave",rows=[dict(day=1,shift=late["id"],start=540,end=600)])
     navigate(page,"/manager?week=0")
     tab(manager,"leave")
-    row=manager.locator(".listitem").filter(has_text="Tue 1 Dec")
+    row=manager.locator(".listitem").filter(has_text="Tue 1 Dec").filter(has_text="Annual leave")
     expect(row).to_contain_text("Annual leave")
     expect(row).to_contain_text("Tue 1 Dec · 2 h")
-    expect(manager.locator(".leave-total strong")).to_have_text("2.5 h")
+    expect(row.locator(".leave-reason p")).to_have_text("Family arrangements")
+    expect(manager.locator(".leave-total strong")).to_have_text("10.25 h")
     row.get_by_role("button",name="View recorded leave").click()
     expect(drawer).to_contain_text("2 h recorded leave")
     expect(drawer).to_contain_text("14:00–16:00")

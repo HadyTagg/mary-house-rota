@@ -80,6 +80,17 @@ def run(page, view, signer, other, reader, staff, navigate, request, decision):
     expect(published.first).to_have_text(before[1])
     assert published.all_text_contents() == [before[1], before[0], *before[2:]]
 
+    navigate(page, "/settings")
+    view.get_by_role("button", name="Manage roles").click()
+    row = view.get_by_role("button", name="Edit Maintenance Supervisor", exact=True)
+    for width in [320, 390, 1440]:
+        page.set_viewport_size({"width": width, "height": 738})
+        label = row.get_by_text("Maintenance Supervisor", exact=True).bounding_box()
+        edit = row.get_by_text("Edit", exact=True).bounding_box()
+        assert label["x"] + label["width"] <= edit["x"] + 1
+        assert label["y"] < edit["y"] + edit["height"] and edit["y"] < label["y"] + label["height"]
+        assert row.evaluate("button => button.clientWidth >= button.scrollWidth")
+
 
 if __name__ == "__main__":
     with sync_playwright() as pw, launch_browser(pw.chromium) as browser, disposable_server() as (url, password):

@@ -2,8 +2,9 @@ import {contractHoursTimeline, recentSettingDays, shiftNameTimeline, shiftTarget
   staffRoleTimeline, weekendHoursTimeline} from "./settings-timeline.js";
 import {weekShiftNames} from "./shift-names.js";
 import {readAgencyDirectory, agencyNameKey, bookingAgencyId} from "./agency-directory.js";
+import {roleIconGroups, roleIconLabels} from "./role-icons.js";
 import {uiIcon, setButtonLabel} from "./ui-icons.js";
-import {installCardStatuses, plannerCard, trainingCard, cardLine, detailSection, detailTimeline, cardKey, leaveStyles, styleOf} from "./planner-card.js";
+import {installCardStatuses, plannerCard, trainingCard, cardLine, detailSection, detailTimeline, cardIcon, cardKey, leaveStyles, styleOf} from "./planner-card.js";
 import {weekFromQuery, dayFromDateInput, isoDay, dayOfMinute, weekOfDay, minuteOfDay, wholeMinutesFromHours, shiftTimeRange} from "./rota-time.js";
 import {groupTrainingAttendance, hasUnpublishedChanges} from "./published-planner.js";
 import {installRoleReordering} from "./role-reorder.js";
@@ -13,7 +14,7 @@ import {
   roleName,
   contractAt, contractPatternAt, contractTerms, updatedContractChanges,
   agreementConflicts, agreementAllowsAllKinds,
-  sicknessTiming, departureSuggestion, weekLeaveDuties, leaveDutyOn, individualLeaveTiming,
+  sicknessWeeks, sickPeriodOn, sicknessTiming, departureSuggestion, weekLeaveDuties, leaveDutyOn, individualLeaveTiming,
   absenceOutcome, leaveBookingContext, annualTimeOffWithSickness,
   datedLeaveRows, bookingFor, bookingRowShift, bookingLockedPeriod, weekBookingRows, attendanceBeforeSickness,
 } from "./workforce.js";
@@ -37,7 +38,7 @@ import {
   workedEntries, payCreditFor,
   shiftCredit, intervalMinutes, shiftTemplates, payrollLocked, lockedPeriod, shiftLockedPeriod, validWeek,
   sumReportColumns, sessionContext, handoverColumns, handoverRow, handoverRulesVersion, trainingFinish, trainingLockedPeriods, trainingBookingLock, canRecordAttendance, hasRoleTarget,
-  leaveTypes,
+  leaveTypes, unpaidLeaveTypes, recordedTrainingSickness,
   ranges,
   roles,
   groups,
@@ -498,7 +499,7 @@ function shiftChip(a, outcome, credits, dutyDay) {
   const info=cardLine(short(a.day)+" · "+roleText(role))+
     detailSection("Rostered "+(away ? shiftLabel(a.kind,a.day).toLowerCase()+" shift" : "shift"),plan.map(span=>cardLine(cardTime([span],a.day))).join(""))+
     attendance+
-    detailSection("Leave credit",credits.map(c=>cardLine(c.label)).join("")+(booking?.week!=null ? cardLine("Whole-week booking") : ""))+
+    detailSection(unpaidLeaveTypes.includes(category) ? "Unpaid leave" : "Leave credit",credits.map(c=>cardLine(c.label)).join("")+(booking?.week!=null ? cardLine("Whole-week booking") : ""))+
     (extraPaid ? detailSection("Additional paid credit",cardLine(hours(extraPaid)+" h")) : "")+
     detailSection("Needs attention",attention.map(cardLine).join(""));
   const classes=away ? "leave-chip "+leaveStyles[category][0] : style;
@@ -775,7 +776,7 @@ function content() {
   const linkedRows=new Set(alongside.map(c=>c.row));
   const shiftsById=new Map(data.shifts.map(s=>[s.id,s]));
   const shiftRoles=new Map(sh.map(s=>[s.id,assignedRole(data,s)]));
-  orderedPlannerRoles(roleList(data), data.ledger.plannerRoleOrder).forEach(({ id: r, name }) => {
+  orderedPlannerRoles(roleList(data), data.ledger.plannerRoleOrder).forEach(({ id: r, name, icon }) => {
     if (role && role!==r) return;
     const ppl=directory.filter(p=>matchesQuery(staffSearchText(p)) &&
       (p.role===r || p.dayRoles?.includes(r) || sh.some(s=>s.person===p.id && shiftRoles.get(s.id)===r)));
@@ -791,7 +792,7 @@ function content() {
       '" aria-expanded="' +
       !collapsed.has(r) +
       '">' +
-      I(collapsed.has(r) ? "right" : "down") +
+      I(collapsed.has(r) ? "right" : "down") + I(icon) +
       esc(name) +
       ' <span class="rolecount">' +
       (ppl.length+new Set(agency.filter(agencyOnDuty).map(agencyPerson)).size) +
@@ -827,9 +828,9 @@ function content() {
             if (profileRole && row.day===d &&
                 !(row.weekMarker && b.rows.some(x=>shiftsById.get(x.shift)?.day===d))) {
               const [style,icon] = styleOf(b.category);
-              const time=row.weekMarker ? "Whole week" : hours(quarter(row.leave))+" h";
+              const time=b.sickMinutes!=null ? "Period total · "+sicknessPeriodLabel(b) : row.weekMarker ? "Whole week" : hours(quarter(row.leave))+" h";
               entries.unshift(plannerCard({style:"leave-chip "+style,icon,title:b.category,
-                iconMinutes:row.weekMarker ? undefined : quarter(row.leave),time:row.weekMarker ? time : short(d),
+                iconMinutes:row.weekMarker || b.sickMinutes!=null ? undefined : quarter(row.leave),time:row.weekMarker ? time : short(d),
                 action:["booking",b.id],details:cardLine(p.name)+detailSection(row.weekMarker ? "Booking" : "Booked leave",cardLine(short(d))+cardLine(time))}));
             }
           }
@@ -1107,7 +1108,13 @@ function checks() {
     dailyTargetsMet(coverage.details,true)+(conflicts.length ? '<section class="checks-agreements"><h3>Working agreements</h3>'+
     conflicts.map(agreementWarning).join("")+'</section>' : "")+'</div>';
 }
-let trainingScope = "week", trainingPerson = "";
+let trainingScope = "week", trainingPerson = "", trainingStatus = "all";
+const attendanceFilters = [
+  ["all","All sessions"],
+  ["pending","Attendance to record"],
+  ["review","Attendance to review"],
+  ["recorded","Attendance recorded"]
+];
 function chosenPeriod() {
   const signed = payrollPeriods(data.ledger).find(p => handoverChoice === p.weeks + "/" + p.version);
   const opened = handoverChoice.startsWith("unlocked/") && reopenedPeriod(data.ledger,Number(handoverChoice.slice(9)));
@@ -1143,22 +1150,44 @@ function bookingStaffFilter(prefix, selected) {
   return {people, ids};
 }
 const bookingScopes = [["week","Selected week"],["period","Current payroll period"],["all","All dates"]];
-function managementHeader(title, label, action, prefix, scope, person) {
+function managementHeader(title, label, action, prefix, scope, person, stats) {
   const search = bookingSearch[prefix];
   const showMatches = search ? 'Matching “' + search + '”' : "";
   const choices = [["","All staff"]];
   if (search) choices.push(["@matches",showMatches]);
   const staff = staffSelect(prefix+"Staff", data.people, person || (search ? "@matches" : ""), {choices, picker:{matchQuery:search}});
   const selection = getPerson(person)?.name || showMatches || "All staff";
-  const summary = selection + " · " + bookingScopes.find(([id])=>id===scope)[1];
+  const isTraining = prefix==="training";
+  const attendance = isTraining && attendanceFilters.find(([id])=>id===trainingStatus);
+  const summary = selection + " · " + bookingScopes.find(([id])=>id===scope)[1] +
+    (isTraining && trainingStatus!=="all" ? " · "+attendance[1] : !isTraining && leaveTypeFilter ? " · "+leaveTypeFilter : "");
   const add = scope==="week" && payrollLocked(data.ledger,week*7) ? "" : button(label, action, "plus", "btn primary");
-  return '<div class="pane">'+tabTitleBar(title, add)+'<div class="tab-filters">' +
+  return '<div class="pane">'+tabTitleBar(title, add)+stats+'<div class="tab-filters">' +
     '<button class="btn booking-filter-toggle" aria-controls="bookingFilters" aria-label="Filters, ' + esc(summary) + '" aria-expanded="' +
     (expandedBookingFilters === prefix) + '">' + I("filter") + esc(summary) + '</button>' +
     '<div class="head-fields booking-filters" id="bookingFilters">' + staff +
-    select("Show",prefix+"Scope",bookingScopes,scope) + '</div></div>';
+    select("Dates",prefix+"Scope",bookingScopes,scope) +
+    (isTraining ? select("Attendance status","trainingStatus",attendanceFilters,trainingStatus) :
+      select("Leave type","leaveTypeFilter",[["","All leave types"],...leaveTypes.map(type=>[type,type])],leaveTypeFilter)) + '</div></div>';
 }
 document.addEventListener("click", event => {
+  if (event.target.closest('[data-action="allLeaveTypes"]')) {
+    leaveTypeFilter="";
+    content();
+    const toggle=$(".booking-filter-toggle");
+    (toggle?.offsetWidth && toggle.getAttribute("aria-expanded")==="false" ? toggle : $("#leaveTypeFilter"))?.focus();
+    return;
+  }
+  const reset = event.target.closest('[data-action="clearTrainingFilters"],[data-action="allTrainingDates"]');
+  if (reset) {
+    if (reset.dataset.action==="allTrainingDates") trainingScope="all";
+    trainingStatus="all";
+    trainingPerson="";
+    bookingSearch.training="";
+    content();
+    $(".training-total").focus();
+    return;
+  }
   const toggle = event.target.closest(".booking-filter-toggle");
   if (toggle) {
     const open = toggle.getAttribute("aria-expanded") !== "true";
@@ -1187,47 +1216,128 @@ document.addEventListener("staffmatches", event => {
   content();
   $("#"+tab+"Staff").focus();
 });
-function trainingSessionRows(scope, filter = {people:data.people, ids:null}) {
-  const sessions = [];
-  for (const session of data.sessions) {
-    const booked = inScope(session.day,scope) && (!filter.ids || session.people.some(id=>filter.ids.has(id)));
-    const attendance = [];
-    for (const person of filter.people) {
-      if (filter.ids && !filter.ids.has(person.id)) continue;
-      const record=data.ledger.attendance[session.id+"-"+person.id];
-      if (!record) continue;
-      const {day,interval,sickInterval}=attendanceFacts(session,record);
-      if (!inScope(day,scope)) continue;
-      const present=hasAttended(record);
-      const shownTime=interval ?? sickInterval;
-      const time=shownTime ? " · "+shownTime.map(clock).join("–") : "";
-      const title=attendanceTitle(session,record,person.id);
-      attendance.push({day,title,text:person.name+" · "+(sickInterval && interval ? "Attended " : sickInterval ? "Absent – sick · " : present ? "Attended " : "Absent ")+short(day)+time+
-        (sickInterval && interval ? " · Went home sick "+sickInterval.map(clock).join("–") : "")+
-        (record.unpaidIntervals?.length ? " · Unpaid "+record.unpaidIntervals.map(pair=>pair.map(clock).join("–")).join(" / ") : "")+
-        (title!==session.title ? " · "+title : "")+
-        (record.review ? " · Review required" : "")});
-    }
-    if (booked || attendance.length) {
-      const title = booked ? session.title : [...new Set(attendance.map(a => a.title))].join(" / ");
-      sessions.push({session, attendance, booked, title, day:Math.min(booked ? session.day : Infinity, ...attendance.map(a=>a.day))});
+function sessionAttendanceIndex(people) {
+  const byPerson=new Map(people.map(person=>[person.id,person]));
+  const bySession=new Map(data.sessions.map(session=>[session.id,[]]));
+  for (const [key,record] of Object.entries(data.ledger.attendance)) {
+    // Older records store both IDs only in the key. Either ID can contain a hyphen.
+    for (let split=key.indexOf("-"); split!==-1; split=key.indexOf("-",split+1)) {
+      const group=bySession.get(key.slice(0,split));
+      if (!group) continue;
+      const person=byPerson.get(key.slice(split+1));
+      if (person) group.push({person,record});
     }
   }
-  sessions.sort((a,b)=>a.day-b.day || (a.session.start??0)-(b.session.start??0) || a.session.title.localeCompare(b.session.title));
+  return bySession;
+}
+function trainingSessionRows(scope, filter = {people:data.people, ids:null}) {
+  const sessions = [];
+  const [start,end] = scope==="period" ? chosenPeriod() : [week,week+1];
+  const matchesDay = day => scope==="all" || (day>=start*7 && day<end*7);
+  const people = filter.ids ? filter.people.filter(p=>filter.ids.has(p.id)) : filter.people;
+  const recordsBySession = sessionAttendanceIndex(people);
+  for (const session of data.sessions) {
+    const scheduled = matchesDay(session.day);
+    const bookedPeople = scheduled ? session.people.filter(id=>!filter.ids || filter.ids.has(id)) : [];
+    const booked = scheduled && (!filter.ids || bookedPeople.length>0);
+    const pending = bookedPeople.filter(id=>!data.ledger.attendance[session.id+"-"+id]).length;
+    const attendance = [];
+    const review = new Set(bookedPeople.filter(id=>data.ledger.attendance[session.id+"-"+id]?.review));
+    for (const {person,record} of recordsBySession.get(session.id)) {
+      const facts = attendanceFacts(session,record);
+      if (!matchesDay(facts.day)) continue;
+      if (record.review) review.add(person.id);
+      attendance.push({person,record,facts,title:attendanceTitle(session,record,person.id)});
+    }
+    if (booked || attendance.length) {
+      const title = booked ? session.title : [...new Set(attendance.map(a=>a.title))].join(" / ");
+      const day = attendance.reduce((first,a)=>Math.min(first,a.facts.day),booked ? session.day : Infinity);
+      sessions.push({session,attendance,booked,bookedPeople,title,day,pending,review:review.size});
+    }
+  }
+  sessions.sort((a,b)=>a.day-b.day || (a.session.start??0)-(b.session.start??0) || a.title.localeCompare(b.title));
   return sessions;
 }
+function attendanceLine({person,record,facts,title},session) {
+  const {day,interval,sickInterval}=facts;
+  const time=interval ?? sickInterval;
+  return person.name+" · "+(sickInterval && !interval ? "Absent – sick · " : hasAttended(record) ? "Attended " : "Absent ")+short(day)+
+    (time ? " · "+time.map(clock).join("–") : "")+
+    (sickInterval && interval ? " · Went home sick "+sickInterval.map(clock).join("–") : "")+
+    (record.unpaidIntervals?.length ? " · Unpaid "+record.unpaidIntervals.map(pair=>pair.map(clock).join("–")).join(" / ") : "")+
+    (title!==session.title ? " · "+title : "")+(record.review ? " · Review required" : "");
+}
+function trainingSessionCard({session:s,attendance,title,pending,review,booked,day}) {
+  const showScheduledDate=s.occurrence || day!==s.day || attendance.some(a=>a.facts.day!==s.day);
+  const schedule=(showScheduledDate ? "Scheduled "+short(s.day)+" · " : "")+
+    (s.start==null ? "Time unspecified" : sessionTime(s));
+  const recorded=attendance.length;
+  return '<article class="training-session listitem"><div><h4>'+esc(title)+'</h4>'+
+    '<div class="training-meta"><span>'+I(showScheduledDate ? "cal" : "clock")+schedule+(!booked && s.title!==title ? " · "+esc(s.title) : "")+'</span>'+
+    '<span>'+I("people")+countLabel(s.people.length,"attendee","attendees")+'</span><span>'+I("clock")+bookedTrainingDuration(s)+' per person</span></div>'+
+    '<div class="training-progress">'+(pending ? '<span class="pending">'+I("clock")+pending+' awaiting attendance</span>' : "")+
+    (review ? '<span class="review">'+I("alert")+review+' to review</span>' : "")+
+    (recorded && !review && !pending ? '<span class="recorded">'+I("check")+'Attendance recorded</span>' : "")+'</div></div>'+
+    command("View session","session",s.id,"book")+
+    (recorded ? '<details class="training-records"><summary>'+countLabel(recorded,"attendance record","attendance records")+'</summary><ul>'+
+      attendance.map(a=>'<li class="sub">'+esc(attendanceLine(a,s))+'</li>').join("")+'</ul></details>' : "")+'</article>';
+}
+const openSummaryBars = new Set();
+document.addEventListener("toggle", event=>{
+  const details=event.target;
+  if (!details.matches("details[data-summary-bar]") || !details.isConnected) return;
+  if (details.open) openSummaryBars.add(details.id);
+  else openSummaryBars.delete(details.id);
+},true);
+function summaryMetric(symbol,label,value) {
+  return '<div><dt>'+symbol+esc(label)+'</dt><dd>'+esc(value)+'</dd></div>';
+}
+function summaryBar({tab, region, sectionClass, totalClass="", label, value, context, disclosure, metrics, live=false}) {
+  const id=tab+"Breakdown";
+  const heading='<span class="summary-total '+totalClass+'"><span>'+esc(label)+'</span><strong>'+esc(value)+
+    '</strong></span><small class="summary-context">'+esc(context)+'</small>';
+  const body=disclosure ? '<details data-summary-bar id="'+id+'"'+(openSummaryBars.has(id) ? ' open' : '')+
+    '><summary class="summary-head">'+heading+'<span class="summary-disclosure"><span>'+esc(disclosure)+'</span>'+I("down")+
+    '</span></summary><dl class="summary-breakdown '+tab+'-breakdown">'+metrics+'</dl></details>' :
+    '<div class="summary-head">'+heading+'</div>';
+  return '<section class="summary-bar '+sectionClass+'" aria-label="'+esc(region)+'"'+
+    (live ? ' aria-live="polite" aria-atomic="true" tabindex="-1"' : '')+'>'+body+'</section>';
+}
+function trainingSummary(sessions) {
+  const people = new Set();
+  let awaiting = 0, review = 0;
+  for (const row of sessions) {
+    for (const id of row.bookedPeople) people.add(id);
+    awaiting += row.pending;
+    review += row.review;
+  }
+  return summaryBar({
+    tab:"training", region:"Training summary", sectionClass:"training-total", totalClass:"training-count", live:true,
+    label:"Training sessions", value:sessions.length, context:scopeTitle(trainingScope), disclosure:"Attendance details",
+    metrics:summaryMetric(I("people"),"People booked",people.size)+summaryMetric(I("clock"),"Awaiting attendance",awaiting)+
+      summaryMetric(I("alert"),"Review required",review)
+  });
+}
 function training() {
-  const filter = bookingStaffFilter("training", trainingPerson);
-  const sessions = trainingSessionRows(trainingScope,filter);
-  return managementHeader("Training","Book training","bookTraining","training",trainingScope,trainingPerson) +
-    '<p class="leave-total"><strong>' + countLabel(sessions.length,"session","sessions") +
-    '</strong> · ' + scopeTitle(trainingScope) + '</p>' +
-    (sessions.map(({session:s,attendance,booked,title}) => '<div class="listitem flex"><div><strong>' + esc(title) +
-      '</strong><div class="sub">Scheduled ' + short(s.day) + ' · ' + sessionTime(s) +
-      (!booked && attendance.some(a=>a.title!==s.title) ? " · "+esc(s.title) : "") + '</div>' +
-      attendance.map(a=>'<div class="sub">'+esc(a.text)+'</div>').join("") + '<small>'  + countLabel(s.people.length,"attendee","attendees") + ' · ' + bookedTrainingDuration(s) +
-      ' per person</small></div>' + command("View session", "session", s.id, "book") + '</div>').join("") ||
-      "<p>No training matches this selection.</p>") + "</div>";
+  const filter = bookingStaffFilter("training",trainingPerson);
+  const sessions=trainingSessionRows(trainingScope,filter).filter(row=>{
+    if (trainingStatus==="pending") return row.pending>0;
+    if (trainingStatus==="review") return row.review>0;
+    if (trainingStatus==="recorded") return row.attendance.length>0;
+    return true;
+  });
+  const days = new Map();
+  for (const row of sessions) {
+    if (!days.has(row.day)) days.set(row.day,[]);
+    days.get(row.day).push(row);
+  }
+  const agenda = [...days].map(([day,rows])=>'<section class="training-day"><h3>'+I("cal")+
+    dateLabel(day,{weekday:"long",day:"numeric",month:"long",year:"numeric"})+'</h3>'+rows.map(trainingSessionCard).join("")+'</section>').join("");
+  const filtered=filter.ids || trainingStatus!=="all";
+  const emptyAction=filtered ? button("Clear staff and attendance filters","clearTrainingFilters","filter") :
+    trainingScope==="all" ? "<p>Choose Book training to add the first session.</p>" : button("Show all dates","allTrainingDates","cal");
+  return managementHeader("Training","Book training","bookTraining","training",trainingScope,trainingPerson,trainingSummary(sessions))+
+    (agenda || '<div class="directory-empty">'+I("book")+'<strong>No training matches this selection.</strong>'+emptyAction+'</div>')+'</div>';
 }
 function panel(title, kicker, body, foot = "", focus = true) {
   drawer.classList.remove("at-planner-shift");
@@ -1269,6 +1379,7 @@ function closePanel(force = false) {
   originFocus?.focus?.({ preventScroll: true });
   if (returnToShift && originFocus?.isConnected)
     originFocus.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+  originFocus = null;
   return true;
 }
 let formChanged = false;
@@ -1385,10 +1496,10 @@ function alphabeticalSelect(label, id, options, value) {
     a === "" ? -1 : b === "" ? 1 : nameA.localeCompare(nameB, "en-GB", {sensitivity:"base", numeric:true}));
   return select(label, id, ordered, value);
 }
-function select(label, id, options, value, staffPicker = false) {
+function select(label, id, options, value, staffPicker = false, describedBy = "") {
   return (
     '<label class="field"><span>' + label + '</span><select id="' +
-    id + '"' + (staffPicker ? ' data-staff-picker aria-haspopup="dialog"' : '') +
+    id + '"' + (describedBy ? ' aria-describedby="'+esc(describedBy)+'"' : "") + (staffPicker ? ' data-staff-picker aria-haspopup="dialog"' : '') +
     (staffPicker?.matchQuery != null ? ' data-match-query="' + esc(staffPicker.matchQuery) + '"' : '') +
     (staffPicker?.searchLabel ? ' data-search-label="' + esc(staffPicker.searchLabel) + '"' : '') + '>' +
     options
@@ -1430,7 +1541,7 @@ function shiftLeaveActions(a) {
   }
   if (linked.every(b=>b.category==="Sick leave")) {
     const entry=recordedLeaveEntry(data.ledger.actuals.find(r=>r.id===a.id));
-    buttons.push(entry ? command("View recorded leave","payleave",a.id,"cal") : command("Book leave","shiftleave",a.id,"cal"));
+    buttons.push(entry && entry.category!=="Sick leave" ? command("View recorded leave","payleave",a.id,"cal") : command("Book leave","shiftleave",a.id,"cal"));
   }
   return buttons.join("");
 }
@@ -1482,7 +1593,7 @@ function editorForm(focus = true) {
       (a.id ? noteDisplay(data.ledger.shiftNotes?.[a.id]) +
         command(data.ledger.shiftNotes?.[a.id] ? "Edit note" : "Add note", "shiftnote", a.id, "note") : "") +
       (a.id && a.status === "Confirmed" ? shiftOutcomePanel(a) : "") +
-      staffSelect(
+      '<fieldset><legend>Shift details</legend>'+staffSelect(
         "who",
         (gapCandidates ?? data.people).filter(p=>!isArchived(data,p.id) || p.id===a.person),
         a.person, {label:p=>pickerRoleLabel(p,a.day,original)},
@@ -1494,8 +1605,8 @@ function editorForm(focus = true) {
         bookingChoices(a.day,original),
         a.kind,
       ) +
-      times + (a.kind==="Split" ? splitDateChoice("secondDayOffset",a.secondDayOffset) : "") +
-      '<p class="badge-line" id="creditHint" aria-live="polite"></p>' +
+      '</fieldset><fieldset><legend>Working times</legend>'+times + (a.kind==="Split" ? splitDateChoice("secondDayOffset",a.secondDayOffset) : "") +
+      '<p class="badge-line" id="creditHint" aria-live="polite"></p></fieldset>' +
       (a.id ? "" : shiftNoteField(a.shiftNote)) +
       '<div id="error" role="alert" class="err"></div>',
     (a.id ? command("Delete shift", "withdraw", a.id, "trash") : "") +
@@ -1757,43 +1868,34 @@ function sessionPanel(id) {
   const period = trainingBookingLock(data,s);
   const deletionLock = period || trainingLockedPeriods(data,s)[0];
   const conflicts=conflictingAttendance(data,{session:id});
-  const needTimes=data.people.filter(p=>attendanceNeedsTimes(data,s,p.id));
+  const bookedIds=new Set(s.people);
+  const participants=data.people.filter(p=>bookedIds.has(p.id) || data.ledger.attendance[s.id+"-"+p.id]).sort(comparePlannerStaff);
+  const needTimes=participants.filter(p=>attendanceNeedsTimes(data,s,p.id));
   panel(
     esc(s.title),
-    short(s.day),
-    '<p class="badge-line">' +
-      sessionTime(s) +
-      " · " +
-      bookedTrainingDuration(s) +
-      " booked</p>" +
+    dateLabel(s.day,{weekday:"long",day:"numeric",month:"long",year:"numeric"}),
+    '<div class="training-detail-meta">'+I("clock")+(s.start==null ? "Time unspecified" : sessionTime(s))+
+      ' · '+bookedTrainingDuration(s)+' per person</div>'+
       conflicts.map(c=>'<p class="impact">'+esc(c.person+" · "+short(c.day)+" · "+c.reason)+"</p>").join("") +
       (needTimes.length
         ? '<p class="impact">Training timing unresolved. Enter attendance times or record absence for '+needTimes.map(p=>esc(p.name)).join(", ")+'.</p>'
         : "") +
-      (period ? lockBanner(period) : '<div class="actions">' + command("Amend training session", "editsession", s.id, "pencil") +
-      (deletionLock ? "" : command("Delete training session", "deletesession", s.id, "trash")) + "</div>") +
+      (period ? lockBanner(period) : "") +
       (!period && deletionLock ? '<p class="sub">Deleting this session would remove attendance from the signed handover for '+
         periodLabel(deletionLock.start??0,deletionLock.weeks)+'.</p>' : "") +
-      [
-        ...new Set([
-          ...s.people,
-          ...data.people
-            .filter((p) => data.ledger.attendance[s.id + "-" + p.id])
-            .map((p) => p.id),
-        ]),
-      ]
-        .map((id) => {
+      '<section class="window-group"><h3 class="window-group-head">'+I("people")+'Attendees <span class="rolecount">'+participants.length+'</span></h3>'+
+      participants.map(({id,name}) => {
           const a = data.ledger.attendance[s.id + "-" + id];
           const facts = a && attendanceFacts(s,a);
           const title = a && attendanceTitle(s,a,id);
           return (
-            '<div class="listitem"><strong>' +
-            esc(getPerson(id).name) +
+            '<div class="listitem training-attendee"><strong>' +
+            esc(name) +
             "</strong>" +
             (a?.review
               ? '<span class="segment away">Attendance review required</span>'
               : "") +
-            (!s.people.includes(id) ? " · Removed from booking" : "") +
+            (!bookedIds.has(id) ? " · Removed from booking" : "") +
             '<p class="sub">' +
             (facts
               ? attendanceSummary(facts) + " · " + short(facts.day) +
@@ -1801,7 +1903,7 @@ function sessionPanel(id) {
                 (title !== s.title ? " · " + esc(title) : "") +
                 (a.reason ? " · " + esc(a.reason) : "")
               : "Awaiting attendance") +
-            (a?.absenceReason ? noteDisplay(a.absenceReason,"Absence reason · managers only") : "") +
+            "</p>" + (a?.absenceReason ? noteDisplay(a.absenceReason,"Absence reason · managers only") : "") +
             (a?.history?.length
               ? "<details><summary>Previous decisions</summary>" +
                 a.history
@@ -1819,14 +1921,13 @@ function sessionPanel(id) {
                   .join("") +
                 "</details>"
               : "") +
-            "</p>" + (!canRecordAttendance(data,s,id) ? "" : '<button class="btn" data-attend="' +
-            s.id +
-            "," +
-            id +
-            '">' + I("clock") + 'Record attendance</button>') + "</div>"
+            (!canRecordAttendance(data,s,id) ? "" : '<button class="btn" data-attend="' +
+            esc(s.id+","+id) + '">' + I("clock") + (a?.review ? "Review attendance" : a ? "Edit attendance" : "Record attendance") + '</button>') + "</div>"
           );
         })
-        .join(""),
+        .join("")+'</section>'+
+      (deletionLock ? "" : '<div class="session-removal">'+command("Delete training session","deletesession",s.id,"trash")+'</div>'),
+    period ? "" : command("Amend training session","editsession",s.id,"pencil","btn primary"),
   );
 }
 function attendanceSummary({minutes,paidMinutes,recordedOnly,sickInterval,unpaidIntervals}) {
@@ -1838,7 +1939,7 @@ function attendanceSummary({minutes,paidMinutes,recordedOnly,sickInterval,unpaid
     (sickInterval ? " · Went home sick "+sickInterval.map(clock).join("–") : "")+
     (unpaidIntervals?.length ? " · Unpaid "+unpaidIntervals.map(pair=>pair.map(clock).join("–")).join(" / ") : "");
 }
-function attendanceForm(session,person,record) {
+function attendanceForm(session,person,record,fromSickness=false) {
   const saved=attendanceFacts(session,record);
   const retained=saved.event;
   const legacy=saved.recordedOnly;
@@ -1849,7 +1950,7 @@ function attendanceForm(session,person,record) {
   if (hasShift || retained.start==null || (record?.attendedInterval && !record.unpaidIntervals))
     choices.push(["partial",hasShift ? "Attended part, otherwise on shift" : "Record attended times only"]);
   if (legacy) choices.push(["recorded","Keep previously recorded hours"]);
-  const initial = saved.sickInterval ? (saved.interval ? "leftSick" : "sick") : record?.fullAttendance ? "full" :
+  const initial = saved.sickInterval ? (saved.interval ? "leftSick" : "sick") : fromSickness && !record ? "sick" : record?.fullAttendance ? "full" :
     record?.unpaidIntervals ? "missed" : record?.attendedInterval ? "partial" : record?.attended===0 ? "absent" : legacy ? "recorded" : "full";
   const savedStart=record && Math.min(...[saved.interval,saved.sickInterval,...(saved.unpaidIntervals ?? [])].filter(Boolean).map(pair=>pair[0]));
   function event() { return $("#attDate")?.value==="new" ? session : retained; }
@@ -1909,7 +2010,7 @@ function attendanceForm(session,person,record) {
     '<p id="attendanceSummary" aria-live="polite"></p>',() => {
       const input=draftAttendance();
       return {...input,attended:projectTrainingAttendance(session,record,input).attended};
-    });
+    },decisionActions("Save attendance","check"));
   refreshAttendanceLock=update;
   times(record?.attendedInterval ?? [event().start,event().end]);
   $("#attDate")?.addEventListener("change",()=>{
@@ -1933,18 +2034,17 @@ function dayPanel(d) {
   panel(
     long(d),
     "Day view",
-    (d < londonDay() ? "" : "<h3>Cover intervals</h3>" +
+    (d < londonDay() ? "" : '<h3 class="window-group-head">'+I("shield")+'Cover intervals</h3>' +
       (gapCards ? '<div class="day-gaps">'+gapCards+'</div>' : '<div class="impact">'+(hasStaffingTargetOnDay(data,d) ? "All shift staffing targets met." : "No shift staffing targets apply on this date.")+'</div>') +
       dailyTargetsMet(coverage.details.filter(s=>s.day===d),false)) +
-      "<h3>" +
+      '<h3 class="window-group-head">'+I("clock")+
       countLabel(sh.length+agencies.filter(agencyOnDuty).length, "scheduled shift", "scheduled shifts") + "</h3>" +
       agencies.map(agencyChip).join("")+
       sh
         .map(
           ({ shift: a, available, work, carryIn, exclusion }) =>
             '<div class="dayline"><span>' +
-            esc(getPerson(a.person).name+" ("+roleText(assignedRole(data,a))+")") +
-            " · " +
+            '<strong>'+esc(getPerson(a.person).name)+'</strong><small>'+esc(roleText(assignedRole(data,a)))+'</small>' +
             (carryIn ? "Carry-in · " : "") +
             (a.status === "Requested" ? "Legacy request · " : "") +
             (available.length
@@ -2266,6 +2366,7 @@ document.addEventListener("click", async (ev) => {
       tab = cmd;
       if (cmd === "training" && b.classList.contains("metric")) {
         trainingScope = "week";
+        trainingStatus = "all";
         trainingPerson = "";
         bookingSearch.training = "";
       }
@@ -2309,13 +2410,15 @@ document.addEventListener("change", (ev) => {
     $("#staffRows").innerHTML = staffRows();
     return;
   }
-  if (ev.target.id === "trainingScope" || ev.target.id === "trainingStaff") {
+  if (["trainingScope","trainingStaff","trainingStatus"].includes(ev.target.id)) {
     if (ev.target.id === "trainingScope") trainingScope = ev.target.value;
+    else if (ev.target.id === "trainingStatus") trainingStatus = ev.target.value;
     else { trainingPerson = ev.target.value; bookingSearch.training = ""; }
     content(); $("#"+ev.target.id)?.focus(); return;
   }
-  if (ev.target.id === "leaveScope" || ev.target.id === "leaveStaff") {
+  if (["leaveScope","leaveStaff","leaveTypeFilter"].includes(ev.target.id)) {
     if (ev.target.id === "leaveScope") leaveScope = ev.target.value;
+    else if (ev.target.id === "leaveTypeFilter") leaveTypeFilter = ev.target.value;
     else { leaveStaff = ev.target.value; bookingSearch.leave = ""; }
     content();
     $("#" + ev.target.id)?.focus();
@@ -2364,7 +2467,8 @@ document.addEventListener("change", (ev) => {
   }
 });
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && !drawer.hidden && !document.querySelector("dialog[open]")) {
+  if (e.key === "Escape" && !e.defaultPrevented && !drawer.hidden && !document.querySelector("dialog[open]") &&
+      !(CSS.supports("selector(:popover-open)") && document.querySelector(":popover-open"))) {
     e.preventDefault();
     dismissPanel();
   }
@@ -2488,6 +2592,9 @@ function watchBookingLock(getPeriod) {
   form.addEventListener("input",check);
   check();
 }
+function decisionNotice(icon, message, destructive = false) {
+  return '<div class="decision-notice'+(destructive ? ' destructive' : '')+'">'+I(icon)+'<p>'+esc(message)+'</p></div>';
+}
 function decisionActions(label, icon, style = "btn primary", dismiss = "Cancel") {
   return button(dismiss, "close", "x") + button(label, "commitDecision", icon, style);
 }
@@ -2505,19 +2612,20 @@ function decisionForm(title, context, body, collect, footer) {
   );
 }
 function openPublish() {
-    decisionForm(
-      "Publish week",
-      weekTitle(),
-      '<p class="badge-line">' +
-        countLabel(gaps().length,"staffing gap","staffing gaps") +
-        ". Publishing freezes the current week.</p>" +
-        issueConflicts(data, week)
-          .map(agreementWarning)
-          .join("") +
-        field("Reason for publishing with gaps", "pubReason", "") + publicationList(),
-      () => ({ type: "publish", week, reason: $("#pubReason").value }),
-      decisionActions("Publish week", "publish"),
-    );
+  const gapCount = gaps().length;
+  const history = publicationList();
+  decisionForm(
+    "Publish week",
+    weekTitle(),
+    decisionNotice("publish","Staff will see this version of the rota. Publish again to share later changes.")+
+      '<p class="badge-line">'+countLabel(gapCount,"staffing gap","staffing gaps")+'</p>'+
+      issueConflicts(data,week).map(agreementWarning).join("")+
+      field(gapCount ? "Reason for publishing with gaps (required)" : "Publication note (optional)","pubReason","","text",gapCount ? "required" : "")+
+      (history ? '<section class="window-group publication-history"><h3 class="window-group-head">'+I("history")+
+        'Published versions</h3>'+history+'</section>' : ""),
+    () => ({type:"publish",week,reason:$("#pubReason").value}),
+    decisionActions("Publish week","publish"),
+  );
 }
 function publicationList() {
   return data.ledger.publications
@@ -2625,7 +2733,7 @@ function manageShiftTypes() {
   const kinds = activeShiftKinds(data.ledger,today);
   const sections = [false,true].map(fixed => {
     const rows = kinds.filter(id=>isFixedShiftKind(id)===fixed).map(shiftRow);
-    return rows.length ? '<section class="shift-type-section"><h3>'+(fixed ? "Locked shift types" : "Named shift types")+
+    return rows.length ? '<section class="window-group shift-type-section"><h3 class="window-group-head">'+(fixed ? "Locked shift types" : "Named shift types")+
       '</h3><ul class="shift-type-list">'+rows.join("")+'</ul></section>' : "";
   });
   panel("Shift types","Rota planning",sections.join(""),
@@ -2636,7 +2744,7 @@ function confirmShiftTypeDeletion(id) {
   const day = data.ledger.shiftTypes?.[id]?.retiredFrom ?? londonDay();
   decisionForm("Retire "+esc(name)+"?", "Shift types",
     dateField("Retire from","retireFrom",day)+
-    "<p>From this date, the type is hidden from new bookings and Shift Staffing Targets. Earlier targets and all existing bookings are kept.</p>",
+    decisionNotice("archive","From this date, the type is hidden from new bookings and Shift Staffing Targets. Earlier targets and all existing bookings are kept."),
     ()=>({type:"deleteShiftType",id,day:readDay("retireFrom")}),decisionActions("Retire shift type","archive","btn danger"));
 }
 function shiftTypeForm(id) {
@@ -2670,7 +2778,7 @@ function shiftSettings(day = settingsDate(), edits = new Map()) {
   const values = shiftTemplates(data,day);
   const kinds = activeShiftKinds(data.ledger,day).filter(id=>!isFixedShiftKind(id));
   const timelines = shiftTimeTimelines(data,kinds,today);
-  decisionForm("Shift settings", "Default shift times",
+  decisionForm("Shift times", "Settings",
     dateField("Effective from","settingsDay",day) +
     kinds.map((k,i) => '<fieldset><legend>'+esc(shiftLabel(k,day))+'</legend><div class="pair">' +
       field("Start","setStart"+i,clock(values[k][0]),"time",'data-setting="start:'+esc(k)+'"') +
@@ -2733,11 +2841,12 @@ function targetForm(day = settingsDate(), band) {
         '<p class="sub">Each available person whose profile records Female counts once across the selected roles.</p>' +
         '<fieldset><legend>Roles that count</legend>' +
         ticks("femaleRoles",list.map(r => [r.id,r.name + (r.archived ? " · Archived" : "")]),female.roles) + '</fieldset></fieldset>') +
-      '<fieldset><legend>Role targets</legend>' +
+      '<fieldset class="role-target-list"><legend>Role targets</legend>' +
       list
         .map((r, i) =>
           targetField(
-            esc(r.name) + (r.archived ? " · Archived" : ""),
+            '<span class="target-identity"><span class="arrangement-icon">'+I(r.icon)+'</span><span>'+
+              esc(r.name)+(r.archived ? " · Archived" : "")+'</span></span>',
             "need" + i, r.id,
             targetFor(data, day, band, r.id),
             'data-setting="need:'+esc(r.id)+'"',
@@ -2765,6 +2874,7 @@ const payLabel = (category) =>
   category === "Care worked" ? "Shift hours worked" : category;
 function entrySummary(record) {
   if (!record) return "Withdrawn";
+  if (record.sickMinutes!=null) return "Sick leave · "+sicknessPeriodLabel(record,true);
   if (record.rows && record.week != null)
     return esc(record.category)+" · "+periodLabel(record.week,record.week+1)+" · "+hours(record.weekMinutes)+" h";
   if (record.rows)
@@ -2887,30 +2997,34 @@ function directoryProfile(type,record,agencyId) {
     else effect=parent?.archived ? "This restores the worker’s profile. Restore their agency to make them available for new bookings." :
       "This worker will be available for new bookings with their agency.";
     const icon=action==="delete" ? "trash" : action==="archive" ? "archive" : "refresh";
-    decisionForm(title+"?",esc(record.name),'<div class="agency-confirm '+action+'">'+I(icon)+'<p>'+esc(effect)+'</p></div>',()=>change(action),
+    decisionForm(title+"?",esc(record.name),decisionNotice(icon,effect,action==="delete"),()=>change(action),
       decisionActions(title,icon,action==="delete" ? "btn danger" : "btn primary"));
   };
 }
 
 function settingsView() {
   const start = payStart ?? nextPayrollStart(data.ledger,week,periodWeeks);
-  const link = '<button class="btn" data-access="/accounts?week='+week+'">' + I("people") + 'Manage accounts</button>';
-  const item = (title, detail, action) =>
-    '<div class="setting-item"><div><h3>' + title + '</h3><p>' + detail + '</p></div>' + action + '</div>';
+  const item = (label, detail, icon, target) => {
+    const accountLink = target.startsWith("/");
+    const hintId = "settings-hint-"+(accountLink ? "accounts" : target);
+    return '<button type="button" class="setting-item" '+(accountLink ? 'data-access' : 'data-action')+'="'+esc(target)+
+      '" aria-label="'+esc(label)+'" aria-describedby="'+hintId+'"><span class="arrangement-icon">'+I(icon)+
+      '</span><span class="arrangement-label"><strong>'+esc(label)+'</strong><small id="'+hintId+'">'+esc(detail)+'</small></span>'+I("right")+'</button>';
+  };
   const group = (title, items) =>
     '<section class="settings-group"><h2>' + title + '</h2><div class="settings-items">' + items + '</div></section>';
   return '<header class="martha-page-header"><h1>Settings</h1></header><div class="settings-list">' +
     group("Rota planning",
-      item("Shift types", "Name the shifts used on the rota and create new shift types.", button("Manage shift types", "shiftTypes", "clock")) +
-      item("Shift times", "Default start and finish times for each shift.", button("Edit shift times", "shiftSettings", "clock")) +
-      item("Shift Staffing Targets", "Required cover by role and minimum female staffing for each shift.", button("Edit Shift Staffing Targets", "rules", "shield")) +
-      item("Shift overview", "Choose the roles shown for each shift and daily cover.", button("Choose overview roles", "overviewRoles", "overview"))) +
+      item("Manage shift types", "Create, rename or retire shifts.", "clock", "shiftTypes") +
+      item("Edit shift times", "Default start and finish times.", "clock", "shiftSettings") +
+      item("Edit Shift Staffing Targets", "Required cover by role and minimum female staffing.", "shield", "rules") +
+      item("Choose overview roles", "Roles shown for each shift and daily cover.", "overview", "overviewRoles")) +
     group("Payroll",
-      item("Payroll period", periodLabel(start,start+periodWeeks), button("Edit payroll period", "editPeriod", "cal")) +
-      item("Friday "+esc(shiftLabel("Long day",week*7+4))+" weekend hours", hours(fridayLongMinutes(data,week*7+4))+" h of weekend credit for a full Friday "+esc(shiftLabel("Long day",week*7+4))+".", button("Edit weekend hours", "weekendSettings", "clock"))) +
+      item("Edit payroll period", periodLabel(start,start+periodWeeks), "cal", "editPeriod") +
+      item("Edit weekend hours", hours(fridayLongMinutes(data,week*7+4))+" h of weekend credit for a full Friday "+shiftLabel("Long day",week*7+4)+".", "clock", "weekendSettings")) +
     group("Staff administration",
-      item("Staff roles", "Create, rename or archive rota roles.", button("Manage roles", "manageRoles", "people")) +
-      item("Accounts", "Manage sign-ins, passwords and access levels.", link)) + '</div>';
+      item("Manage roles", "Role names, icons and archive status.", "people", "manageRoles") +
+      item("Manage accounts", "Individual sign-ins and access levels.", "shield", "/accounts?week="+week)) + '</div>';
 }
 function displayedHandover() {
   const periods = payrollPeriods(data.ledger);
@@ -2941,8 +3055,8 @@ function locateOpenShift(shift) {
 }
 function openRecordWorkspace(target,day,person) {
   if (tab==="payroll") payrollReturn={week,selectedPerson,handoverChoice};
-  if (target==="leave") { leaveStaff=person; leaveScope="week"; bookingSearch.leave=""; }
-  if (target==="training") { trainingPerson=person; trainingScope="week"; bookingSearch.training=""; }
+  if (target==="leave") { leaveStaff=person; leaveScope="week"; leaveTypeFilter=""; bookingSearch.leave=""; }
+  if (target==="training") { trainingPerson=person; trainingScope="week"; trainingStatus="all"; bookingSearch.training=""; }
   tab=target;
   week=weekOfDay(day);
   weekMemo=null;
@@ -2964,6 +3078,7 @@ function paySourceButtons(entry) {
   return attendance+leave;
 }
 function payEntryActions(entry) {
+  if (entry.sickBooking) return command("Open in Leave","booking",entry.sickBooking,"heart");
   if (!entry.id) return "";
   return '<div class="actions">'+(entry.creditOnly ? "" : paySourceButtons(entry))+
     '<button class="btn" data-paycredit="'+esc(entry.id)+'" data-pay-day="'+entry.day+'">' + I("clock") + 'Exceptional paid hours</button></div>';
@@ -2999,6 +3114,7 @@ function payEntryCard(entry) {
   else if (entry.trainingDeduction) label="Care hours after training";
   else if (entry.assumed) label="Worked as rostered";
   const notes=[];
+  if (entry.sickBooking) notes.push("Sickness without a shift · "+short(entry.day)+(entry.lastDay===entry.day ? "" : " – "+short(entry.lastDay)));
   if (entry.absence) notes.push(entry.absence.category+" "+hours(entry.absence.minutes)+" h");
   if (entry.trainingUnpaid) notes.push("Unpaid training absence "+hours(entry.trainingUnpaid)+" h");
   if (entry.annualMinutes!=null) notes.push("Annual leave "+hours(entry.annualMinutes)+" h");
@@ -3018,7 +3134,7 @@ let showPayCategories = false;
 let printingHandover = false;
 function payrollCalculationGuide(locked) {
   const introduction = '<details class="pay-disclosure pay-rules"><summary>'+I("file")+'How hours are calculated</summary>'+
-    '<p><strong>Total hours</strong> = care hours + paid training + recorded leave + exceptional paid hours. '+
+    '<p><strong>Total hours</strong> = care hours + paid training + paid leave + exceptional paid hours. '+
     '<strong>Variance</strong> = total hours minus contracted hours. A positive variance means hours above contract. '+
     'Total hours already include the hours shown as weekend and overtime.</p>';
   if (locked && locked.payRules !== handoverRulesVersion) {
@@ -3031,9 +3147,10 @@ function payrollCalculationGuide(locked) {
     'Time recorded as missed and unpaid earns zero hours. Time recorded as sick goes into sick leave.</dd></div>'+
     '<div><dt>Leave and exceptional hours</dt><dd>Annual, compassionate, maternity and sick leave each count once. '+
     'Taking time off a shift replaces the affected care hours with leave. If annual leave is booked alongside work, both credits count. '+
+    'Unpaid leave and unpaid dependants’ leave show time off. Both reduce available cover and contribute zero paid or overtime hours. '+
     'Exceptional hours are a separate approved credit. They increase total hours and variance and are excluded from the overtime calculation.</dd></div>'+
     '<div><dt>Contract and overtime</dt><dd>For each person, use the contract for that Monday–Sunday week, including their repeating pattern or a one-week override. '+
-    'Add care, paid training and recorded leave. Any amount above that week’s contract is overtime. '+
+    'Add care, paid training and paid leave. Any amount above that week’s contract is overtime. '+
     'Period overtime is the sum of the weekly overtime hours. A short week cannot reduce overtime earned in another week.</dd></div>'+
     '<div><dt>Weekend hours</dt><dd>Care worked on a shift starting on Saturday or Sunday qualifies, including a Sunday night continuing into Monday. '+
     'For the standard Friday shifts, early earns zero weekend hours, late and night qualify throughout, and the long day uses its configured final portion. '+
@@ -3047,6 +3164,18 @@ function payrollCalculationGuide(locked) {
     '<strong>+3 h variance</strong>. Of those hours, 37 count towards the weekly threshold, giving <strong>2 h overtime</strong>. '+
     'The 6 weekend hours are already in care.</p>'+
     '<p>Agency attendance is reported separately for invoice checks and is excluded from employee totals.</p></details>';
+}
+function payrollOverview(totals,staffScope) {
+  const formatHours = minutes => hours(minutes).toLocaleString("en-GB")+" h";
+  const variance = totals.Variance;
+  const varianceLabel = variance < 0 ? "Below contract" : variance > 0 ? "Above contract" : "Contract difference";
+  return summaryBar({
+    tab:"payroll", region:"Payroll summary", sectionClass:"pay-overview",
+    label:"Total payroll hours", value:formatHours(totals["Total hours"]), context:staffScope, disclosure:"Hours details",
+    metrics:summaryMetric(I("file"),"Contracted hours",formatHours(totals["Contracted hours"]))+
+      summaryMetric(I("overview"),varianceLabel,formatHours(Math.abs(variance)))+
+      summaryMetric(I("clock"),"Overtime hours",formatHours(totals["Overtime hours"]))
+  });
 }
 function payrollView({periods,start,end,locked,openVersion,record}) {
   const unlockEvent = locked && data.ledger.unlocks?.find(u=>u.weeks===locked.weeks && u.version===locked.version);
@@ -3066,7 +3195,10 @@ function payrollView({periods,start,end,locked,openVersion,record}) {
   if (selectedPerson && !report.some(p=>p.id===selectedPerson)) selectedPerson="";
   const rows = report.filter((p) => !selectedPerson || p.id === selectedPerson).sort(comparePlannerStaff);
   const cols = handoverColumns;
-  const totals = sumReportColumns(rows.map(p=>handoverRow(p.total)),cols);
+  const periodRows = rows.map(p=>handoverRow(p.total));
+  const totals = sumReportColumns(periodRows,cols);
+  const staffScope = selectedPerson ? rows[0].name :
+    countLabel(periodRows.filter(row=>row["Total hours"]>0).length,"person","people")+" with payroll hours";
   const row = (label, v) =>
     '<tr><th class="first" scope="row">'+label+'</th>'+
     cols.map(k=>'<td>'+hours(v[k] || 0)+'</td>').join("")+'</tr>';
@@ -3095,6 +3227,7 @@ function payrollView({periods,start,end,locked,openVersion,record}) {
     (latest && !openVersion ? button("Unlock period", "unlockPay", "unlock") : "");
   return (
     '<div class="pane pay'+(selectedPerson ? ' individual-pay' : '')+'">'+tabTitleBar("Payroll",payrollActions)+
+    payrollOverview(totals,staffScope)+
     '<div class="period-dates"><div class="pay-period-title">'+I("cal")+'<strong>'+periodLabel(start,end)+'</strong></div> '+
     '<span class="pay-status'+(locked ? ' signed' : unlocked ? ' unlocked' : '')+'">'+I(locked ? "lock" : unlocked ? "unlock" : "file")+
     (locked ? "Signed v"+locked.version : unlocked ? "Unlocked period" : "Open payroll handover")+'</span> '+
@@ -3133,9 +3266,6 @@ function payrollView({periods,start,end,locked,openVersion,record}) {
     (issues.length ? '<details class="training-review" id="payRefIssues"><summary>Check payroll references before sign-off · '+
       countLabel(issues.length,"staff member","staff members")+'</summary><p>Missing or duplicate payroll references. Update these in Staff → Edit profile.</p><ul>'+
       issues.map(issue=>'<li>'+esc(issue)+'</li>').join("")+'</ul></details>' : '')+
-    '<div class="pay-overview"><dl aria-label="Period hours for '+esc(selectedPerson ? rows[0].name : "all staff")+'">'+[
-      ["Total hours","clock"],["Contracted hours","file"],["Variance","overview"]
-    ].map(([key,icon])=>'<div><dt>'+I(icon)+key+'</dt><dd>'+hours(totals[key]).toLocaleString("en-GB")+' <small>h</small></dd></div>').join("")+'</dl></div>'+
     '<div class="pay-report-head"><h3>'+(selectedPerson ? "Weekly breakdown" : "Staff hours")+'</h3>'+
     '<label><input type="checkbox" id="payCategories" aria-controls="payReport"'+(showPayCategories ? ' checked' : '')+'> Show hour categories</label></div>'+
     '<div id="payReport" class="payScroll'+(showPayCategories ? '' : ' pay-condensed')+'" role="region" aria-label="Payroll hours" tabindex="0"><table>'+
@@ -3247,7 +3377,7 @@ document.addEventListener("click", (e) => {
     const period = payrollPeriods(data.ledger).findLast(p => p.weeks === end && (p.start ?? 0) === start);
     if (!period) return;
     decisionForm("Unlock payroll period",periodLabel(start,end),
-      '<div class="pay-confirm">'+I("unlock")+'<p>Managers can edit this period again. Signed v'+period.version+" stays available to view and print.</p></div>"+
+      decisionNotice("unlock","Managers can edit this period again. Signed v"+period.version+" stays available to view and print.")+
       field("Reason for unlocking","unlockReason",""),
       () => ({type:"unlock",weeks:end,version:period.version,reason:$("#unlockReason").value}),
       decisionActions("Unlock period", "unlock"));
@@ -3288,7 +3418,7 @@ document.addEventListener("click", async (ev) => {
       firstDestination=locked.weeks;
     }
     decisionForm("Copy allocated shifts",weekTitle(),dateField("Destination week","copyTo",firstDestination*7)+
-      "<p>Copy the planned employee shifts. Book agency cover separately for the destination week. Leave, sickness and training are entered separately.</p>"+
+      '<p class="sub">This copies planned employee shifts. Enter agency cover, leave, sickness and training separately for the destination week.</p>'+
       '<p id="copyRetired" class="sub" aria-live="polite"></p>',
       ()=>({type:"copyWeek",week,to:weekOfDay(readDay("copyTo"))}), decisionActions("Copy week", "copy"));
     const showOmitted = () => {
@@ -3325,9 +3455,9 @@ document.addEventListener("click", async (ev) => {
     const removal=trainingRemovalCredit(data,session);
     decisionForm("Delete training session",esc(session.title),
       "<p>"+short(session.day)+" · "+sessionTime(session)+" · "+countLabel(session.people.length,"booking","bookings")+
-      "</p><p>Remove this session from Training and the working rota. This removes "+
+      "</p>"+decisionNotice("trash","Removing this session from Training and the working rota also removes "+
       countLabel(removal.count,"attendance record","attendance records")+" and "+
-      hours(removal.paid)+" h of training credit"+(removal.sick ? " and "+hours(removal.sick)+" h of sick leave" : "")+". Cover and payroll will be recalculated.</p>",
+      hours(removal.paid)+" h of training credit"+(removal.sick ? " and "+hours(removal.sick)+" h of sick leave" : "")+". Cover and payroll will be recalculated.",true),
       () => ({type:"deleteTraining",id:session.id}), decisionActions("Delete session", "trash", "btn danger"));
     return;
   }
@@ -3367,18 +3497,19 @@ document.addEventListener("click", async (ev) => {
     decisionForm(
       existing ? "Amend training" : "Book training",
       weekTitle(),
-      field("Session title", "trTitle", existing?.title || "") +
+      field("Session title", "trTitle", existing?.title || "", "text", "required") +
+        '<fieldset class="training-fieldset"><legend>Schedule</legend>' +
         dateField("Date", "trDay", existing?.day ?? week * 7) +
         select(
-          "Duration entry",
+          "Session time",
           "trMode",
           [
-            ["timed", "Start and finish"],
-            ["direct", "Direct hours"],
+            ["timed", "Start and finish times"],
+            ["direct", "Duration only"],
           ],
           originalMode,
         ) +
-        '<div id="timedFields">' +
+        '<div class="pair" id="timedFields">' +
         field(
           "Start",
           "trStart",
@@ -3397,7 +3528,7 @@ document.addEventListener("click", async (ev) => {
           "trHrs",
           existing ? hours(existing.credit) : 3,
         ) +
-        '</div><div class="field"><span>Attendees</span><button type="button" class="btn" data-staff-picker-for="trPeople" aria-haspopup="dialog"></button>' +
+        '<p class="sub">Use start and finish times if an attendee has a shift on this date.</p></div></fieldset><div class="field"><span>Attendees</span><button type="button" class="btn" data-staff-picker-for="trPeople" aria-haspopup="dialog"></button>' +
         '<select multiple hidden id="trPeople" aria-label="Attendees">' +
         data.people.filter(p=>!isArchived(data,p.id) || existing?.people.includes(p.id)).sort(comparePlannerStaff)
           .map(p=>'<option value="'+esc(p.id)+'"'+(existing?.people.includes(p.id) ? " selected" : "")+'>'+esc(p.name)+'</option>').join("") +
@@ -3417,7 +3548,7 @@ document.addEventListener("click", async (ev) => {
         credit: existing && originalMode === "direct" && $("#trMode").value === "direct" &&
           $("#trHrs").valueAsNumber === hours(existing.credit)
           ? existing.credit : wholeMinutesFromHours($("#trHrs").valueAsNumber),
-      }),
+      }), decisionActions(existing ? "Save changes" : "Save booking","check"),
     );
     const attendees = $("#trPeople");
     const attendeeButton = $('[data-staff-picker-for="trPeople"]');
@@ -3441,8 +3572,8 @@ document.addEventListener("click", async (ev) => {
     const prior = reopenedPeriod(data.ledger,end);
     const resign = prior && prior.start === start;
     decisionForm(resign ? "Re-sign unlocked period" : "Sign off period",periodLabel(start,end),
-      '<div class="pay-confirm">'+I("lock")+'<p>'+(resign ? "Issue version "+(prior.version+1)+" for all staff. The original signed dates stay reserved." :
-        "Sign this handover for all staff. These dates will be locked for payroll.")+'</p></div>',
+      decisionNotice("lock",resign ? "Issue version "+(prior.version+1)+" for all staff. The original signed dates stay reserved." :
+        "Sign this handover for all staff. These dates will be locked for payroll."),
       () => ({type:"close",start,weeks:end,...(resign ? {resignVersion:prior.version} : {})}),
       decisionActions(resign ? "Re-sign period" : "Sign off period","check"));
   }
@@ -3459,10 +3590,10 @@ document.addEventListener("click", async (ev) => {
   }
   if (cmd==="returnPayroll") { returnToPayroll(); return; }
   if (b.dataset.paycredit) { openExceptionalPay(b.dataset.paycredit,Number(b.dataset.payDay)); return; }
-  if (b.dataset.paytraining && closePanel()) {
-    const [session,person,day]=JSON.parse(b.dataset.paytraining);
+  if ((b.dataset.paytraining || b.dataset.sicktraining) && closePanel()) {
+    const [session,person,day]=JSON.parse(b.dataset.paytraining ?? b.dataset.sicktraining);
     openRecordWorkspace("training",day,person);
-    attendanceForm(data.sessions.find(s=>s.id===session),person,data.ledger.attendance[session+"-"+person]);
+    attendanceForm(data.sessions.find(s=>s.id===session),person,data.ledger.attendance[session+"-"+person],Boolean(b.dataset.sicktraining));
     return;
   }
   if (b.dataset.actual || b.dataset.payleave || b.dataset.shiftattendance || b.dataset.editleave) {
@@ -3604,7 +3735,8 @@ document.addEventListener("click", async (ev) => {
         closePanel(true); render(true); manageShiftTypes(); toast(input.type==="deleteShiftType" ? "Shift retirement saved" : "Shift type saved"); return;
       }
       if (input.type === "role") {
-        formChanged = false; render(true); manageRoles(); toast("Role saved"); return;
+        const savedId = input.id || roleList(data).find(r=>r.name===roleTitle(input.name.trim()))?.id;
+        manageRoles(savedId); toast("Role saved"); return;
       }
       closePanel(true);
       render(true);
@@ -3613,6 +3745,7 @@ document.addEventListener("click", async (ev) => {
 
     } catch (e) {
       $("#decisionError").textContent = e.message;
+      $("#decisionError").scrollIntoView({block:"nearest"});
       b.disabled = false;
     } finally {
       formBody.inert = false;
@@ -3666,7 +3799,7 @@ function editRecordedHours(id,leaveEdit=false) {
           noteDisplay(previous?.absenceReason,"Recorded absence reason · managers only")
         : "") +
       (leaveEdit ? alphabeticalSelect("Leave category","category",
-        (tab==="rota" ? ["Sick leave"] : leaveTypes.filter(c=>c!=="Sick leave")).map(c=>[c,c]),a.absence?.category ?? a.category)
+        (tab==="rota" ? ["Sick leave"] : leaveTypes.filter(c=>c!=="Sick leave" || (a.absence?.category ?? a.category)==="Sick leave")).map(c=>[c,c]),a.absence?.category ?? a.category)
         : "") +
       (!leaveEdit && leaveTypes.includes(a.category) && !a.absence ?
         '<p class="impact warn">Saving worked hours replaces the recorded '+esc(a.category.toLowerCase())+' for this shift.</p>' : "") +
@@ -3841,8 +3974,8 @@ function sessionTime(s) {
 }
 function dateField(label,id,day) { return field(label,id,validDay(day) ? isoDay(day) : "","date","required"); }
 function readDay(id) { return dayFromDateInput($("#"+id).valueAsNumber); }
-const command = (text, attr, id, icon) =>
-  '<button class="btn" data-' +
+const command = (text, attr, id, icon, style = "btn") =>
+  '<button class="'+style+'" data-' +
   attr +
   '="' +
   esc(id) +
@@ -3899,11 +4032,12 @@ function staffList() {
 }
 function staffRows() {
   const matches = staffSearchMatcher(staffSearch);
+  const labels = new Map(roleList(data).map(r=>[r.id,r]));
   const teams = new Map();
   for (const person of data.people) {
     if (!showArchived && isArchived(data, person.id)) continue;
     const role = roleOn(data, person, week * 7);
-    if (!teams.has(role)) teams.set(role, {name:roleText(role), people:[], total:0});
+    if (!teams.has(role)) teams.set(role, {name:role, icon:"people", ...labels.get(role), people:[], total:0});
     const team = teams.get(role);
     team.total++;
     if (matches(staffSearchText(person)+" "+team.name)) team.people.push(person);
@@ -3917,7 +4051,7 @@ function staffRows() {
         '<button class="btn" data-archiveperson="'+esc(person.id)+'" aria-label="'+action+'" title="'+action+'">'+
         I(archived ? "refresh" : "archive")+'<span>'+action+'</span></button></div></li>';
     });
-    return directoryGroup({name:team.name, icon:"people", label:"Staff members", count:directoryCount(rows.length,team.total),
+    return directoryGroup({name:team.name, icon:team.icon, label:"Staff members", count:directoryCount(rows.length,team.total),
       body:'<ul>'+rows.join("")+'</ul>'});
   }).join("");
   if (cards) return cards;
@@ -3995,29 +4129,41 @@ function profileForm(id) {
       $("#staffRole").closest("label").outerHTML=profileRoleField(p,readDay("roleDay"),chosenRole);
   });
 }
-function manageRoles() {
-  panel(
-    "Manage roles",
-    "Settings",
-    button("Create role", "newRole", "plus", "btn primary") +
-      roleList(data)
-        .map(
-          (r) =>
-            '<div class="listitem flex"><span>' +
-            esc(r.name) +
-            (r.archived ? " · Archived" : "") +
-            "</span>" +
-            command("Edit role", "editrole", r.id, "pencil") +
-            "</div>",
-        )
-        .join(""),
-  );
+function manageRoles(focusId) {
+  const roles = roleList(data);
+  const active = roles.filter(role=>!role.archived);
+  const archived = roles.filter(role=>role.archived);
+  const row = role => '<button type="button" class="btn" data-editrole="'+esc(role.id)+'" aria-label="Edit '+esc(role.name)+'">'+
+    '<span class="arrangement-icon">'+I(role.icon)+'</span><span class="arrangement-label">'+esc(role.name)+'</span>'+
+    '<span class="role-edit">'+I("pencil")+'Edit</span></button>';
+  const archivedSection = archived.length ? '<details class="role-list archived-role-list"'+
+    (archived.some(role=>role.id===focusId) ? ' open' : '')+'><summary>Archived roles <span class="rolecount">'+archived.length+
+    '</span></summary>'+archived.map(row).join("")+'</details>' : '';
+  panel("Manage roles","Settings",
+    '<section class="role-list" aria-labelledby="activeRolesHeading"><h3 id="activeRolesHeading">Active roles '+
+    '<span class="rolecount">'+active.length+'</span></h3>'+
+    (active.length ? active.map(row).join("") : '<p>No active roles.</p>')+'</section>'+archivedSection,
+    button("Create role","newRole","plus","btn primary"));
+  if (focusId !== undefined) {
+    const target = focusId && drawer.querySelector('[data-editrole="'+CSS.escape(focusId)+'"]');
+    (target || drawer.querySelector('[data-action="newRole"]')).focus();
+  }
+}
+function roleIconPicker(selected) {
+  const groups = Object.entries(roleIconGroups).map(([group,icons]) =>
+    '<h3>'+esc(group)+'</h3><div class="role-icon-options">'+
+    Object.entries(icons).map(([key,label]) =>
+      '<label><input type="radio" name="roleIcon" value="'+key+'"'+(selected===key ? " checked" : "")+'>'+
+      I(key)+'<span>'+esc(label)+'</span></label>').join("")+'</div>').join("");
+  return '<fieldset class="role-icon-picker"><legend>Role icon</legend><details><summary>'+
+    '<span id="currentRoleIcon">'+I(selected)+esc(roleIconLabels[selected])+'</span>'+I("down")+'</summary>'+
+    groups+'</details></fieldset>';
 }
 function editRole(id) {
   const r = roleList(data).find((x) => x.id === id);
   decisionForm(
     r ? "Edit role" : "Create role",
-    "Staff directory",
+    "Settings · Staff roles",
     field("Role name", "roleName", r?.name || "") +
       (r
         ? select(
@@ -4029,14 +4175,19 @@ function editRole(id) {
             ],
             r.archived ? "archived" : "active",
           )
-        : ""),
+        : "") + roleIconPicker(r?.icon ?? "people"),
     () => ({
       type: "role",
       id,
       name: $("#roleName").value,
+      icon: drawer.querySelector('[name="roleIcon"]:checked').value,
       archived: $("#roleStatus")?.value === "archived",
     }),
+    command("Back to roles","backtoroles",id || "","left")+button("Save role","commitDecision","check","btn primary"),
   );
+  drawer.querySelector(".role-icon-picker").onchange = ({target}) => {
+    $("#currentRoleIcon").innerHTML = I(target.value)+esc(roleIconLabels[target.value]);
+  };
 }
 function contractInputMinutes(value) {
   const text = value.trim();
@@ -4174,10 +4325,10 @@ function agreementList(id) {
   panel(
     "Flexible working agreements",
     esc(getPerson(id).name),
-    command("Add agreement", "agreement", id, "plus") +
-      (active.length || upcoming.length || ended.length ? (active.length ? group("Active now",active,true) : '<p class="sub">No active agreements today.</p>') +
+    (active.length || upcoming.length || ended.length ? (active.length ? group("Active now",active,true) : '<p class="sub">No active agreements today.</p>') +
         group("Upcoming",upcoming,true) + group("Ended",ended,false) :
         "<p>No flexible working agreements recorded.</p>"),
+    command("Add agreement", "agreement", id, "plus", "btn primary"),
   );
 }
 function confirmAgreementDeletion(key) {
@@ -4369,7 +4520,7 @@ function creditNote(record,shift) {
   const extraPaid=payCreditFor(data.ledger,shift)?.extraPaid ?? record?.extraPaid;
   return extraPaid ? " · "+hours(extraPaid)+" h exceptional paid credit retained" : "";
 }
-function sicknessForm(a, b) {
+function sicknessForm(a, b, dutyDay=editorDutyDay) {
   const current=data.ledger.actuals.find(r=>r.id===a.id);
   const context=leaveBookingContext(a,current,"Sick leave",data.ledger.bookings || [],b);
   const original=current?.pairedLeave?.sick ?? current;
@@ -4406,7 +4557,7 @@ function sicknessForm(a, b) {
         : [minutes($("#sickTime").value), minutes($("#sickEnd").value)];
   };
   const prior=context.other ? context.original : b ? b.rows[0].original : legacy && Object.hasOwn(original,"beforeDeparture") ? attendanceBeforeSickness(a,original) : original;
-  const suggestion=departureSuggestion(a,prior,editorDutyDay!==a.day ? editorDutyDay : undefined);
+  const suggestion=departureSuggestion(a,prior,dutyDay!==a.day ? dutyDay : undefined);
   const dates=suggestion.dates, middle=clock(suggestion.minute);
   const chosen=(existing ? existing.absenceDay : suggestion.day) ?? "";
   const selectedDay=()=>$("#sickDate").value!=="" && $("#sickMode").value!=="whole" ? Number($("#sickDate").value) : null;
@@ -4507,147 +4658,296 @@ function sicknessForm(a, b) {
 
 }
 let leaveStaff = "",
-  leaveScope = "week";
-function leaveEntries(personIds, isInView) {
+  leaveScope = "week", leaveTypeFilter = "";
+function leaveEntries(personIds, isInView, type="") {
   const entries = [];
   const records=workedEntries(data);
   for (const b of data.ledger.bookings || []) {
-    if (
-      b.category === "Sick leave" ||
-      (personIds && !personIds.has(b.person))
-    )
-      continue;
-    const rows = datedLeaveRows(b,records)
+    if ((type && b.category!==type) || (personIds && !personIds.has(b.person))) continue;
+    const allRows = datedLeaveRows(b,records);
+    const rows = allRows
       .filter((r) => isInView(r.day))
       .slice()
       .sort((a, b) => a.day - b.day);
     if (rows.length)
       entries.push({
-        name: getPerson(b.person).name, category:b.category, week:b.week, weekMinutes:b.weekMinutes,
+        name: getPerson(b.person).name, category:b.category, absenceReason:b.absenceReason, week:b.week, weekMinutes:b.weekMinutes, sickMinutes:b.sickMinutes,
         rows,
-        booking: b.id,
+        booking: b.id, partial: rows.length < allRows.length,
         locked: bookingLockedPeriod(data,b.person,b.rows),
       });
   }
   for (const record of records.values()) {
     if (personIds && !personIds.has(record.person)) continue;
-    const entry=recordedLeaveEntry(record);
-    if (entry && isInView(entry.rows[0].day)) entries.push(entry);
+    for (const component of record.pairedLeave ? ["annual","sick"] : [null]) {
+      const entry=recordedLeaveEntry(record,component);
+      if (entry && (!type || type===entry.category) && isInView(entry.rows[0].day)) entries.push(entry);
+    }
+  }
+  if (!type || type==="Sick leave") for (const person of data.people) {
+    if (personIds && !personIds.has(person.id)) continue;
+    if (!data.sessions.some(session=>{
+      const saved=data.ledger.attendance[session.id+"-"+person.id];
+      return saved?.sickInterval && isInView(attendanceFacts(session,saved).day);
+    })) continue;
+    recordedTrainingSickness(data,person.id,records,(session,day,leave)=>{
+      if (!isInView(day)) return;
+      const saved=data.ledger.attendance[session.id+"-"+person.id];
+      entries.push({name:person.name,category:"Sick leave",rows:[{day,leave}],
+        training:[session.id,person.id,day],course:attendanceTitle(session,saved,person.id),absenceReason:saved.absenceReason,
+        locked:trainingLockedPeriods(data,session,person.id)[0]});
+    });
   }
   entries.sort(
     (a, b) => a.rows[0].day - b.rows[0].day || a.name.localeCompare(b.name),
   );
   return entries;
 }
-function recordedLeaveEntry(attendance) {
-  // A payroll departure can own the annual portion while a booking owns sickness.
-  const record=attendance?.pairedLeave?.annual ?? attendance;
+function recordedLeaveEntry(attendance,component=attendance?.pairedLeave ? "annual" : null) {
+  const record=component ? attendance?.pairedLeave?.[component] : attendance;
   if (!record || (record.booking && data.ledger.bookings?.some(b=>b.id===record.booking))) return;
   const category=record.absence?.category ?? record.category;
-  if (!leaveTypes.includes(category) || category==="Sick leave") return;
-  const leave=attendance.annualMinutes ?? record.absence?.minutes ?? record.minutes;
-  const start=absenceDuties(null,record)?.[0]?.[0] ?? record.absence?.span?.[0];
-  const day=start==null ? record.day : dayOfMinute(start);
+  if (!leaveTypes.includes(category)) return;
+  const leave=component==="annual" ? attendance.annualMinutes : record.absence?.minutes ?? record.minutes;
   const shift=data.shifts.find(s=>s.id===record.id);
+  const start=(shift ? absentRanges(shift,record) : absenceDuties(null,record))?.[0]?.[0] ?? record.absence?.span?.[0];
+  const day=start==null ? record.day : dayOfMinute(start);
   return {
-    name:getPerson(record.person).name, category, rows:[{day,leave}], record, shift,
+    name:getPerson(record.person).name, category, rows:[{day,leave}], record, shift, absenceReason:record.absenceReason,
     actual:record.id ?? "legacy:"+data.ledger.actuals.indexOf(attendance),
-    sickBooking:attendance.pairedLeave && bookingFor(data,record.id,"Sick leave"),
+    component, sickBooking:component==="annual" && bookingFor(data,record.id,"Sick leave"),
     locked:attendanceLock(data,record.day,shift,{current:attendance}),
   };
 }
-function leaveDateSummary(entry) {
-  return entry.week != null ? short(entry.week*7)+" – "+short(entry.week*7+6)+" · "+hours(entry.weekMinutes)+" h for the week" :
-    entry.rows.map(r=>short(r.day)+" · "+hours(quarter(r.leave))+" h").join("<br>");
+function leaveMinutes(entry) {
+  return entry.sickMinutes ?? entry.weekMinutes ?? entry.rows.reduce((sum,row)=>sum+quarter(row.leave),0);
+}
+function sicknessPeriodLabel(entry,showYear=false) {
+  const format=day=>short(day)+(showYear ? " "+dateAt(day).getUTCFullYear() : "");
+  const first=entry.rows[0].day,last=entry.rows.at(-1).day;
+  return format(first)+(first===last ? "" : " – "+format(last))+" · "+hours(entry.sickMinutes)+" h";
+}
+function leaveDates(entry, showYear=false) {
+  if (entry.sickMinutes!=null) return sicknessPeriodLabel(entry,showYear);
+  const dayText = day => showYear ? short(day)+" "+dateAt(day).getUTCFullYear() : short(day);
+  if (entry.week != null) return '<span>'+dayText(entry.week*7)+' – '+dayText(entry.week*7+6)+' · '+hours(entry.weekMinutes)+' h for the week</span>';
+  const byDay = new Map();
+  for (const row of entry.rows) byDay.set(row.day,(byDay.get(row.day) ?? 0)+quarter(row.leave));
+  const days = [...byDay.keys()].sort((a,b)=>a-b);
+  if (days.length===1) return dayText(days[0])+" · "+hours(byDay.get(days[0]))+" h";
+  return '<details class="leave-days"><summary>'+dayText(days[0])+' – '+dayText(days.at(-1))+' · '+
+    countLabel(days.length,"date","dates")+' · '+hours(leaveMinutes(entry))+' h</summary><ul>'+days.map(day=>'<li><span>'+dayText(day)+'</span><b>'+
+      hours(byDay.get(day))+' h</b></li>').join("")+'</ul></details>';
 }
 function leaveActions(entry) {
+  if (entry.training) return command("View training attendance","paytraining",JSON.stringify(entry.training),"book");
   if (entry.booking && !entry.locked) {
-    return command("Amend booking", "booking", entry.booking, "pencil")+command("Cancel booking", "cancelbooking", entry.booking, "unavailable");
+    return command("Amend booking","booking",entry.booking,"pencil")+command("Cancel booking","cancelbooking",entry.booking,"unavailable");
   }
-  const view=entry.booking ? command("View booking", "booking", entry.booking, "cal") : command("View recorded leave", "recordedleave", entry.actual, "cal");
-  return (entry.locked ? "Signed off · "+periodLabel(entry.locked.start ?? 0,entry.locked.weeks) : "")+view;
+  return entry.booking ? command("View booking","booking",entry.booking,"cal") : command("View recorded leave","recordedleave",JSON.stringify([entry.actual,entry.component]),"cal");
 }
-function openRecordedLeave(key) {
+function leaveSymbol(category) {
+  const [style,icon]=styleOf(category);
+  return '<span class="leave-symbol '+style+'" aria-hidden="true">'+cardIcon(icon)+'</span>';
+}
+function leaveListItem(entry, personView=false, showCategory=true) {
+  const title = personView ? entry.category : entry.name;
+  return '<article class="listitem leave-item" aria-label="'+esc(entry.name+" · "+entry.category)+'">'+leaveSymbol(entry.category)+'<div class="leave-identity"><strong>'+esc(title)+
+    '</strong>'+(!personView && showCategory ? '<span>'+esc(entry.category)+'</span>' : '')+'</div><div class="leave-when">'+
+    leaveDates(entry,personView || leaveScope==="all")+
+    (entry.sickMinutes!=null ? '<small>Sickness without a shift</small>' : '')+
+    (entry.training ? '<small>Training · '+esc(entry.course)+(entry.rows[0].leave===0 ? ' · No additional sick hours' : '')+'</small>' : '')+
+    (entry.actual ? '<small>'+(entry.shift ? "Recorded against shift" : "Recorded hours")+'</small>' : '')+
+    (entry.partial ? '<small>Part of a longer booking</small>' : '')+
+    (entry.locked ? '<small class="leave-locked">'+I("lock")+'Signed off</small>' : '')+
+    '</div>'+
+    (entry.absenceReason?.trim() ? '<div class="leave-reason"><span>'+I("lock")+'Absence reason<span class="visually-hidden"> · Managers only</span></span><p>'+esc(entry.absenceReason)+'</p></div>' : '')+
+    '<div class="actions">'+leaveActions(entry)+'</div></article>';
+}
+function openRecordedLeave(key,component) {
   const attendance=workedEntries(data).get(key) ?? (key.startsWith("legacy:") && data.ledger.actuals[Number(key.slice(7))]);
-  const entry=recordedLeaveEntry(attendance);
+  const entry=recordedLeaveEntry(attendance,component);
   if (!entry) return;
   const {record,shift,sickBooking}=entry;
   const duties=shift ? absentRanges(shift,record) : absenceDuties(null,record) ?? (record.absence?.span ? [record.absence.span] : []);
   let correction="";
   if (!entry.locked && record.id) {
-    if (Number.isInteger(record.absence?.cutoff) && shift?.status==="Confirmed")
+    if (entry.category==="Sick leave" && shift?.status==="Confirmed")
+      correction=command("Amend sickness","sickness",shift.id,"heart");
+    else if (Number.isInteger(record.absence?.cutoff) && shift?.status==="Confirmed")
       correction=command("Amend early departure", "departure", record.id, "clock");
     else if (!sickBooking) correction=command("Amend recorded leave", "editleave", record.id, "pencil");
   }
   panel(esc(entry.category),esc(entry.name)+" · "+short(entry.rows[0].day),
-    '<div class="recorded-leave"><strong>'+hours(quarter(entry.rows[0].leave))+' h recorded leave</strong>'+
+    '<div class="directory-form leave-form"><section class="leave-impact recorded-leave"><strong>' +hours(quarter(entry.rows[0].leave))+' h recorded leave</strong>'+
     (shift ? '<p>'+esc(shiftLabel(shift.kind,shift.day))+'</p>' : "")+
-    (duties.length ? '<p>Leave taken · '+cardTime(duties,entry.rows[0].day)+'</p>' : "")+'</div>'+
+    (duties.length ? '<p>Leave taken · '+cardTime(duties,entry.rows[0].day)+'</p>' : "")+'</section>'+
     noteDisplay(record.absenceReason,"Absence reason · managers only")+
-    (entry.locked ? lockBanner(entry.locked) : sickBooking ? command("View linked sickness", "booking", sickBooking.id, "cal") : ""),
-    correction+(!entry.locked && record.id && !sickBooking ? command("Correct worked hours on planner", "shiftattendance", record.id, "clock") : ""));
+    (entry.locked ? lockBanner(entry.locked) : sickBooking ? command("View linked sickness", "booking", sickBooking.id, "cal") : "")+'</div>',
+    correction+(!entry.locked && shift && !sickBooking ? command("Correct worked hours on planner", "shiftattendance", record.id, "clock") : ""));
 }
 function leaveWindow() {
   const filter=bookingStaffFilter("leave",leaveStaff);
-  const entries=leaveEntries(filter.ids,day=>inScope(day,leaveScope));
-  const totals = new Map(leaveTypes.filter(type => type !== "Sick leave").map(type => [type, 0]));
-  for (const entry of entries) {
-    const minutes = entry.weekMinutes ?? entry.rows.reduce((sum, row) => sum + quarter(row.leave), 0);
-    totals.set(entry.category, totals.get(entry.category) + minutes);
-  }
-  const total = [...totals.values()].reduce((sum, minutes) => sum + minutes, 0);
-  return (
-    managementHeader("Leave","Book leave","teamLeave","leave",leaveScope,leaveStaff) +
-    '<div class="leave-total"><strong>' + hours(total) + " h</strong> leave · " + scopeTitle(leaveScope) +
-    '<dl class="leave-breakdown">' + [...totals].map(([category, minutes]) =>
-      "<div><dt>" + esc(category) + "</dt><dd>" + hours(minutes) + " h</dd></div>"
-    ).join("") + "</dl></div>" +
-    (entries
-      .map(
-        (e) =>
-          '<div class="listitem flex"><div><strong>' +
-          esc(e.name) +
-          '</strong><div class="sub">' +
-          leaveDateSummary(e) +
-          "</div><small>" + esc(e.category) +
-          '</small></div><div class="actions">' + leaveActions(e) +
-          "</div></div>",
-      )
-      .join("") || "<p>No leave matches this selection.</p>") +
-    "</div>"
-  );
+  const entries=leaveEntries(filter.ids,day=>inScope(day,leaveScope),leaveTypeFilter);
+  const totals=new Map(leaveTypes.map(type=>[type,0]));
+  for (const entry of entries) totals.set(entry.category,totals.get(entry.category)+leaveMinutes(entry));
+  const total=[...totals.values()].reduce((sum,minutes)=>sum+minutes,0);
+  const summary=summaryBar({
+    tab:"leave", region:"Leave hours", sectionClass:"leave-rollup", totalClass:"leave-total",
+    label:leaveTypeFilter || "Total leave", value:hours(total)+" h", context:scopeTitle(leaveScope),
+    disclosure:!leaveTypeFilter && "Hours by type",
+    metrics:leaveTypeFilter ? "" : [...totals].map(([category,minutes])=>summaryMetric(leaveSymbol(category),category,hours(minutes)+" h")).join("")
+  });
+  const locked=leaveScope==="week" && lockedPeriod(data.ledger,week*7);
+  return managementHeader("Leave","Book leave","teamLeave","leave",leaveScope,leaveStaff,summary)+
+    (locked ? lockBanner(locked) : '')+
+    (entries.length ? '<div class="leave-list"><h3>Leave records <span>'+entries.length+'</span></h3>'+
+      entries.map(e=>leaveListItem(e,false,!leaveTypeFilter)).join("")+'</div>' :
+      '<div class="leave-empty">'+I("cal")+'<div><strong>No leave in this view</strong><p>'+
+      (leaveTypeFilter ? 'No matching records for the selected staff and dates.' : leaveScope==="all" && !filter.ids ? 'Leave bookings, shift absences and sickness during training will appear here.' :
+        'Try another staff member or change the date range.')+'</p>'+
+      (leaveTypeFilter ? button("Show all leave types","allLeaveTypes","filter") : '')+'</div></div>')+'</div>';
 }
 function teamLeave() {
   if (!closePanel()) return;
+  const start=person=>{
+    if (leaveTypeFilter==="Sick leave") sicknessSourceForm(person,week*7);
+    else leaveForm(person,null,null,leaveTypeFilter || "Annual leave");
+  };
   if (leaveStaff && !isArchived(data,leaveStaff)) {
-    leaveForm(leaveStaff);
+    start(leaveStaff);
     return;
   }
-  panel(
-    "Book leave",
-    "Leave",
-    staffSelect(
-      "chooseLeaveStaff",
-      activeStaff(), "", {choices:[["","Choose a staff member"]]},
-    ),
-  );
-  $("#chooseLeaveStaff").onchange = (e) => {
-    if (e.target.value) leaveForm(e.target.value);
-  };
+  panel("Book leave","Leave",'<div class="directory-form leave-form"><section class="directory-section">'+
+    staffSelect("chooseLeaveStaff",activeStaff(),"",{choices:[["","Choose a staff member"]]})+
+    '<p class="sub">Choose whose leave you want to record.</p></section></div>',
+    button("Cancel","close","x"));
+  $("#chooseLeaveStaff").onchange = e=>{ if (e.target.value) start(e.target.value); };
   $("#chooseLeaveStaff").focus();
 }
-
 function leaveHome(id) {
   const entries=leaveEntries(new Set([id]),()=>true);
-  panel("Leave",esc(getPerson(id).name),
-    command("Book leave", "newleave", id, "cal")+entries.map(e=>
-      '<div class="listitem"><strong>'+esc(e.category)+'</strong><div class="sub">'+leaveDateSummary(e)+
-      '</div><div class="actions">'+leaveActions(e)+'</div></div>').join(""));
+  panel("Leave",esc(getPerson(id).name),'<div class="leave-history">'+(entries.map(e=>leaveListItem(e,true)).join("") ||
+    '<p>No leave recorded for this staff member.</p>')+'</div>',
+    isArchived(data,id) ? "" : command("Book leave","newleave",id,"plus","btn primary"));
 }
-function leaveForm(id, booking, shift) {
+function openShiftSickness(shift,day) {
+  const booking=bookingFor(data,shift.id,"Sick leave");
+  if (booking) openBooking(booking);
+  else sicknessForm(shift,undefined,day);
+}
+function sicknessSourceForm(person,initial) {
+  panel("Record sickness",esc(getPerson(person).name),
+    '<div class="directory-form leave-form"><section class="directory-section">'+dateField("Date of absence","sicknessDay",initial)+
+    '<div id="sicknessSources" class="leave-sources" aria-live="polite"></div></section>'+
+    '<section id="unrosteredSource" class="directory-section"></section></div>',
+    command("Change leave type","newleave",person,"cal"));
+  const refresh=()=>{
+    const day=readDay("sicknessDay");
+    const choices=[];
+    if (validDay(day)) {
+      for (const shift of data.shifts) {
+        if (shift.person!==person || shift.status!=="Confirmed") continue;
+        const actual=data.ledger.actuals.find(r=>r.id===shift.id);
+        const duty=leaveDutyOn(shift,actual,day);
+        if (!duty.length) continue;
+        choices.push(command(shiftLabel(shift.kind,shift.day)+" · "+cardTime(duty,day),"sourcesickness",JSON.stringify([shift.id,day]),"heart"));
+      }
+      for (const session of data.sessions) {
+        const saved=data.ledger.attendance[session.id+"-"+person];
+        if (!session.people.includes(person) && !saved) continue;
+        const facts=attendanceFacts(session,saved);
+        if (facts.day!==day) continue;
+        choices.push(command(attendanceTitle(session,saved,person)+" · "+sessionTime(facts.event),"sicktraining",JSON.stringify([session.id,person,day]),"book"));
+      }
+    }
+    const existing=validDay(day) && sickPeriodOn(data,person,day);
+    $("#sicknessSources").innerHTML=choices.length ? '<h3>Booked shifts and training</h3>'+choices.join("") :
+      '<p class="sub">'+(validDay(day) ? 'No shifts or training booked on this date.' : 'Choose a valid date.')+'</p>';
+    const unrostered=$("#unrosteredSource");
+    unrostered.hidden=!validDay(day);
+    unrostered.innerHTML=existing ? '<h3>Sickness already recorded</h3><p>'+sicknessPeriodLabel(existing,true)+'</p>'+
+      command("View recorded sickness","booking",existing.id,"heart") :
+      '<h3>Unrostered dates</h3><p class="sub">Record one day or a longer period of sickness.</p>'+
+      command("Record sickness without a shift","sickperiod",JSON.stringify([person,day]),"heart");
+  };
+  $("#sicknessDay").oninput=refresh;
+  refresh();
+}
+function sicknessPeriodForm(person,initial,booking) {
+  const saved=new Map();
+  const originalEnd=booking?.rows.at(-1).day ?? initial;
+  const key=(from,to)=>from+"/"+to;
+  if (booking) saved.set(key(initial,originalEnd),hours(booking.sickMinutes));
+  const selected=()=>sicknessWeeks(readDay("periodSickFrom"),readDay("periodSickTo"));
+  decisionForm(booking ? "Amend sickness without a shift" : "Record sickness without a shift",esc(getPerson(person).name),
+    '<div class="directory-form leave-form"><section class="directory-section"><h3>'+I("cal")+'Absence dates</h3>'+
+    '<div class="pair">'+dateField("From","periodSickFrom",initial)+dateField("Last day off sick","periodSickTo",originalEnd)+'</div></section>'+
+    '<section class="directory-section"><h3>'+I("clock")+'Sick hours</h3><p class="sub">Check the hours for each week. Enter 0 for dates with no sick hours.</p>'+
+    '<div id="periodSickWeeks"></div><p class="sub" id="periodSickSummary" aria-live="polite"></p></section>'+
+    absenceReasonField(booking?.absenceReason)+'</div>',
+    ()=>{
+      const weeks=selected();
+      const credits=weeks.map(({week})=>{
+        const field=$("#periodSickHours"+week);
+        if (!field.validity.valid) throw Error("Check the sick hours for the week of "+short(week*7)+".");
+        return {week,minutes:wholeMinutesFromHours(field.valueAsNumber)};
+      });
+      return {type:"booking",category:"Sick leave",person,id:booking?.id,absenceReason:$("#absenceReason").value,
+        sicknessPeriod:{from:readDay("periodSickFrom"),to:readDay("periodSickTo"),credits}};
+    },decisionActions(booking ? "Save changes" : "Record sickness","check"));
+  const refresh=()=>{
+    const weeks=selected();
+    const fullWeeks=weeks.filter(w=>w.to-w.from===6);
+    const fields=weeks.map(({week,from,to})=>{
+      const complete=to-from===6;
+      const contracted=hours(contractAt(data,person,week));
+      const amount=saved.get(key(from,to)) ?? (complete ? contracted : "");
+      const label=short(from)+(to===from ? "" : " – "+short(to));
+      return '<label class="sick-week-row"><span><b>'+label+'</b><small>'+
+        (complete ? 'Contracted · '+contracted+' h' : 'Partial week · enter hours missed')+
+        '</small></span><span class="sick-week-amount"><input type="number" id="periodSickHours'+week+
+        '" value="'+esc(amount)+'" required min="0" step="0.25" max="'+((to-from+1)*24)+'">h</span></label>';
+    });
+    if (fullWeeks.length>3) {
+      const first=weeks.indexOf(fullWeeks[0]);
+      const full=fields.splice(first,fullWeeks.length);
+      fields.splice(first,0,'<details class="pay-disclosure"><summary>Review '+full.length+' full weeks</summary>'+full.join("")+'</details>');
+    }
+    $("#periodSickWeeks").innerHTML=fields.join("");
+    const summary=()=>{
+      if (!weeks.length) {
+        $("#periodSickSummary").textContent="Choose dates in order, up to 366 days at a time.";
+        return;
+      }
+      const inputs=weeks.map(({week})=>$("#periodSickHours"+week));
+      const total=inputs.every(el=>el.validity.valid) ? hours(inputs.reduce((sum,el)=>sum+wholeMinutesFromHours(el.valueAsNumber),0))+" h sick leave. " : "";
+      $("#periodSickSummary").textContent=total+(weeks.length>1 ? "Each week can be amended separately in Leave." : "");
+    };
+    for (const {week,from,to} of weeks) {
+      const input=$("#periodSickHours"+week);
+      input.oninput=()=>{saved.set(key(from,to),input.value);summary();};
+    }
+    summary();
+  };
+  $("#periodSickFrom").onchange=()=>{
+    if (readDay("periodSickFrom")>readDay("periodSickTo")) $("#periodSickTo").value=$("#periodSickFrom").value;
+    refresh();
+  };
+  $("#periodSickTo").onchange=refresh;
+  refresh();
+  watchBookingLock(()=>{
+    const weeks=selected();
+    return (booking && bookingLockedPeriod(data,person,booking.rows)) ||
+      (weeks.length ? lockedPeriod(data.ledger,weeks[0].from,weeks.at(-1).to) : null);
+  });
+}
+function leaveForm(id, booking, shift, defaultType="Annual leave") {
   if (tab!=="leave") openRecordWorkspace("leave",shift?.day ?? booking?.rows[0]?.day ?? week*7,id);
-  const contextFor=s=>leaveBookingContext(s,data.ledger.actuals.find(a=>a.id===s.id),
-    booking?.category ?? $("#leaveType")?.value ?? "Annual leave",data.ledger.bookings || [],booking);
+  const personShifts=data.shifts.filter(s=>s.person===id && s.status==="Confirmed");
+  const actuals=new Map(data.ledger.actuals.map(a=>[a.id,a]));
+  const contextFor=s=>leaveBookingContext(s,actuals.get(s.id),
+    booking?.category ?? $("#leaveType")?.value ?? defaultType,data.ledger.bookings || [],booking);
   const originalFor=s=>contextFor(s).original;
   const onDate=(s,day)=>s.person===id && s.status==="Confirmed" && leaveDutyOn(s,originalFor(s),day).length>0;
   const initial = booking?.rows[0]?.day ?? (shift ? actualGridDay(shift,originalFor(shift)) : week*7);
@@ -4660,7 +4960,7 @@ function leaveForm(id, booking, shift) {
         row.useDutyTimes=linked && onDate(linked,row.day);
         continue;
       }
-      const matches=data.shifts.filter(s=>onDate(s,row.day));
+      const matches=personShifts.filter(s=>onDate(s,row.day));
       if (matches.length===1) {
         row.useDutyTimes=true;
         if (booking.category==="Annual leave") { row.creditShift=matches[0].id; row.choice="work"; }
@@ -4673,22 +4973,24 @@ function leaveForm(id, booking, shift) {
   decisionForm(
     booking ? "Amend "+booking.category.toLowerCase() : "Book leave",
     esc(getPerson(id).name),
-    (booking ? "" : alphabeticalSelect("Leave type","leaveType",leaveTypes.filter(t=>t!=="Sick leave").map(t=>[t,t]),"Annual leave")) +
-    (booking ? "" : select("Book by","leaveDateMode",[["week","Whole week"],["dates","Individual dates or range"]],shift ? "dates" : "week")) +
-    '<div id="leaveDateRange">'+ (booking
-      ? dateField("Add another date", "extraLeaveDay", initial) + '<button class="btn" id="appendLeaveDay">' + I("plus") + 'Add date</button>'
-      : '<div class="pair">' + dateField("From", "leaveFrom", initial) + dateField("Through", "leaveTo", initial) + '</div>') +
-    '</div><div id="leaveWeekRange">'+
+    '<div class="directory-form leave-form"><section class="directory-section leave-setup">'+
+    (booking ? "" : alphabeticalSelect("Leave type","leaveType",leaveTypes.map(t=>[t,t]),defaultType)) +
+    (booking ? "" : select("Booking period","leaveDateMode",[["week","Whole week"],["dates","Individual dates or range"]],shift ? "dates" : "week")) +
+    '<div id="leaveDateRange" class="leave-period">'+ (booking
+      ? '<div class="leave-add-date">'+dateField("Add another date", "extraLeaveDay", initial) + '<button class="btn" id="appendLeaveDay">' + I("plus") + 'Add date</button></div>'
+      : '<div class="pair">' + dateField("From", "leaveFrom", initial) + dateField("To", "leaveTo", initial) + '</div>') +
+    '</div><div class="leave-period" id="leaveWeekRange">'+
       dateField("Week containing", "leaveWeekStart", weekOfDay(initial)*7) +
       '<p class="week-leave-range" id="leaveWeekSummary"></p>' +
       field("Leave hours for the week","weekHours","","number",'min="0" max="168" step="0.25"') +
       '<p class="sub" id="contractHint"></p><div id="weekShiftOptions" hidden>'+
       '<p id="weekShiftSummary"></p><label class="attendee" id="keepShiftsField"><input type="checkbox" id="keepWeekShifts"> Keep existing shifts on the rota</label></div></div>' +
-      '<div id="leaveRows"></div>' + absenceReasonField(booking?.absenceReason) +
-      (booking ? command("Cancel booking", "cancelbooking", booking.id, "unavailable") : ""),
+      '<p class="sub" id="unpaidLeaveHint" hidden>These hours record time off and reduce cover. They earn no pay or overtime.</p></section><div id="leaveRows"></div><div class="leave-private">' + absenceReasonField(booking?.absenceReason) + '</div>' +
+      (booking ? command("Cancel booking", "cancelbooking", booking.id, "unavailable") : "")+'</div>',
     () => ({type:"booking",id:booking?.id,person:id,category:category(),absenceReason:$("#absenceReason").value,
       ...(weekly() ? {week:weekOfDay(readDay("leaveWeekStart")),weekMinutes:enteredMinutes("weekHours"),
         keepShifts:category()==="Annual leave" && $("#keepWeekShifts").checked} : {rows:collect()})}),
+    decisionActions(booking ? "Save changes" : "Book leave","check"),
   );
   const collect = () => {
     const rows = displayed.flatMap((r, i) => {
@@ -4738,7 +5040,7 @@ function leaveForm(id, booking, shift) {
     return other ? annualTimeOffWithSickness(a,other,pay.duties) : pay;
   }
   function rowsForDay(day) {
-    const assignments=data.shifts.filter(s=>onDate(s,day));
+    const assignments=personShifts.filter(s=>onDate(s,day));
     if (!assignments.length) return [{day,shift:null}];
     return assignments.filter(s=>!displayed.some(r=>(r.shift || r.creditShift)===s.id))
       .map(s=>({day,shift:s.id,useDutyTimes:true,skip:shift && s.id!==shift.id}));
@@ -4762,10 +5064,11 @@ function leaveForm(id, booking, shift) {
     const kept = category()==="Annual leave" && $("#keepWeekShifts").checked;
     $("#weekShiftOptions").hidden = false;
     $("#keepShiftsField").hidden = category()!=="Annual leave" || (!shifts.length && !booking);
-    $("#weekShiftSummary").textContent = kept ? "The existing shifts and leave hours will both count towards payroll." :
+    $("#weekShiftSummary").textContent = !shifts.length ? "0 booked shifts this week." : kept ? "The existing shifts and leave hours will both count towards payroll." :
       countLabel(shifts.length,"booked shift","booked shifts")+" will be marked as time off.";
   }
   const redraw = () => {
+    $("#unpaidLeaveHint").hidden=!unpaidLeaveTypes.includes(category());
     $("#leaveWeekRange").hidden = !weekly();
     $("#leaveDateRange").hidden = $("#leaveRows").hidden = weekly();
     if (weekly()) { weekFields(); return; }
@@ -4773,8 +5076,8 @@ function leaveForm(id, booking, shift) {
       rememberRows();
       displayed = [];
       const span = [readDay("leaveFrom"),readDay("leaveTo")];
-      if (!span || !span.every(Number.isInteger) || span[1]<span[0] || span[1]-span[0]>=366) {
-        $("#leaveRows").textContent = "Select a valid leave period.";
+      if (!span.every(Number.isInteger) || span[1]<span[0] || span[1]-span[0]>=366) {
+        $("#leaveRows").textContent = !span.every(Number.isInteger) ? "Enter both dates to see the leave hours." : span[1]<span[0] ? "The end date must be on or after the start date." : "Choose a range of up to 366 days.";
         return;
       }
       for (let day=span[0];day<=span[1];day++) displayed.push(...rowsForDay(day));
@@ -4790,18 +5093,12 @@ function leaveForm(id, booking, shift) {
           return (
             '<fieldset><legend><label><input type="checkbox" id="inc' +
             i +
-            '" ' +
-            (r.skip ? "" : "checked") +
-            "> " +
-            long(r.day) +
-            "</label></legend>" +
-            (a
-              ? "<p>" +
-                esc(shiftLabel(a.kind,a.day)) +
-                " · " +
-                duty.map(dutyTime).join(" / ") +
-                "</p>" + (sick ? '<p class="sub">Sick leave already recorded · '+cardTime(absentRanges(a,sick),a.day)+'</p>' : '') +
-                (category()==="Annual leave" ? select("How should leave apply to this existing shift?","leaveChoice"+i,
+            '" '+(a ? 'aria-describedby="leaveDuty'+i+'" ' : '')+
+            (r.skip ? "" : "checked") + "> " + long(r.day) + '</label></legend>' +
+            (a ? '<p class="leave-duty" id="leaveDuty'+i+'">'+esc(shiftLabel(a.kind,a.day))+" · "+duty.map(dutyTime).join(" / ")+'</p>' : '')+
+            '<div class="leave-day-body">'+(a
+              ? (sick ? '<p class="sub">Sick leave already recorded · '+cardTime(absentRanges(a,sick),a.day)+'</p>' : '') +
+                (category()==="Annual leave" ? select("What happens to this shift?","leaveChoice"+i,
                   [["","Choose what happens to the shift"],["off","Take time off for the leave hours"],["work","Leave hours only · keep existing shift"]],
                   r.choice ?? (r.creditShift ? "work" : booking && r.key ? "off" : "")) : "") +
                 '<p class="sub" id="leaveEffect'+i+'"></p><div class="pair" id="leaveTimes'+i+'">' +
@@ -4824,7 +5121,7 @@ function leaveForm(id, booking, shift) {
               "lh" + i,
               r.leave != null ? hours(quarter(r.leave)) : a ? hours(quarter(intervalMinutes(duty))) : "",
             ) +
-            "</fieldset>"
+            "</div></fieldset>"
           );
         })
         .join("") ||
@@ -4836,6 +5133,11 @@ function leaveForm(id, booking, shift) {
         const el = $("#" + prefix + i);
         if (el) el[el.type === "checkbox" ? "checked" : "value"] = value;
       }
+      const include=$("#inc"+i);
+      const body=include.closest("fieldset").querySelector(".leave-day-body");
+      const showIncluded=()=>{ body.hidden=!include.checked; };
+      include.onchange=showIncluded;
+      showIncluded();
       const a = assignmentFor(r);
       if (!a) return;
       const choice = $("#leaveChoice"+i);
@@ -4846,7 +5148,7 @@ function leaveForm(id, booking, shift) {
         if (mode === "off") recalc();
         else $("#leaveEffect"+i).textContent = mode==="work"
           ? "Adds annual leave hours to payroll and keeps the recorded work and sickness times."
-          : "Choose before saving this date.";
+          : "Choose how to apply the leave before saving.";
       };
       const recalc = () => {
         const effect=$("#leaveEffect"+i);
@@ -4888,7 +5190,14 @@ function leaveForm(id, booking, shift) {
   $("#leaveWeekStart").onchange = weekFields;
   $("#keepWeekShifts").onchange = ()=>{ keepEdited=true; weekFields(); };
   if (!booking) {
-    $("#leaveType").onchange=redraw;
+    $("#leaveType").onchange=event=>{
+      if (category()!=="Sick leave") return redraw();
+      event.stopPropagation();
+      const day=readDay(weekly() ? "leaveWeekStart" : "leaveFrom");
+      closePanel(true);
+      if (shift) return openShiftSickness(shift,initial);
+      sicknessSourceForm(id,validDay(day) ? day : initial);
+    };
     $("#leaveFrom").onchange = () => {
       if (readDay("leaveFrom") > readDay("leaveTo"))
         $("#leaveTo").value = $("#leaveFrom").value;
@@ -4907,7 +5216,7 @@ function leaveForm(id, booking, shift) {
   });
 }
 function openBooking(b) {
-  const target=b.category==="Sick leave" ? "rota" : "leave";
+  const target=b.category==="Sick leave" && b.sickMinutes==null ? "rota" : "leave";
   if (tab!==target) {
     const day=target==="leave" ? datedLeaveRows(b,workedEntries(data))[0].day : b.rows[0].day;
     openRecordWorkspace(target,day,b.person);
@@ -4915,11 +5224,12 @@ function openBooking(b) {
   const period = bookingLockedPeriod(data,b.person,b.rows);
   if (period) {
     const rows=datedLeaveRows(b,workedEntries(data));
-    panel(esc(b.category),esc(getPerson(b.person).name),'<p>'+leaveDateSummary({...b,rows})+'</p>'+
-      noteDisplay(b.absenceReason,"Absence reason · managers only")+lockBanner(period));
+    panel(esc(b.category),esc(getPerson(b.person).name),'<div class="directory-form leave-form"><div class="leave-impact">'+leaveDates({...b,rows},true)+'</div>'+
+      noteDisplay(b.absenceReason,"Absence reason · managers only")+lockBanner(period)+'</div>');
     return;
   }
-  if (b.category === "Sick leave")
+  if (b.sickMinutes!=null) sicknessPeriodForm(b.person,b.rows[0].day,b);
+  else if (b.category === "Sick leave")
     sicknessForm(
       data.shifts.find((s) => s.id === b.rows[0].shift),
       b,
@@ -4928,15 +5238,17 @@ function openBooking(b) {
 }
 function cancelBooking(b) {
   if (bookingLockedPeriod(data,b.person,b.rows)) return openBooking(b);
+  const rows=datedLeaveRows(b,workedEntries(data));
+  const restoresWork=b.rows.some(r=>r.shift);
+  const effect=b.sickMinutes!=null ? "Cancelling makes these dates available again and removes their recorded sick hours." : restoresWork ? "Cancelling the booking restores the previous attendance for each shift booked off." :
+    b.week!=null ? "Cancelling clears the full week of leave from the planner and removes the weekly leave hours from payroll." :
+    unpaidLeaveTypes.includes(b.category) ? "Cancelling removes this unpaid absence from Leave and Payroll." :
+    "Only the leave credit is removed.";
   decisionForm(
-    "Cancel " + b.category.toLowerCase(),
-    esc(getPerson(b.person).name),
-    (b.week != null ? "<p>Cancel "+hours(b.weekMinutes)+" hours of leave for "+short(b.week*7)+" – "+short(b.week*7+6)+
-      " and restore the shifts booked off?</p>" : "<p>Remove " +
-      datedLeaveRows(b,workedEntries(data))
-        .map((r) => short(r.day) + " (" + hours(quarter(r.leave)) + " h)")
-        .join(", ") +
-      " and restore the previous attendance records?</p>"),
+    "Cancel "+b.category.toLowerCase()+"?",esc(getPerson(b.person).name),
+    '<div class="directory-form leave-form"><section class="leave-impact"><h3>'+I("cal")+'Leave to remove</h3>'+
+    (b.sickMinutes==null && b.week==null && rows.length===1 ? short(rows[0].day)+' ('+hours(quarter(rows[0].leave))+' h)' : leaveDates({...b,rows},true))+
+    '</section><p>'+effect+'</p></div>',
     () => ({ type: "booking", id: b.id, rows: [] }),
     decisionActions("Cancel booking", "unavailable", "btn danger", "Keep booking"),
   );
@@ -4965,8 +5277,9 @@ document.addEventListener("click", (ev) => {
     archiveperson: () => {
       const id = k.archiveperson, archived = !isArchived(data,id);
       decisionForm(archived ? "Archive staff member" : "Restore staff member",esc(getPerson(id).name),
-        archived ? "<p>Hide this person from new bookings and deactivate their linked login. Existing shifts, leave, training and payroll records are retained.</p>" :
-        "<p>Show this person for new bookings again. You can reactivate their login separately in Accounts.</p>",
+        decisionNotice(archived ? "archive" : "refresh", archived ?
+          "This hides the staff member from new bookings and deactivates their linked login. Their existing shifts, leave, training and payroll records are retained." :
+          "This makes the staff member available for new bookings. You can reactivate their login separately in Accounts."),
         () => ({type:"archiveStaff",person:id,archived}),
         archived ? decisionActions("Archive staff member", "archive", "btn danger") :
           decisionActions("Restore staff member", "refresh"));
@@ -4981,16 +5294,17 @@ document.addEventListener("click", (ev) => {
     deleteshifttype: () => confirmShiftTypeDeletion(k.deleteshifttype),
     editshifttype: () => shiftTypeForm(k.editshifttype),
     editrole: () => editRole(k.editrole),
-    sickness: () => {
-      const a = data.shifts.find((s) => s.id === k.sickness);
-      const original = bookingFor(data, a.id,"Sick leave");
-      if (original) openBooking(original);
-      else sicknessForm(a);
+    backtoroles: () => manageRoles(k.backtoroles),
+    sickperiod: () => sicknessPeriodForm(...JSON.parse(k.sickperiod)),
+    sourcesickness: () => {
+      const [id,day]=JSON.parse(k.sourcesickness);
+      openShiftSickness(data.shifts.find(s=>s.id===id),day);
     },
+    sickness: () => openShiftSickness(data.shifts.find(s=>s.id===k.sickness)),
     leave: () => { openRecordWorkspace("leave",week*7,k.leave); leaveHome(k.leave); },
     shiftleave: () => {const a=data.shifts.find(s=>s.id===k.shiftleave); leaveForm(a.person,null,a);},
     newleave: () => leaveForm(k.newleave),
-    recordedleave: () => openRecordedLeave(k.recordedleave),
+    recordedleave: () => openRecordedLeave(...JSON.parse(k.recordedleave)),
     booking: () => openBooking(lookup(k.booking)),
     cancelbooking: () => cancelBooking(lookup(k.cancelbooking)),
   };
